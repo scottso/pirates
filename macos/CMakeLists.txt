@@ -105,6 +105,18 @@ target_include_directories(cp1252check PRIVATE ${LINUX}/winshim)
 target_link_libraries(cp1252check PRIVATE win_compat winshim ${SDL3_LIBRARY})
 set_target_properties(cp1252check PROPERTIES BUILD_RPATH "${SDL3_PREFIX}/lib")
 
+# The SM1.x shader translator of macos/d3d9metal (pure C++), unit tested with Wine's assembler and Metal:
+# build with --target sm1check, run as: sm1check [game folder]  (the game's shaders are checked when a folder is given).
+enable_language(OBJCXX)
+# The Metal half is its own object library: Apple's headers must not see the game's compatibility prefix (win_compat).
+add_library(sm1check_mtl OBJECT tests/sm1check_mtl.mm)
+target_compile_options(sm1check_mtl PRIVATE -fobjc-arc)
+set_target_properties(sm1check_mtl PROPERTIES EXCLUDE_FROM_ALL TRUE)
+add_executable(sm1check EXCLUDE_FROM_ALL tests/sm1check.cpp d3d9metal/sm1_translate.cpp $<TARGET_OBJECTS:sm1check_mtl>)
+target_link_libraries(sm1check PRIVATE win_compat d3dx winshim ${SDL3_LIBRARY} "-framework Metal" "-framework Foundation")
+target_compile_options(sm1check PRIVATE -fno-rtti -fno-fast-math)
+set_target_properties(sm1check PROPERTIES BUILD_RPATH "${SDL3_PREFIX}/lib")
+
 # Direct3DCreate9: DXVK's d3d9 when it is built (without it the link census lists what is missing), or d3d9metal.
 set(PIRATES_RPATHS @loader_path/lib ${SDL3_PREFIX}/lib)
 if(PIRATES_MAC_RENDERER STREQUAL "metal")
