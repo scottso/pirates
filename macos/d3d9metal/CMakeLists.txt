@@ -8,13 +8,13 @@ enable_language(OBJCXX)
 set(CMAKE_OBJCXX_STANDARD 20)
 
 add_library(d3d9metal_d3d OBJECT
-  d3d9_entry.cpp device.cpp formats.cpp resources.cpp)
+  d3d9_entry.cpp device.cpp device_draw.cpp ff_state.cpp formats.cpp resources.cpp vertex_layout.cpp)
 target_link_libraries(d3d9metal_d3d PRIVATE win_compat)
 target_compile_options(d3d9metal_d3d PRIVATE -fno-rtti -fexceptions -fvisibility=hidden -Wall -Wno-unused-variable -Wno-missing-exception-spec)
 set_target_properties(d3d9metal_d3d PROPERTIES CXX_STANDARD 20 CXX_EXTENSIONS ON POSITION_INDEPENDENT_CODE ON)
 
 # log.cpp is here because the game's compatibility prefix (win_compat) redirects snprintf and fopen to the shim.
-add_library(d3d9metal_mtl OBJECT backend.mm frame.mm log.cpp present.mm)
+add_library(d3d9metal_mtl OBJECT backend.mm draw.mm frame.mm log.cpp pipelines.mm pso_cache.cpp present.mm resources.mm)
 target_include_directories(d3d9metal_mtl PRIVATE ${SDL3_PREFIX}/include)
 target_compile_options(d3d9metal_mtl PRIVATE -fobjc-arc -fvisibility=hidden -Wall)
 set_target_properties(d3d9metal_mtl PROPERTIES POSITION_INDEPENDENT_CODE ON)
@@ -29,7 +29,7 @@ set_target_properties(d3d9metal PROPERTIES
 
 # d3d9metal.metallib beside the dylib: one .air per .metal file (no fast-math: the shaders' arithmetic is part of
 # matching Direct3D), then metallib. Debug and RelWithDebInfo keep line tables and the sources for the GPU debugger.
-set(METAL_SOURCES shaders/clear.metal shaders/present.metal)
+set(METAL_SOURCES shaders/clear.metal shaders/present.metal shaders/blit.metal shaders/fixedfunc.metal)
 set(METAL_FLAGS -std=macos-metal2.4 -mmacosx-version-min=12.0)
 if(CMAKE_BUILD_TYPE MATCHES "^(Debug|RelWithDebInfo)$")
   list(APPEND METAL_FLAGS -gline-tables-only -frecord-sources)
@@ -40,7 +40,7 @@ foreach(source ${METAL_SOURCES})
   set(air ${CMAKE_CURRENT_BINARY_DIR}/${name}.air)
   add_custom_command(OUTPUT ${air}
     COMMAND xcrun -sdk macosx metal -c ${METAL_FLAGS} ${CMAKE_CURRENT_SOURCE_DIR}/${source} -o ${air}
-    DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/${source}
+    DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/${source} ${CMAKE_CURRENT_SOURCE_DIR}/ff_shared.h
     COMMENT "Metal ${source}" VERBATIM)
   list(APPEND METAL_AIR ${air})
 endforeach()

@@ -1,0 +1,412 @@
+// The drawing half of IDirect3DDevice9: Clear, the draw calls, copies. A draw reads the device state into one
+// mtl::DrawCall (the fixed-function key and constants, the textures and samplers, the blend, depth and stencil state)
+// and hands it to the Metal side. Programmable shaders are M3: such draws are counted and skipped.
+#include <algorithm>
+
+#include "device.h"
+#include "ff_state.h"
+
+namespace d3d9metal {
+
+namespace {
+
+template <class T>
+void Drop(T*& slot) {
+    if (slot != nullptr) {
+        slot->Release();
+        slot = nullptr;
+    }
+}
+
+Surface* AsSurface(IDirect3DSurface9* surface) {
+    return static_cast<Surface*>(surface);
+}
+
+Texture* AsTexture(IDirect3DBaseTexture9* base) {
+    return static_cast<Texture*>(static_cast<IDirect3DTexture9*>(base));
+}
+
+bool Tracing() {
+    static const bool trace = getenv("PIRATES_D3D9METAL_TRACE") != nullptr;
+    return trace;
+}
+
+UINT VertexCountOf(D3DPRIMITIVETYPE type, UINT primitives) {
+    switch (type) {
+        case D3DPT_POINTLIST: return primitives;
+        case D3DPT_LINELIST: return primitives * 2;
+        case D3DPT_LINESTRIP: return primitives + 1;
+        case D3DPT_TRIANGLELIST: return primitives * 3;
+        case D3DPT_TRIANGLESTRIP:
+        case D3DPT_TRIANGLEFAN: return primitives + 2;
+        default: return 0;
+    }
+}
+
+}  // namespace
+
+mtl::Texture* D3D9Device::GpuOf(IDirect3DSurface9* surface) {
+    return surface != nullptr ? AsSurface(surface)->Gpu() : nullptr;
+}
+
+// Fills `c` from the device state for the draw; false if there is nothing to draw (or it is not supported yet).
+bool D3D9Device::BuildDraw(mtl::DrawCall* c, D3DPRIMITIVETYPE type, UINT primitives, const UINT* streamStride) {
+    memset(c, 0, sizeof(*c));
+    c->color = GpuOf(m_renderTarget);
+    c->depth = GpuOf(m_depthTarget);
+    if (c->color == nullptr) {
+        return false;
+    }
+    c->primitive = (uint8_t)type;
+    c->vertexCount = VertexCountOf(type, primitives);
+
+    // Vertex format.
+    VertexFlags flags;
+    if (m_state.declaration != nullptr) {
+        VertexDeclaration* declaration = static_cast<VertexDeclaration*>(m_state.declaration);
+        c->layout = declaration->Layout();
+        flags = declaration->Flags();
+    } else if (m_state.fvf == 0 || !LayoutFromFVF(m_state.fvf, &c->layout, &flags)) {
+        Unimplemented("draw with no vertex format");
+        return false;
+    }
+    UINT strides[mtl::kMaxStreams] = {};
+    for (unsigned s = 0; s < mtl::kMaxStreams; s++) {
+        strides[s] = streamStride != nullptr && s == 0 ? *streamStride : m_state.streams[s].stride;
+    }
+    if (streamStride == nullptr && m_state.declaration == nullptr) {
+        strides[0] = strides[0] != 0 ? strides[0] : FVFStride(m_state.fvf);
+    }
+    FinishLayout(&c->layout, strides);
+
+    if ((m_state.vertexShader != nullptr && !flags.positionT) || m_state.pixelShader != nullptr) {
+        Unimplemented("programmable-shader draw (shader draw skipped)");
+        return false;
+    }
+
+    // Streams (UP draws fill stream 0 themselves).
+    if (streamStride == nullptr) {
+        for (unsigned s = 0; s < mtl::kMaxStreams; s++) {
+            if (m_state.streams[s].buffer != nullptr) {
+                c->streams[s].buffer = static_cast<VertexBuffer*>(m_state.streams[s].buffer)->Gpu();
+                c->streams[s].offset = m_state.streams[s].offset;
+            }
+        }
+    }
+
+    // Textures: the stages the combiners can read, uploaded now.
+    unsigned bound = 0;
+    for (unsigned i = 0; i < kTextureStages; i++) {
+        IDirect3DBaseTexture9* base = m_state.textures[i];
+        if (base == nullptr || base->GetType() != D3DRTYPE_TEXTURE) {
+            continue;
+        }
+        c->textures[i] = AsTexture(base)->Gpu();
+        if (c->textures[i] != nullptr) {
+            bound |= 1u << i;
+        }
+        const DWORD* ss = m_state.samplerStates[i];
+        mtl::SamplerDesc& sampler = c->samplers[i];
+        sampler.minFilter = (uint8_t)ss[D3DSAMP_MINFILTER];
+        sampler.magFilter = (uint8_t)ss[D3DSAMP_MAGFILTER];
+        sampler.mipFilter = (uint8_t)ss[D3DSAMP_MIPFILTER];
+        sampler.addressU = (uint8_t)ss[D3DSAMP_ADDRESSU];
+        sampler.addressV = (uint8_t)ss[D3DSAMP_ADDRESSV];
+        sampler.maxAnisotropy = (uint8_t)std::min<DWORD>(ss[D3DSAMP_MAXANISOTROPY], 16);
+        sampler.maxMipLevel = (uint8_t)std::min<DWORD>(ss[D3DSAMP_MAXMIPLEVEL], 15);
+        sampler.borderColor = ss[D3DSAMP_BORDERCOLOR];
+    }
+
+    FFBuild build;
+    BuildFFKey(m_state, flags, bound, &c->key, &build);
+    BuildFFConstants(m_state, flags, &c->constants);
+    // Stages that do not run need no texture bound.
+    for (unsigned i = build.activeStages; i < kTextureStages; i++) {
+        c->textures[i] = nullptr;
+    }
+    if (build.lightingUnimplemented) {
+        Unimplemented("fixed-function lights / normal texgen / bump (M2, M4)");
+    }
+
+    // Render state.
+    const DWORD* rs = m_state.renderStates;
+    mtl::BlendState& blend = c->blend;
+    blend.enable = rs[D3DRS_ALPHABLENDENABLE] != 0;
+    blend.srcColor = (uint8_t)rs[D3DRS_SRCBLEND];
+    blend.dstColor = (uint8_t)rs[D3DRS_DESTBLEND];
+    blend.opColor = (uint8_t)rs[D3DRS_BLENDOP];
+    if (rs[D3DRS_SEPARATEALPHABLENDENABLE]) {
+        blend.srcAlpha = (uint8_t)rs[D3DRS_SRCBLENDALPHA];
+        blend.dstAlpha = (uint8_t)rs[D3DRS_DESTBLENDALPHA];
+        blend.opAlpha = (uint8_t)rs[D3DRS_BLENDOPALPHA];
+    } else {
+        blend.srcAlpha = blend.srcColor;
+        blend.dstAlpha = blend.dstColor;
+        blend.opAlpha = blend.opColor;
+    }
+    blend.writeMask = (uint8_t)(rs[D3DRS_COLORWRITEENABLE] & 0xf);
+    blend.factor = rs[D3DRS_BLENDFACTOR];
+
+    mtl::DepthStencilState& ds = c->depthStencil;
+    ds.depthEnable = rs[D3DRS_ZENABLE] != 0;
+    ds.depthWrite = rs[D3DRS_ZWRITEENABLE] != 0;
+    ds.depthFunc = (uint8_t)rs[D3DRS_ZFUNC];
+    ds.stencilEnable = rs[D3DRS_STENCILENABLE] != 0;
+    ds.stencilFunc = (uint8_t)rs[D3DRS_STENCILFUNC];
+    ds.stencilFail = (uint8_t)rs[D3DRS_STENCILFAIL];
+    ds.stencilZFail = (uint8_t)rs[D3DRS_STENCILZFAIL];
+    ds.stencilPass = (uint8_t)rs[D3DRS_STENCILPASS];
+    ds.stencilMask = (uint8_t)rs[D3DRS_STENCILMASK];
+    ds.stencilWriteMask = (uint8_t)rs[D3DRS_STENCILWRITEMASK];
+    ds.twoSided = rs[D3DRS_TWOSIDEDSTENCILMODE] != 0;
+    ds.ccwFunc = (uint8_t)rs[D3DRS_CCW_STENCILFUNC];
+    ds.ccwFail = (uint8_t)rs[D3DRS_CCW_STENCILFAIL];
+    ds.ccwZFail = (uint8_t)rs[D3DRS_CCW_STENCILZFAIL];
+    ds.ccwPass = (uint8_t)rs[D3DRS_CCW_STENCILPASS];
+    c->stencilRef = (uint8_t)rs[D3DRS_STENCILREF];
+    c->cull = (uint8_t)rs[D3DRS_CULLMODE];
+    c->wireframe = rs[D3DRS_FILLMODE] == D3DFILL_WIREFRAME;
+    c->scissorEnable = rs[D3DRS_SCISSORTESTENABLE] != 0;
+    c->scissor[0] = m_state.scissor.left;
+    c->scissor[1] = m_state.scissor.top;
+    c->scissor[2] = m_state.scissor.right;
+    c->scissor[3] = m_state.scissor.bottom;
+    const D3DVIEWPORT9& vp = m_state.viewport;
+    c->viewport[0] = (float)vp.X;
+    c->viewport[1] = (float)vp.Y;
+    c->viewport[2] = (float)vp.Width;
+    c->viewport[3] = (float)vp.Height;
+    c->viewport[4] = vp.MinZ;
+    c->viewport[5] = vp.MaxZ;
+    if (rs[D3DRS_DEPTHBIAS] != 0 || rs[D3DRS_SLOPESCALEDEPTHBIAS] != 0) {
+        Unimplemented("depth bias");
+    }
+    if (Tracing()) {
+        Log("draw prim %d count %u fvf %08x decl %d posT %d stages %u ztest %d blend %d src %d dst %d cull %d rt %ux%u",
+            (int)type, c->vertexCount, (unsigned)m_state.fvf, m_state.declaration != nullptr, flags.positionT,
+            build.activeStages, (int)ds.depthEnable, (int)blend.enable, blend.srcColor, blend.dstColor, c->cull,
+            m_renderTarget != nullptr ? AsSurface(m_renderTarget)->Desc().Width : 0,
+            m_renderTarget != nullptr ? AsSurface(m_renderTarget)->Desc().Height : 0);
+    }
+    return c->vertexCount != 0;
+}
+
+HRESULT D3D9Device::DrawPrimitive(D3DPRIMITIVETYPE type, UINT startVertex, UINT primitives) {
+    mtl::DrawCall draw;
+    if (BuildDraw(&draw, type, primitives, nullptr)) {
+        draw.vertexStart = startVertex;
+        mtl::Draw(m_metal, draw);
+        m_drawCalls++;
+    }
+    return D3D_OK;
+}
+
+HRESULT D3D9Device::DrawIndexedPrimitive(D3DPRIMITIVETYPE type, INT baseVertex, UINT, UINT, UINT startIndex,
+                                         UINT primitives) {
+    if (m_state.indices == nullptr) {
+        return D3DERR_INVALIDCALL;
+    }
+    mtl::DrawCall draw;
+    if (BuildDraw(&draw, type, primitives, nullptr)) {
+        IndexBuffer* indices = static_cast<IndexBuffer*>(m_state.indices);
+        draw.indexed = true;
+        draw.indexBuffer = indices->Gpu();
+        draw.index32 = indices->Is32();
+        draw.indexStart = startIndex;
+        draw.baseVertex = baseVertex;
+        mtl::Draw(m_metal, draw);
+        m_drawCalls++;
+    }
+    return D3D_OK;
+}
+
+HRESULT D3D9Device::DrawPrimitiveUP(D3DPRIMITIVETYPE type, UINT primitives, const void* data, UINT stride) {
+    mtl::DrawCall draw;
+    if (data != nullptr && BuildDraw(&draw, type, primitives, &stride)) {
+        draw.streams[0].data = data;
+        draw.streams[0].dataSize = draw.vertexCount * stride;
+        mtl::Draw(m_metal, draw);
+        m_drawCalls++;
+    }
+    Drop(m_state.streams[0].buffer);
+    return D3D_OK;
+}
+
+HRESULT D3D9Device::DrawIndexedPrimitiveUP(D3DPRIMITIVETYPE type, UINT minVertex, UINT vertexCount, UINT primitives,
+                                           const void* indexData, D3DFORMAT indexFormat, const void* data, UINT stride) {
+    mtl::DrawCall draw;
+    if (data != nullptr && indexData != nullptr && BuildDraw(&draw, type, primitives, &stride)) {
+        draw.indexed = true;
+        draw.index32 = indexFormat == D3DFMT_INDEX32;
+        draw.indexData = indexData;
+        draw.indexDataSize = draw.vertexCount * (draw.index32 ? 4 : 2);
+        draw.streams[0].data = data;
+        draw.streams[0].dataSize = (minVertex + vertexCount) * stride;
+        mtl::Draw(m_metal, draw);
+        m_drawCalls++;
+    }
+    Drop(m_state.streams[0].buffer);
+    Drop(m_state.indices);
+    return D3D_OK;
+}
+
+HRESULT D3D9Device::Clear(DWORD rectCount, const D3DRECT* rects, DWORD flags, D3DCOLOR color, float z, DWORD stencil) {
+    if (m_renderTarget == nullptr) {
+        return D3DERR_INVALIDCALL;
+    }
+    const D3DSURFACE_DESC& target = AsSurface(m_renderTarget)->Desc();
+    // Clear is limited to the viewport, and to the scissor rectangle when that test is on.
+    int32_t bounds[4] = {(int32_t)m_state.viewport.X, (int32_t)m_state.viewport.Y,
+                         (int32_t)(m_state.viewport.X + m_state.viewport.Width),
+                         (int32_t)(m_state.viewport.Y + m_state.viewport.Height)};
+    if (m_state.renderStates[D3DRS_SCISSORTESTENABLE]) {
+        bounds[0] = std::max(bounds[0], (int32_t)m_state.scissor.left);
+        bounds[1] = std::max(bounds[1], (int32_t)m_state.scissor.top);
+        bounds[2] = std::min(bounds[2], (int32_t)m_state.scissor.right);
+        bounds[3] = std::min(bounds[3], (int32_t)m_state.scissor.bottom);
+    }
+    bounds[0] = std::max(bounds[0], 0);
+    bounds[1] = std::max(bounds[1], 0);
+    bounds[2] = std::min(bounds[2], (int32_t)target.Width);
+    bounds[3] = std::min(bounds[3], (int32_t)target.Height);
+    std::vector<int32_t> list;
+    static_assert(sizeof(D3DRECT) == 4 * sizeof(int32_t), "D3DRECT is x1, y1, x2, y2");
+    if (rects == nullptr || rectCount == 0) {
+        list.assign(bounds, bounds + 4);
+    } else {
+        for (DWORD i = 0; i < rectCount; i++) {
+            int32_t r[4] = {std::max(bounds[0], (int32_t)rects[i].x1), std::max(bounds[1], (int32_t)rects[i].y1),
+                            std::min(bounds[2], (int32_t)rects[i].x2), std::min(bounds[3], (int32_t)rects[i].y2)};
+            if (r[2] > r[0] && r[3] > r[1]) {
+                list.insert(list.end(), r, r + 4);
+            }
+        }
+        if (list.empty()) {
+            return D3D_OK;
+        }
+    }
+    // One rectangle covering the target is a plain clear.
+    bool full = list.size() == 4 && list[0] <= 0 && list[1] <= 0 && list[2] >= (int32_t)target.Width &&
+                list[3] >= (int32_t)target.Height;
+    unsigned mtlFlags = ((flags & D3DCLEAR_TARGET) ? mtl::kClearTarget : 0) | ((flags & D3DCLEAR_ZBUFFER) ? mtl::kClearZ : 0) |
+                        ((flags & D3DCLEAR_STENCIL) ? mtl::kClearStencil : 0);
+    if (m_renderTarget == m_backBuffer && (flags & D3DCLEAR_TARGET) && color != m_lastClearColor &&
+        m_clearColorsLogged++ < 8) {
+        Log("Clear target colour %08x (%u rects)", (unsigned)color, rects != nullptr ? (unsigned)rectCount : 0u);
+    }
+    m_lastClearColor = color;
+    mtl::Clear(m_metal, GpuOf(m_renderTarget), GpuOf(m_depthTarget), mtlFlags, color, z, stencil,
+               full ? nullptr : list.data(), full ? 0 : (unsigned)(list.size() / 4));
+    return D3D_OK;
+}
+
+HRESULT D3D9Device::UpdateSurface(IDirect3DSurface9* source, const RECT* sourceRect, IDirect3DSurface9* destination,
+                                  const POINT* destinationPoint) {
+    if (source == nullptr || destination == nullptr) {
+        return D3DERR_INVALIDCALL;
+    }
+    Surface* from = AsSurface(source);
+    Surface* to = AsSurface(destination);
+    const D3DSURFACE_DESC& fd = from->Desc();
+    if (fd.Format != to->Desc().Format) {
+        return D3DERR_INVALIDCALL;
+    }
+    const FormatInfo* format = FindFormat(fd.Format);
+    UINT pitch = 0;
+    const uint8_t* bits = from->ShadowBits(&pitch);
+    if (format == nullptr || bits == nullptr) {
+        Unimplemented("UpdateSurface (source has no CPU copy)");
+        return D3DERR_INVALIDCALL;
+    }
+    RECT rect = sourceRect != nullptr ? *sourceRect : RECT{0, 0, (LONG)fd.Width, (LONG)fd.Height};
+    POINT at = destinationPoint != nullptr ? *destinationPoint : POINT{0, 0};
+    RECT target = {at.x, at.y, at.x + (rect.right - rect.left), at.y + (rect.bottom - rect.top)};
+    UINT block = format->blockSize;
+    const uint8_t* rows = bits + (size_t)(rect.top / block) * pitch + (size_t)(rect.left / block) * format->blockBytes;
+    to->UpdateRect(target, rows, pitch);
+    return D3D_OK;
+}
+
+HRESULT D3D9Device::UpdateTexture(IDirect3DBaseTexture9* source, IDirect3DBaseTexture9* destination) {
+    if (source == nullptr || destination == nullptr || source->GetType() != D3DRTYPE_TEXTURE ||
+        destination->GetType() != D3DRTYPE_TEXTURE) {
+        return D3DERR_INVALIDCALL;
+    }
+    Texture* from = AsTexture(source);
+    Texture* to = AsTexture(destination);
+    for (DWORD level = 0; level < to->GetLevelCount(); level++) {
+        D3DSURFACE_DESC target;
+        to->GetLevelDesc(level, &target);
+        for (DWORD sourceLevel = 0; sourceLevel < from->GetLevelCount(); sourceLevel++) {
+            D3DSURFACE_DESC candidate;
+            from->GetLevelDesc(sourceLevel, &candidate);
+            UINT pitch = 0;
+            const uint8_t* bits = from->ShadowBits(sourceLevel, &pitch);
+            if (candidate.Width == target.Width && candidate.Height == target.Height &&
+                candidate.Format == target.Format && bits != nullptr) {
+                RECT whole = {0, 0, (LONG)target.Width, (LONG)target.Height};
+                to->UpdateLevelRect(level, whole, bits, pitch);
+                break;
+            }
+        }
+    }
+    return D3D_OK;
+}
+
+HRESULT D3D9Device::GetRenderTargetData(IDirect3DSurface9* renderTarget, IDirect3DSurface9* destination) {
+    if (renderTarget == nullptr || destination == nullptr) {
+        return D3DERR_INVALIDCALL;
+    }
+    Surface* from = AsSurface(renderTarget);
+    D3DSURFACE_DESC to;
+    D3DLOCKED_RECT locked;
+    const D3DSURFACE_DESC& fd = from->Desc();
+    if (FAILED(destination->GetDesc(&to)) || to.Width != fd.Width || to.Height != fd.Height || to.Format != fd.Format) {
+        return D3DERR_INVALIDCALL;
+    }
+    mtl::Texture* gpu = from->Gpu();
+    if (gpu == nullptr || FAILED(destination->LockRect(&locked, nullptr, 0))) {
+        return D3DERR_INVALIDCALL;
+    }
+    bool ok = mtl::TextureReadback(m_metal, gpu, from->Level(), locked.pBits, (unsigned)locked.Pitch);
+    destination->UnlockRect();
+    return ok ? D3D_OK : D3DERR_INVALIDCALL;
+}
+
+HRESULT D3D9Device::StretchRect(IDirect3DSurface9* source, const RECT* sourceRect, IDirect3DSurface9* destination,
+                                const RECT* destinationRect, D3DTEXTUREFILTERTYPE filter) {
+    if (source == nullptr || destination == nullptr) {
+        return D3DERR_INVALIDCALL;
+    }
+    mtl::Texture* from = GpuOf(source);
+    mtl::Texture* to = GpuOf(destination);
+    if (from == nullptr || to == nullptr) {
+        return D3DERR_INVALIDCALL;
+    }
+    int32_t s[4], t[4];
+    if (sourceRect != nullptr) {
+        s[0] = sourceRect->left; s[1] = sourceRect->top; s[2] = sourceRect->right; s[3] = sourceRect->bottom;
+    }
+    if (destinationRect != nullptr) {
+        t[0] = destinationRect->left; t[1] = destinationRect->top; t[2] = destinationRect->right; t[3] = destinationRect->bottom;
+    }
+    bool ok = mtl::StretchRect(m_metal, from, sourceRect != nullptr ? s : nullptr, to,
+                               destinationRect != nullptr ? t : nullptr, filter == D3DTEXF_LINEAR);
+    return ok ? D3D_OK : D3DERR_INVALIDCALL;
+}
+
+HRESULT D3D9Device::ColorFill(IDirect3DSurface9* surface, const RECT* rect, D3DCOLOR color) {
+    mtl::Texture* gpu = surface != nullptr ? GpuOf(surface) : nullptr;
+    if (gpu == nullptr) {
+        Unimplemented("ColorFill (not a GPU surface)");
+        return D3D_OK;
+    }
+    int32_t r[4];
+    if (rect != nullptr) {
+        r[0] = rect->left; r[1] = rect->top; r[2] = rect->right; r[3] = rect->bottom;
+    }
+    mtl::Clear(m_metal, gpu, nullptr, mtl::kClearTarget, color, 0.0f, 0, rect != nullptr ? r : nullptr, rect != nullptr ? 1 : 0);
+    return D3D_OK;
+}
+
+}  // namespace d3d9metal

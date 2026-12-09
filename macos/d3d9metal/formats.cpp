@@ -4,25 +4,28 @@ namespace d3d9metal {
 
 namespace {
 
+using mtl::Conv;
+using mtl::PixFmt;
+using mtl::Swizzle;
+
 const FormatInfo s_formats[] = {
-    // format               bytes block texture RT     depth
-    {D3DFMT_A8R8G8B8, 4, 1, true, true, false},
-    {D3DFMT_X8R8G8B8, 4, 1, true, true, false},
-    {D3DFMT_R5G6B5, 2, 1, true, true, false},
-    {D3DFMT_X1R5G5B5, 2, 1, true, false, false},
-    {D3DFMT_A1R5G5B5, 2, 1, true, false, false},
-    {D3DFMT_A4R4G4B4, 2, 1, true, false, false},
-    {D3DFMT_A8, 1, 1, true, false, false},
-    {D3DFMT_L8, 1, 1, true, false, false},
-    {D3DFMT_A8L8, 2, 1, true, false, false},
-    {D3DFMT_A4L4, 1, 1, true, false, false},
-    {D3DFMT_V8U8, 2, 1, true, false, false},
-    {D3DFMT_X8L8V8U8, 4, 1, true, false, false},
-    {D3DFMT_DXT1, 8, 4, true, false, false},
-    {D3DFMT_DXT3, 16, 4, true, false, false},
-    {D3DFMT_DXT5, 16, 4, true, false, false},
-    {D3DFMT_D24S8, 4, 1, false, false, true},
-    {D3DFMT_D16, 2, 1, false, false, true},
+    // format               bytes block texture RT     depth  Metal format          swizzle           conversion
+    {D3DFMT_A8R8G8B8, 4, 1, true, true, false, PixFmt::BGRA8, Swizzle::None, Conv::None},
+    {D3DFMT_X8R8G8B8, 4, 1, true, true, false, PixFmt::BGRA8, Swizzle::AlphaOne, Conv::None},
+    {D3DFMT_R5G6B5, 2, 1, true, true, false, PixFmt::B5G6R5, Swizzle::None, Conv::None},
+    {D3DFMT_X1R5G5B5, 2, 1, true, false, false, PixFmt::BGR5A1, Swizzle::AlphaOne, Conv::None},
+    {D3DFMT_A1R5G5B5, 2, 1, true, false, false, PixFmt::BGR5A1, Swizzle::None, Conv::None},
+    {D3DFMT_A4R4G4B4, 2, 1, true, false, false, PixFmt::BGRA8, Swizzle::None, Conv::A4R4G4B4ToBGRA8},
+    {D3DFMT_A8, 1, 1, true, false, false, PixFmt::A8, Swizzle::None, Conv::None},
+    {D3DFMT_L8, 1, 1, true, false, false, PixFmt::R8, Swizzle::L8, Conv::None},
+    {D3DFMT_A8L8, 2, 1, true, false, false, PixFmt::RG8, Swizzle::A8L8, Conv::None},
+    {D3DFMT_A4L4, 1, 1, true, false, false, PixFmt::RG8, Swizzle::A8L8, Conv::A4L4ToRG8},
+    {D3DFMT_V8U8, 2, 1, true, false, false, PixFmt::RG8Snorm, Swizzle::None, Conv::None},
+    {D3DFMT_DXT1, 8, 4, true, false, false, PixFmt::BC1, Swizzle::None, Conv::None},
+    {D3DFMT_DXT3, 16, 4, true, false, false, PixFmt::BC2, Swizzle::None, Conv::None},
+    {D3DFMT_DXT5, 16, 4, true, false, false, PixFmt::BC3, Swizzle::None, Conv::None},
+    {D3DFMT_D24S8, 4, 1, false, false, true, PixFmt::Depth32Stencil8, Swizzle::None, Conv::None},
+    {D3DFMT_D16, 2, 1, false, false, true, PixFmt::Depth16, Swizzle::None, Conv::None},
 };
 
 }  // namespace

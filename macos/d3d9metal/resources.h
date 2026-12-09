@@ -8,6 +8,7 @@
 #include "formats.h"
 #include "metal_backend.h"
 #include "state.h"
+#include "vertex_layout.h"
 
 namespace d3d9metal {
 
@@ -51,20 +52,38 @@ protected:
     STDMETHOD_(void, PreLoad)() override {}                                                                      \
     STDMETHOD_(D3DRESOURCETYPE, GetType)() override { return Type; }
 
+// One level's CPU copy of a texture or surface (the lock target), with the bookkeeping to upload it.
+struct LevelStore {
+    D3DSURFACE_DESC desc = {};
+    uint8_t* shadow = nullptr;   // null when none is kept (or after a MANAGED upload freed it)
+    bool dirty = false;
+    bool locked = false;
+    DWORD lockFlags = 0;
+};
+
+class Texture;
+
 class Surface final : public Refcounted<IDirect3DSurface9>, public ResourceBase {
 public:
-    // A surface that owns its memory (an offscreen plain surface, a render target or depth surface).
-    Surface(DeviceLink* link, const D3DSURFACE_DESC& desc, bool allocate);
-    // A level of a texture: memory is the texture's, and it keeps the texture alive.
-    Surface(DeviceLink* link, IUnknown* container, UINT level, const D3DSURFACE_DESC& desc, uint8_t* memory);
+    enum class Kind { BackBuffer, RenderTarget, DepthStencil, Offscreen, Level };
+    // A surface that owns its storage: lockable render targets read back from the GPU on lock; an offscreen plain
+    // surface keeps a CPU copy (and a GPU texture once something on the GPU needs it).
+    Surface(DeviceLink* link, const D3DSURFACE_DESC& desc, Kind kind, bool lockable);
+    // A level of a texture: storage is the texture's, and it keeps the texture alive.
+    Surface(DeviceLink* link, Texture* container, UINT level, const D3DSURFACE_DESC& desc);
     ~Surface() override;
 
-    // The window's back buffer: Lock reads it back from Metal.
-    void MakeBackBuffer() { m_backBuffer = true; }
-    bool IsBackBuffer() const { return m_backBuffer; }
+    Kind GetKind() const { return m_kind; }
     const D3DSURFACE_DESC& Desc() const { return m_desc; }
-    uint8_t* Memory() const { return m_memory; }
-    UINT Pitch() const;
+    // The GPU texture to render into or sample from (the device's back buffer for the back buffer); for an offscreen
+    // surface it is made, and the CPU copy uploaded to it, on demand.
+    mtl::Texture* Gpu();
+    // The mip level of Gpu() this surface is.
+    UINT Level() const { return m_level; }
+    // Copies the CPU rows [x,y,w,h] of `source` into this surface's CPU copy and GPU texture (UpdateSurface).
+    void UpdateRect(const RECT& rect, const uint8_t* source, UINT sourcePitch);
+    // The CPU copy and its pitch, or null (a render target, a freed MANAGED copy).
+    const uint8_t* ShadowBits(UINT* pitch);
 
     D3D9METAL_RESOURCE_METHODS(D3DRTYPE_SURFACE)
     STDMETHOD(GetContainer)(REFIID riid, void** container) override;
@@ -78,13 +97,15 @@ protected:
     bool Matches(REFIID riid) const override;
 
 private:
+    Kind m_kind;
     D3DSURFACE_DESC m_desc;
-    uint8_t* m_memory = nullptr;
-    bool m_owns = false;
-    bool m_backBuffer = false;
-    std::vector<uint8_t> m_readback;
-    IUnknown* m_container = nullptr;
+    bool m_lockable = false;
+    LevelStore m_store;              // Offscreen
+    mtl::Texture* m_gpu = nullptr;   // RenderTarget, DepthStencil, Offscreen (DEFAULT pool)
+    std::vector<uint8_t> m_readback; // BackBuffer, RenderTarget: the copy a Lock returns
+    Texture* m_container = nullptr;
     UINT m_level = 0;
+    bool m_gpuTried = false;
 };
 
 class Texture final : public Refcounted<IDirect3DTexture9>, public ResourceBase {
@@ -93,6 +114,16 @@ public:
     ~Texture() override;
     bool Created() const { return m_created; }
     UINT LevelCount() const { return (UINT)m_levels.size(); }
+    D3DFORMAT Format() const { return m_format; }
+    // The GPU texture (null for SYSTEMMEM), with any changed levels uploaded first.
+    mtl::Texture* Gpu();
+    mtl::Texture* GpuNoUpload() const { return m_gpu; }
+    // The CPU copy of a level, if one is kept (UpdateTexture's source).
+    const uint8_t* ShadowBits(UINT level, UINT* pitch);
+    // UpdateSurface / UpdateTexture into a level: the rows go to the CPU copy (if kept) and to the GPU.
+    void UpdateLevelRect(UINT level, const RECT& rect, const uint8_t* source, UINT sourcePitch);
+    DWORD Usage() const { return m_usage; }
+    D3DPOOL Pool() const { return m_pool; }
 
     D3D9METAL_RESOURCE_METHODS(D3DRTYPE_TEXTURE)
     STDMETHOD_(DWORD, SetLOD)(DWORD lod) override {
@@ -109,26 +140,30 @@ public:
     STDMETHOD(GetSurfaceLevel)(UINT level, IDirect3DSurface9** surface) override;
     STDMETHOD(LockRect)(UINT level, D3DLOCKED_RECT* locked, const RECT* rect, DWORD flags) override;
     STDMETHOD(UnlockRect)(UINT level) override;
-    STDMETHOD(AddDirtyRect)(const RECT*) override { return D3D_OK; }
+    STDMETHOD(AddDirtyRect)(const RECT*) override;
 
 protected:
     bool Matches(REFIID riid) const override;
 
 private:
-    struct Level {
-        D3DSURFACE_DESC desc;
-        uint8_t* memory;
-    };
-    std::vector<Level> m_levels;
+    std::vector<LevelStore> m_levels;
+    const FormatInfo* m_info = nullptr;
+    D3DFORMAT m_format = D3DFMT_UNKNOWN;
+    DWORD m_usage = 0;
+    D3DPOOL m_pool = D3DPOOL_DEFAULT;
     DWORD m_lod = 0;
     bool m_created = false;
+    bool m_keepShadow = false;   // the CPU copy is the texture's contents for Lock (and stays after upload)
+    bool m_freeable = false;     // MANAGED, directly copied: the copy is freed after upload and read back on a lock
+    mtl::Texture* m_gpu = nullptr;
+    std::vector<uint8_t> m_readback;
 };
 
 class VertexBuffer final : public Refcounted<IDirect3DVertexBuffer9>, public ResourceBase {
 public:
     VertexBuffer(DeviceLink* link, UINT length, DWORD usage, DWORD fvf, D3DPOOL pool);
     ~VertexBuffer() override;
-    const uint8_t* Data() const { return m_memory; }
+    mtl::Buffer* Gpu() const { return m_gpu; }
     UINT Length() const { return m_desc.Size; }
 
     D3D9METAL_RESOURCE_METHODS(D3DRTYPE_VERTEXBUFFER)
@@ -144,14 +179,16 @@ protected:
 
 private:
     D3DVERTEXBUFFER_DESC m_desc;
-    uint8_t* m_memory;
+    mtl::Buffer* m_gpu = nullptr;
 };
 
 class IndexBuffer final : public Refcounted<IDirect3DIndexBuffer9>, public ResourceBase {
 public:
     IndexBuffer(DeviceLink* link, UINT length, DWORD usage, D3DFORMAT format, D3DPOOL pool);
     ~IndexBuffer() override;
-    const uint8_t* Data() const { return m_memory; }
+    mtl::Buffer* Gpu() const { return m_gpu; }
+    bool Is32() const { return m_desc.Format == D3DFMT_INDEX32; }
+    UINT Length() const { return m_desc.Size; }
 
     D3D9METAL_RESOURCE_METHODS(D3DRTYPE_INDEXBUFFER)
     STDMETHOD(Lock)(UINT offset, UINT size, void** data, DWORD flags) override;
@@ -166,7 +203,7 @@ protected:
 
 private:
     D3DINDEXBUFFER_DESC m_desc;
-    uint8_t* m_memory;
+    mtl::Buffer* m_gpu = nullptr;
 };
 
 class VertexDeclaration final : public Refcounted<IDirect3DVertexDeclaration9> {
@@ -174,6 +211,8 @@ public:
     VertexDeclaration(DeviceLink* link, const D3DVERTEXELEMENT9* elements, UINT count);
     ~VertexDeclaration() override;
     const std::vector<D3DVERTEXELEMENT9>& Elements() const { return m_elements; }
+    const mtl::VertexLayout& Layout() const { return m_layout; }
+    const VertexFlags& Flags() const { return m_flags; }
 
     STDMETHOD(GetDevice)(IDirect3DDevice9** device) override;
     STDMETHOD(GetDeclaration)(D3DVERTEXELEMENT9* elements, UINT* count) override;
@@ -184,6 +223,8 @@ protected:
 private:
     DeviceLink* m_link;
     std::vector<D3DVERTEXELEMENT9> m_elements;  // with the D3DDECL_END element
+    mtl::VertexLayout m_layout;
+    VertexFlags m_flags;
 };
 
 // The token stream of a vs_1_1 or ps_1_1 shader (translated at first use in M3).

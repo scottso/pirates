@@ -1,8 +1,9 @@
-// The Direct3D 9 surface formats this backend knows: their layouts (for the CPU shadows that Lock returns) and what
-// CheckDeviceFormat reports. A first cut; the Metal mapping is added per format with the resources (M1).
+// The Direct3D 9 surface formats this backend knows: their layouts (for the CPU shadows that Lock returns), the Metal
+// format each becomes and what CheckDeviceFormat reports.
 #pragma once
 
 #include "common.h"
+#include "metal_backend.h"
 
 namespace d3d9metal {
 
@@ -13,6 +14,9 @@ struct FormatInfo {
     bool texture;         // can be sampled
     bool renderTarget;
     bool depthStencil;
+    mtl::PixFmt gpu;
+    mtl::Swizzle swizzle;
+    mtl::Conv conv;       // the CPU rows are not the Metal rows (the shadow must be kept)
 };
 
 const FormatInfo* FindFormat(D3DFORMAT format);

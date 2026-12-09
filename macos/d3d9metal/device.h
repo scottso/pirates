@@ -35,7 +35,8 @@ private:
     HRESULT BuildBackBuffer(const D3DPRESENT_PARAMETERS* parameters);
     void RetainStateObjects(DeviceState* state);
     void DropSurfaces();
-    void CountDraw(const char* name);
+    mtl::Texture* GpuOf(IDirect3DSurface9* surface);
+    bool BuildDraw(mtl::DrawCall* draw, D3DPRIMITIVETYPE type, UINT primitives, const UINT* streamStride);
 
     Direct3D* m_parent;
     UINT m_adapter;

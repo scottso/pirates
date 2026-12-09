@@ -139,7 +139,7 @@ D3D9Device::~D3D9Device() {
     m_link->metal = nullptr;
     mtl::Destroy(m_metal);
     LinkRelease(m_link);
-    Log("device released: %lu frames presented, %lu draw calls dropped", m_frames, m_drawCalls);
+    Log("device released: %lu frames presented, %lu draw calls", m_frames, m_drawCalls);
     DumpUnimplemented();
     m_parent->Release();
 }
@@ -169,14 +169,13 @@ HRESULT D3D9Device::BuildBackBuffer(const D3DPRESENT_PARAMETERS* parameters) {
     desc.Pool = D3DPOOL_DEFAULT;
     desc.Width = parameters->BackBufferWidth;
     desc.Height = parameters->BackBufferHeight;
-    m_backBuffer = new Surface(m_link, desc, false);
-    m_backBuffer->MakeBackBuffer();
+    m_backBuffer = new Surface(m_link, desc, Surface::Kind::BackBuffer, false);
     Take(m_backBuffer);
     m_renderTarget = m_backBuffer;
     if (parameters->EnableAutoDepthStencil) {
         desc.Format = parameters->AutoDepthStencilFormat;
         desc.Usage = D3DUSAGE_DEPTHSTENCIL;
-        m_depthStencil = new Surface(m_link, desc, false);
+        m_depthStencil = new Surface(m_link, desc, Surface::Kind::DepthStencil, false);
         Take(m_depthStencil);
         m_depthTarget = m_depthStencil;
     }
@@ -389,7 +388,7 @@ HRESULT D3D9Device::CreateRenderTarget(UINT width, UINT height, D3DFORMAT format
     }
     D3DSURFACE_DESC desc = {format, D3DRTYPE_SURFACE, D3DUSAGE_RENDERTARGET, D3DPOOL_DEFAULT, D3DMULTISAMPLE_NONE, 0,
                             width, height};
-    *surface = new Surface(m_link, desc, lockable != FALSE);
+    *surface = new Surface(m_link, desc, Surface::Kind::RenderTarget, lockable != FALSE);
     return D3D_OK;
 }
 
@@ -402,7 +401,7 @@ HRESULT D3D9Device::CreateDepthStencilSurface(UINT width, UINT height, D3DFORMAT
     }
     D3DSURFACE_DESC desc = {format, D3DRTYPE_SURFACE, D3DUSAGE_DEPTHSTENCIL, D3DPOOL_DEFAULT, D3DMULTISAMPLE_NONE, 0,
                             width, height};
-    *surface = new Surface(m_link, desc, false);
+    *surface = new Surface(m_link, desc, Surface::Kind::DepthStencil, false);
     return D3D_OK;
 }
 
@@ -412,106 +411,7 @@ HRESULT D3D9Device::CreateOffscreenPlainSurface(UINT width, UINT height, D3DFORM
         return D3DERR_INVALIDCALL;
     }
     D3DSURFACE_DESC desc = {format, D3DRTYPE_SURFACE, 0, pool, D3DMULTISAMPLE_NONE, 0, width, height};
-    *surface = new Surface(m_link, desc, true);
-    return D3D_OK;
-}
-
-// Copies of the contents that M0 has: CPU memory to CPU memory.
-static void CopyRows(const FormatInfo& format, const uint8_t* source, UINT sourcePitch, uint8_t* destination,
-                     UINT destinationPitch, UINT width, UINT height) {
-    UINT rows = (height + format.blockSize - 1) / format.blockSize;
-    UINT bytes = (width + format.blockSize - 1) / format.blockSize * format.blockBytes;
-    for (UINT row = 0; row < rows; row++) {
-        memcpy(destination + (size_t)row * destinationPitch, source + (size_t)row * sourcePitch, bytes);
-    }
-}
-
-HRESULT D3D9Device::UpdateSurface(IDirect3DSurface9* source, const RECT* sourceRect, IDirect3DSurface9* destination,
-                                  const POINT* destinationPoint) {
-    D3DSURFACE_DESC from, to;
-    D3DLOCKED_RECT sourceLock, destinationLock;
-    if (source == nullptr || destination == nullptr || FAILED(source->GetDesc(&from)) ||
-        FAILED(destination->GetDesc(&to)) || from.Format != to.Format) {
-        return D3DERR_INVALIDCALL;
-    }
-    const FormatInfo* format = FindFormat(from.Format);
-    RECT rect = sourceRect != nullptr ? *sourceRect : RECT{0, 0, (LONG)from.Width, (LONG)from.Height};
-    POINT at = destinationPoint != nullptr ? *destinationPoint : POINT{0, 0};
-    RECT target = {at.x, at.y, at.x + (rect.right - rect.left), at.y + (rect.bottom - rect.top)};
-    if (format == nullptr || FAILED(source->LockRect(&sourceLock, &rect, D3DLOCK_READONLY))) {
-        return D3D_OK;
-    }
-    if (SUCCEEDED(destination->LockRect(&destinationLock, &target, 0))) {
-        CopyRows(*format, (const uint8_t*)sourceLock.pBits, sourceLock.Pitch, (uint8_t*)destinationLock.pBits,
-                 destinationLock.Pitch, rect.right - rect.left, rect.bottom - rect.top);
-        destination->UnlockRect();
-    }
-    source->UnlockRect();
-    return D3D_OK;
-}
-
-HRESULT D3D9Device::UpdateTexture(IDirect3DBaseTexture9* source, IDirect3DBaseTexture9* destination) {
-    if (source == nullptr || destination == nullptr || source->GetType() != D3DRTYPE_TEXTURE ||
-        destination->GetType() != D3DRTYPE_TEXTURE) {
-        return D3DERR_INVALIDCALL;
-    }
-    IDirect3DTexture9* from = static_cast<IDirect3DTexture9*>(source);
-    IDirect3DTexture9* to = static_cast<IDirect3DTexture9*>(destination);
-    for (DWORD level = 0; level < to->GetLevelCount(); level++) {
-        D3DSURFACE_DESC target;
-        to->GetLevelDesc(level, &target);
-        for (DWORD sourceLevel = 0; sourceLevel < from->GetLevelCount(); sourceLevel++) {
-            D3DSURFACE_DESC candidate;
-            from->GetLevelDesc(sourceLevel, &candidate);
-            const FormatInfo* format = FindFormat(candidate.Format);
-            D3DLOCKED_RECT sourceLock, destinationLock;
-            if (candidate.Width == target.Width && candidate.Height == target.Height && format != nullptr &&
-                candidate.Format == target.Format && SUCCEEDED(from->LockRect(sourceLevel, &sourceLock, nullptr, 0))) {
-                if (SUCCEEDED(to->LockRect(level, &destinationLock, nullptr, 0))) {
-                    CopyRows(*format, (const uint8_t*)sourceLock.pBits, sourceLock.Pitch,
-                             (uint8_t*)destinationLock.pBits, destinationLock.Pitch, target.Width, target.Height);
-                    to->UnlockRect(level);
-                }
-                from->UnlockRect(sourceLevel);
-                break;
-            }
-        }
-    }
-    return D3D_OK;
-}
-
-HRESULT D3D9Device::GetRenderTargetData(IDirect3DSurface9* renderTarget, IDirect3DSurface9* destination) {
-    if (renderTarget == nullptr || destination == nullptr) {
-        return D3DERR_INVALIDCALL;
-    }
-    if (renderTarget == m_backBuffer) {
-        D3DSURFACE_DESC to;
-        D3DLOCKED_RECT locked;
-        const D3DSURFACE_DESC& from = m_backBuffer->Desc();
-        if (FAILED(destination->GetDesc(&to)) || to.Width != from.Width || to.Height != from.Height ||
-            to.Format != from.Format) {
-            return D3DERR_INVALIDCALL;
-        }
-        const FormatInfo* format = FindFormat(to.Format);
-        if (format == nullptr || format->blockBytes != 4 || FAILED(destination->LockRect(&locked, nullptr, 0))) {
-            return D3DERR_INVALIDCALL;
-        }
-        mtl::ReadBackBuffer(m_metal, locked.pBits, (size_t)locked.Pitch);
-        destination->UnlockRect();
-        return D3D_OK;
-    }
-    Unimplemented("GetRenderTargetData(not the back buffer)");
-    return D3D_OK;
-}
-
-HRESULT D3D9Device::StretchRect(IDirect3DSurface9*, const RECT*, IDirect3DSurface9*, const RECT*,
-                                D3DTEXTUREFILTERTYPE) {
-    Unimplemented("StretchRect");
-    return D3D_OK;
-}
-
-HRESULT D3D9Device::ColorFill(IDirect3DSurface9*, const RECT*, D3DCOLOR) {
-    Unimplemented("ColorFill");
+    *surface = new Surface(m_link, desc, Surface::Kind::Offscreen, true);
     return D3D_OK;
 }
 
@@ -576,26 +476,6 @@ HRESULT D3D9Device::EndScene() {
         return D3DERR_INVALIDCALL;
     }
     m_inScene = false;
-    return D3D_OK;
-}
-
-HRESULT D3D9Device::Clear(DWORD rectCount, const D3DRECT* rects, DWORD flags, D3DCOLOR color, float, DWORD) {
-    if ((flags & D3DCLEAR_TARGET) != 0) {
-        if (m_renderTarget == m_backBuffer) {
-            if (color != m_lastClearColor && m_clearColorsLogged++ < 8) {
-                Log("Clear target colour %08x (%u rects)", (unsigned)color, rects != nullptr ? (unsigned)rectCount : 0u);
-            }
-            m_lastClearColor = color;
-            static_assert(sizeof(D3DRECT) == 4 * sizeof(int32_t), "D3DRECT is x1, y1, x2, y2");
-            mtl::ClearBackBuffer(m_metal, color, rects != nullptr ? (const int32_t*)rects : nullptr,
-                                 rects != nullptr ? rectCount : 0);
-        } else {
-            Unimplemented("Clear(target: not the back buffer)");
-        }
-    }
-    if ((flags & (D3DCLEAR_ZBUFFER | D3DCLEAR_STENCIL)) != 0) {
-        Unimplemented("Clear(depth or stencil)");
-    }
     return D3D_OK;
 }
 
@@ -846,34 +726,6 @@ HRESULT D3D9Device::GetScissorRect(RECT* rect) {
         return D3DERR_INVALIDCALL;
     }
     *rect = m_state.scissor;
-    return D3D_OK;
-}
-
-// Drawing: counted and dropped until M1.
-
-void D3D9Device::CountDraw(const char* name) {
-    m_drawCalls++;
-    Unimplemented(name);
-}
-
-HRESULT D3D9Device::DrawPrimitive(D3DPRIMITIVETYPE, UINT, UINT) {
-    CountDraw("DrawPrimitive (dropped)");
-    return D3D_OK;
-}
-
-HRESULT D3D9Device::DrawIndexedPrimitive(D3DPRIMITIVETYPE, INT, UINT, UINT, UINT, UINT) {
-    CountDraw("DrawIndexedPrimitive (dropped)");
-    return D3D_OK;
-}
-
-HRESULT D3D9Device::DrawPrimitiveUP(D3DPRIMITIVETYPE, UINT, const void*, UINT) {
-    CountDraw("DrawPrimitiveUP (dropped)");
-    return D3D_OK;
-}
-
-HRESULT D3D9Device::DrawIndexedPrimitiveUP(D3DPRIMITIVETYPE, UINT, UINT, UINT, const void*, D3DFORMAT, const void*,
-                                           UINT) {
-    CountDraw("DrawIndexedPrimitiveUP (dropped)");
     return D3D_OK;
 }
 

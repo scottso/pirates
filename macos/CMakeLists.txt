@@ -99,6 +99,9 @@ include(${LINUX}/common.cmake)
 # EXCLUDE_FROM_ALL: the libraries' test programs are Linux's; the libraries themselves are built as pirates64 needs them.
 pirates_add_libraries(EXCLUDE_FROM_ALL)
 
+# Screenshot comparison for the renderer work (max / mean error and % of pixels over a threshold): build with --target bmpdiff.
+add_executable(bmpdiff EXCLUDE_FROM_ALL tests/bmpdiff.cpp)
+
 # linux/winshim's Windows-1252 text narrowing (%S, %C, MultiByteToWideChar): build with --target cp1252check and run.
 add_executable(cp1252check EXCLUDE_FROM_ALL tests/cp1252check.cpp)
 target_include_directories(cp1252check PRIVATE ${LINUX}/winshim)

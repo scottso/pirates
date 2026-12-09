@@ -1,4 +1,5 @@
-// Shared by backend.mm, frame.mm and present.mm: what a mtl::Device holds. Objective-C++ with ARC.
+// Shared by the Objective-C++ files (backend, frame, resources, pipelines, draw, present): what a mtl::Device holds.
+// Objective-C++ with ARC.
 #pragma once
 
 #import <Metal/Metal.h>
@@ -6,19 +7,48 @@
 
 #include <SDL3/SDL.h>
 
+#include <atomic>
+#include <memory>
+#include <unordered_map>
 #include <vector>
 
 #include "log.h"
 #include "metal_backend.h"
+#include "pso_cache.h"
 
 namespace d3d9metal::mtl {
 
 // Frames the CPU may record ahead of the GPU: the Metal drawable count and the retire lists are sized to it.
 constexpr int kFramesInFlight = 3;
+constexpr uint64_t kNoFrame = ~0ull;
 
-// One command buffer per frame. Everything the GPU may still read is kept alive by the frame that last used it: a
-// released Direct3D object retires its Metal objects into the list of the frame being recorded, and the list is freed
-// only in that command buffer's completion handler (the lifetime model of the plan, written against the "Invalid
+struct Texture {
+    id<MTLTexture> tex = nil;
+    id<MTLTexture> view = nil;       // render targets with a swizzle: what shaders sample
+    PixFmt format = PixFmt::None;
+    Swizzle swizzle = Swizzle::None;
+    uint32_t width = 0, height = 0, levels = 1;
+    bool renderTarget = false;
+    bool isDepth = false;
+    bool hasStencil = false;
+    bool hasAlpha = true;
+    uint64_t usedFrame = kNoFrame;   // the last frame whose passes or blits read or write it
+    // Clears waiting for the next pass on this target.
+    bool clearColor = false, clearDepth = false, clearStencil = false;
+    MTLClearColor color = {0, 0, 0, 0};
+    double depthValue = 1.0;
+    uint32_t stencilValue = 0;
+};
+
+struct Buffer {
+    id<MTLBuffer> buffer = nil;
+    size_t length = 0;
+    uint64_t usedFrame = kNoFrame;
+};
+
+// One command buffer for the frame's render passes, and one before it in the queue for its uploads (blits into
+// textures): a released Direct3D object retires its Metal objects into the list of the frame being recorded, and the
+// list is freed only in the completion handler (the lifetime model of the plan, written against the "Invalid
 // Resource" device losses seen with DXVK on MoltenVK).
 class FrameRing {
 public:
@@ -26,21 +56,49 @@ public:
     // The command buffer of the frame being recorded; waits for a free slot (the frames-in-flight semaphore) when it
     // starts a new one.
     id<MTLCommandBuffer> Current();
+    // The blit encoder of the frame's upload command buffer (it runs before the frame's render passes).
+    id<MTLBlitCommandEncoder> Uploads();
     void Retire(id object);
-    // Commits the frame's command buffer and hands the retire list to its completion handler.
+    // Commits the frame's command buffers and hands the retire list to the completion handler.
     void Commit();
     // Commits and waits for everything submitted so far.
     void WaitIdle();
     uint64_t Index() const { return m_index; }
+    // Frames below this index have finished on the GPU (they finish in order).
+    uint64_t Completed() const { return m_completed->load(); }
+    bool GpuMayUse(uint64_t usedFrame) const { return usedFrame != kNoFrame && usedFrame >= Completed(); }
 
 private:
     id<MTLCommandQueue> m_queue = nil;
     dispatch_semaphore_t m_slots = nullptr;
     id<MTLCommandBuffer> m_current = nil;
+    id<MTLCommandBuffer> m_uploads = nil;
+    id<MTLBlitCommandEncoder> m_uploadBlit = nil;
     id<MTLCommandBuffer> m_last = nil;
     std::vector<id> m_retired;
     uint64_t m_index = 0;
     bool m_serial = false;
+    std::shared_ptr<std::atomic<uint64_t>> m_completed = std::make_shared<std::atomic<uint64_t>>(0);
+};
+
+// Bump allocation from per-frame slots of shared buffers: DrawPrimitiveUP data, texture staging. A slot is reset when
+// its frame starts (the frame three before it has finished by then); chunks are kept for the device's life.
+class UploadRing {
+public:
+    // A pointer to `size` bytes in *buffer at *offset (aligned), valid until the frame is done with it.
+    void* Alloc(Device* device, size_t size, size_t align, id<MTLBuffer>* buffer, size_t* offset);
+
+private:
+    struct Chunk {
+        id<MTLBuffer> buffer;
+        size_t size;
+    };
+    struct Slot {
+        std::vector<Chunk> chunks;
+        size_t chunk = 0, cursor = 0;
+    };
+    Slot m_slots[kFramesInFlight];
+    uint64_t m_frame = kNoFrame;
 };
 
 struct Device {
@@ -52,30 +110,60 @@ struct Device {
     CAMetalLayer* layer = nil;
 
     FrameRing frames;
+    UploadRing ring;
 
     int width = 0, height = 0;
-    id<MTLTexture> backBuffer = nil;
+    Texture* backBuffer = nullptr;
 
-    // The open render pass on the back buffer, if any, and a clear waiting for the next one.
+    // The open render pass, if any.
     id<MTLRenderCommandEncoder> encoder = nil;
+    Texture* passColor = nullptr;
+    Texture* passDepth = nullptr;
     bool drawnInPass = false;
-    bool hasPendingClear = false;
-    MTLClearColor pendingClear = {0, 0, 0, 1};
-    // The back buffer has no defined contents until it is cleared once.
-    bool backBufferInitialised = false;
 
-    id<MTLRenderPipelineState> clearPipeline = nil;
+    // Caches.
+    std::unordered_map<PsoKey, id<MTLRenderPipelineState>, PsoKeyHash> pipelines;
+    std::unordered_map<DepthStencilKey, id<MTLDepthStencilState>, DepthStencilKeyHash> depthStencilStates;
+    std::unordered_map<SamplerKey, id<MTLSamplerState>, SamplerKeyHash> samplers;
+    struct FunctionEntry {
+        uint32_t words[FF_PS_WORDS];
+        id<MTLFunction> function;
+    };
+    std::unordered_map<uint64_t, FunctionEntry> vertexFunctions, fragmentFunctions;
     id<MTLRenderPipelineState> presentPipeline = nil;
     id<MTLSamplerState> presentLinear = nil;
     id<MTLSamplerState> presentNearest = nil;
+    id<MTLTexture> dummyTexture = nil;
+    id<MTLBuffer> zeroBuffer = nil;
+    id<MTLSamplerState> dummySampler = nil;
 
+    Stats stats = {};
     uint64_t presented = 0;
+    bool stripScan = false;
 };
 
 // frame.mm / backend.mm
 void EndEncoder(Device* d);
-id<MTLRenderCommandEncoder> BeginBackBufferPass(Device* d);
 bool CreateBackBuffer(Device* d, int width, int height);
+
+// draw.mm
+// Opens (or keeps) the render pass on these targets, applying their pending clears as load actions.
+id<MTLRenderCommandEncoder> EnsurePass(Device* d, Texture* color, Texture* depth);
+// A pending clear on a texture that is about to be read or presented becomes a (cleared, empty) pass.
+void FlushPendingClear(Device* d, Texture* texture);
+void ForgetTexture(Device* d, Texture* texture);
+
+// pipelines.mm
+id<MTLRenderPipelineState> GetPipeline(Device* d, const DrawCall& draw, Texture* color, Texture* depth);
+id<MTLRenderPipelineState> GetUtilityPipeline(Device* d, int kind, Texture* color, Texture* depth, uint8_t writeMask);
+id<MTLDepthStencilState> GetDepthStencil(Device* d, const DepthStencilState& state, Texture* depth);
+id<MTLSamplerState> GetSampler(Device* d, const SamplerDesc& desc);
+MTLPixelFormat ToMetalFormat(PixFmt format);
+
+// resources.mm
+id<MTLTexture> NewTexture(Device* d, const TextureDesc& desc);
+id<MTLTexture> NewSampleView(id<MTLTexture> texture, const TextureDesc& desc);
+inline id<MTLTexture> SampleTexture(const Texture* t) { return t->view != nil ? t->view : t->tex; }
 
 // present.mm
 bool CreatePresentPipelines(Device* d);

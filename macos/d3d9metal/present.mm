@@ -24,10 +24,8 @@ bool CreatePresentPipelines(Device* d) {
 }
 
 void PresentBackBuffer(Device* d) {
-    // Whatever was recorded for the back buffer, and a first clear if nothing was.
-    if (d->encoder == nil && (d->hasPendingClear || !d->backBufferInitialised)) {
-        BeginBackBufferPass(d);
-    }
+    // Whatever was recorded for the back buffer, and a clear that nothing drew over.
+    FlushPendingClear(d, d->backBuffer);
     EndEncoder(d);
 
     int pixelWidth = 0, pixelHeight = 0;
@@ -53,8 +51,9 @@ void PresentBackBuffer(Device* d) {
     id<MTLRenderCommandEncoder> encoder = [commands renderCommandEncoderWithDescriptor:pass];
     encoder.label = @"present";
     bool sameSize = (int)drawable.texture.width == d->width && (int)drawable.texture.height == d->height;
+    d->backBuffer->usedFrame = d->frames.Index();
     [encoder setRenderPipelineState:d->presentPipeline];
-    [encoder setFragmentTexture:d->backBuffer atIndex:0];
+    [encoder setFragmentTexture:d->backBuffer->tex atIndex:0];
     [encoder setFragmentSamplerState:sameSize ? d->presentNearest : d->presentLinear atIndex:0];
     [encoder drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:3];
     [encoder endEncoding];
