@@ -251,3 +251,16 @@ A relative `/script=` is made absolute against the launch directory in `main()` 
 ## 2026-12-09 (macOS): DXVK log and shader cache in ~/Library
 
 `SetMacEnvironment` (`linux/winshim/main.cpp`) sets `DXVK_LOG_PATH` to `~/Library/Logs/pirates64` and `DXVK_SHADER_CACHE_PATH` to `~/Library/Caches/pirates64/dxvk`, unless the user has set them, instead of the current directory (the player's game folder, or `/` from Finder) and `~/.cache/dxvk`. `run.sh` sets `DXVK_LOG_PATH` itself, so the dev build's log stays in `build/macos`.
+
+## 2026-12-09 (macOS): Direct3D 9 on Metal, our own, replacing DXVK + MoltenVK
+
+User, 2026-12-09: a native Metal renderer. Decided:
+
+- **Our own D3D9 subset on Metal** (`macos/d3d9metal`, `libd3d9metal.dylib`, only `Direct3DCreate9` exported), not `NiMetalRenderer`: the engine, the NSB and `.fx` libraries, Wine D3DX and every game call site stay unchanged; Windows and Linux are untouched. This supersedes the 2026-12-08 `NiMetalRenderer` note.
+- **DXVK stays a build option** (`PIRATES_MAC_RENDERER=dxvk|metal`, default `dxvk`) until Metal has parity; then the default flips and DXVK, MoltenVK and the Vulkan loader are removed from the Mac build (M6).
+- **Nothing shader-related is checked in.** The backend's own shaders are `.metal` source compiled to a `.metallib` at build time (builders need the Metal toolchain; configure fails with the download command); the game's shaders are translated from the player's install at load time, compiled at run time and cached as generated MSL under `~/Library/Caches/pirates64/d3d9metal/`.
+- **Objective-C++ with ARC** for the Metal side (no metal-cpp dependency; ARC for the retain/release the lifetime model depends on); the Direct3D side is plain C++ with Wine's headers, in separate files, because Objective-C's `BOOL` collides with Wine's.
+- **Fixed function is a precompiled uber-shader** in the metallib, specialised with Metal function constants, ported from DXVK's fixed-function shaders with attribution (zlib).
+- Caps: shader versions exactly 1.1; no MSAA, cube or volume textures; YUY2 refused.
+
+Plan and milestones: `macos_port.md`, "Metal backend (D3D9 on Metal)". CLAUDE.md lines about `NiMetalRenderer` are stale and were not edited.

@@ -209,6 +209,10 @@ static bool EnterGameFolder() {
 // else the current directory (the player's game folder), and its shader cache under $HOME/.cache/dxvk; these are the
 // Mac's own places for them. Whatever the user has set (run.sh sets DXVK_LOG_PATH) is kept.
 static void SetMacEnvironment() {
+#ifdef PIRATES_D3D9METAL
+    // d3d9metal keeps its own log (~/Library/Logs/pirates64/d3d9metal.log) and shader cache: nothing of DXVK's to set.
+    return;
+#endif
     const char* home = getenv("HOME");
     if (home == NULL || home[0] == '\0') {
         return;

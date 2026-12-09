@@ -82,7 +82,8 @@ def build(configuration, platform, matching=False, compile_only=False, verbose=F
 def mac(args, verbose=False):
     """The native macOS build (macos/CMakeLists.txt), as linux/build.sh does the Linux one: the engine working copy
     (port.py prepare, then the Linux patch; the macOS patch always, it skips itself) when it is missing, cmake once, then the build tool. CMAKE_ARGS adds
-    cmake options, e.g. -DPIRATES_MAC_DEPS=<dir>."""
+    cmake options, e.g. -DPIRATES_MAC_DEPS=<dir>. CMAKE_ARGS="-DPIRATES_MAC_RENDERER=metal" builds Direct3D 9 on Metal
+    (macos/d3d9metal) instead of DXVK; use a build directory of its own for it (BUILD_DIR=build/macos-metal)."""
     import shutil
     if not (ROOT / 'build' / 'gamebryo' / 'src').is_dir():
         for script in ('tools/gamebryo/port.py prepare', 'linux/tools/enginepatch.py apply'):
@@ -93,10 +94,11 @@ def mac(args, verbose=False):
     if subprocess.run([sys.executable, str(ROOT / 'linux/tools/enginepatch.py'), 'apply-mac'], cwd=ROOT).returncode:
         sys.exit('engine: apply-mac failed')
     # DXVK (patched, so not checked in): built into build/macos-deps/dxvk, a no-op when its hash stamp is current
-    if not os.environ.get('CMAKE_ARGS', '').count('DXVK_PREFIX'):
+    # (not for -DPIRATES_MAC_RENDERER=metal, which is macos/d3d9metal and needs no DXVK)
+    if not os.environ.get('CMAKE_ARGS', '').count('DXVK_PREFIX') and 'PIRATES_MAC_RENDERER=metal' not in os.environ.get('CMAKE_ARGS', ''):
         if subprocess.run(['bash', str(ROOT / 'macos/deps/build-deps.sh'), 'dxvk'], cwd=ROOT).returncode:
             sys.exit('dxvk: build failed (needs git, meson, ninja, glslang; network the first time)')
-    out = ROOT / 'build' / 'macos'
+    out = ROOT / os.environ.get('BUILD_DIR', 'build/macos')
     ninja = shutil.which('ninja')
     if not (out / ('build.ninja' if ninja else 'Makefile')).exists():
         cmd = ['cmake', '-S', str(ROOT / 'macos'), '-B', str(out), '-DCMAKE_EXPORT_COMPILE_COMMANDS=ON']
