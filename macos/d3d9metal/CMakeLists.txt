@@ -8,7 +8,7 @@ enable_language(OBJCXX)
 set(CMAKE_OBJCXX_STANDARD 20)
 
 add_library(d3d9metal_d3d OBJECT
-  d3d9_entry.cpp device.cpp device_draw.cpp ff_state.cpp formats.cpp resources.cpp vertex_layout.cpp)
+  d3d9_entry.cpp device.cpp device_draw.cpp ff_state.cpp formats.cpp resources.cpp sm1_translate.cpp vertex_layout.cpp)
 target_link_libraries(d3d9metal_d3d PRIVATE win_compat)
 target_compile_options(d3d9metal_d3d PRIVATE -fno-rtti -fexceptions -fvisibility=hidden -Wall -Wno-unused-variable -Wno-missing-exception-spec)
 set_target_properties(d3d9metal_d3d PROPERTIES CXX_STANDARD 20 CXX_EXTENSIONS ON POSITION_INDEPENDENT_CODE ON)
