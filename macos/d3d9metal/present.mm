@@ -58,7 +58,9 @@ void PresentBackBuffer(Device* d) {
     [encoder drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:3];
     [encoder endEncoding];
     [commands presentDrawable:drawable];
+    uint64_t index = d->frames.Index();
     d->frames.Commit();
+    d->frames.MarkPresent(index);
     d->presented++;
 }
 

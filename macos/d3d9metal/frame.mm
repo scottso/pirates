@@ -1,13 +1,91 @@
 #import "mtl_internal.h"
 
+#include <QuartzCore/QuartzCore.h>
+
+#include <algorithm>
+#include <map>
 #include <memory>
+#include <mutex>
 
 namespace d3d9metal::mtl {
+
+// PIRATES_D3D9METAL_FRAMETIME: per command-buffer index, the GPU start and end (seconds, CACurrentMediaTime's clock), and
+// the times of the Presents.
+struct FrameRing::FrameTimes {
+    std::mutex lock;
+    std::map<uint64_t, std::pair<double, double>> gpu;  // index -> GPU start, end of its uploads + frame buffers
+    std::vector<std::pair<uint64_t, double>> presents;  // index, CPU time of the Present
+    std::string csv;
+};
+
+static bool FrameTimeEnabled() {
+    static const bool on = getenv("PIRATES_D3D9METAL_FRAMETIME") != nullptr;
+    return on;
+}
+
+void FrameRing::MarkPresent(uint64_t index) {
+    if (m_times == nullptr) {
+        return;
+    }
+    std::lock_guard<std::mutex> guard(m_times->lock);
+    m_times->presents.push_back({index, CACurrentMediaTime()});
+}
+
+static double Percentile(std::vector<double> v, double p) {
+    if (v.empty()) {
+        return 0;
+    }
+    std::sort(v.begin(), v.end());
+    return v[std::min(v.size() - 1, (size_t)(p * (v.size() - 1) + 0.5))];
+}
+
+void FrameRing::ReportFrameTimes() {
+    if (m_times == nullptr) {
+        return;
+    }
+    std::lock_guard<std::mutex> guard(m_times->lock);
+    FILE* csv = m_times->csv.empty() ? nullptr : fopen(m_times->csv.c_str(), "w");
+    if (csv != nullptr) {
+        fprintf(csv, "t_s,cpu_ms,gpu_ms\n");
+    }
+    std::vector<double> cpu, gpu;
+    double t0 = m_times->presents.empty() ? 0 : m_times->presents[0].second;
+    for (size_t i = 1; i < m_times->presents.size(); i++) {
+        auto [index, when] = m_times->presents[i];
+        uint64_t from = m_times->presents[i - 1].first + 1;
+        double start = 1e30, end = 0;
+        for (auto it = m_times->gpu.lower_bound(from); it != m_times->gpu.end() && it->first <= index; ++it) {
+            start = std::min(start, it->second.first);
+            end = std::max(end, it->second.second);
+        }
+        double cpuMs = (when - m_times->presents[i - 1].second) * 1000.0;
+        double gpuMs = end > start ? (end - start) * 1000.0 : 0.0;
+        cpu.push_back(cpuMs);
+        gpu.push_back(gpuMs);
+        if (csv != nullptr) {
+            fprintf(csv, "%.4f,%.4f,%.4f\n", when - t0, cpuMs, gpuMs);
+        }
+    }
+    if (csv != nullptr) {
+        fclose(csv);
+    }
+    double total = m_times->presents.size() > 1 ? m_times->presents.back().second - t0 : 0;
+    Log("frame times: %zu frames in %.1f s (%.1f fps); CPU ms median %.2f p95 %.2f; GPU ms median %.2f p95 %.2f",
+        cpu.size(), total, total > 0 ? cpu.size() / total : 0.0, Percentile(cpu, 0.5), Percentile(cpu, 0.95),
+        Percentile(gpu, 0.5), Percentile(gpu, 0.95));
+}
 
 void FrameRing::Init(id<MTLCommandQueue> queue, bool serial) {
     m_queue = queue;
     m_serial = serial;
     m_slots = dispatch_semaphore_create(kFramesInFlight);
+    if (FrameTimeEnabled()) {
+        m_times = std::make_shared<FrameTimes>();
+        const char* value = getenv("PIRATES_D3D9METAL_FRAMETIME");
+        if (value[0] != '\0' && strcmp(value, "1") != 0) {
+            m_times->csv = value;
+        }
+    }
 }
 
 id<MTLCommandBuffer> FrameRing::Current() {
@@ -56,6 +134,8 @@ void FrameRing::Commit() {
     dispatch_semaphore_t slots = m_slots;
     uint64_t index = m_index;
     auto completed = m_completed;
+    auto times = m_times;
+    id<MTLCommandBuffer> uploads = m_uploads;
     [m_current addCompletedHandler:^(id<MTLCommandBuffer> finished) {
       if (finished.error != nil) {
           Log("command buffer of frame %llu failed: %s", (unsigned long long)index,
@@ -67,6 +147,10 @@ void FrameRing::Commit() {
                   Log("    %s", signpost.UTF8String);
               }
           }
+      }
+      if (times != nullptr) {
+          std::lock_guard<std::mutex> guard(times->lock);
+          times->gpu[index] = {std::min(uploads.GPUStartTime, finished.GPUStartTime), finished.GPUEndTime};
       }
       retired->clear();
       completed->store(index + 1);

@@ -143,6 +143,7 @@ void Destroy(Device* d) {
     }
     EndEncoder(d);
     d->frames.WaitIdle();
+    d->frames.ReportFrameTimes();
     SDL_Metal_DestroyView(d->view);
     delete d;
 }

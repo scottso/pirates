@@ -70,6 +70,11 @@ public:
     // Commits and waits for everything submitted so far.
     void WaitIdle();
     uint64_t Index() const { return m_index; }
+    // PIRATES_D3D9METAL_FRAMETIME: called after the Present's Commit; the CPU interval between Presents and the GPU time
+    // of each frame (the span from the uploads command buffer's GPUStartTime to the frame's GPUEndTime) are collected
+    // and summarised in the log by ReportFrameTimes (the device's release); a value other than 1 is also a CSV path.
+    void MarkPresent(uint64_t index);
+    void ReportFrameTimes();
     // Frames below this index have finished on the GPU (they finish in order).
     uint64_t Completed() const { return m_completed->load(); }
     bool GpuMayUse(uint64_t usedFrame) const { return usedFrame != kNoFrame && usedFrame >= Completed(); }
@@ -85,6 +90,8 @@ private:
     uint64_t m_index = 0;
     bool m_serial = false;
     std::shared_ptr<std::atomic<uint64_t>> m_completed = std::make_shared<std::atomic<uint64_t>>(0);
+    struct FrameTimes;
+    std::shared_ptr<FrameTimes> m_times;
 };
 
 // Bump allocation from per-frame slots of shared buffers: DrawPrimitiveUP data, texture staging. A slot is reset when
