@@ -682,6 +682,43 @@ int main() {
         if (back) back->Release();
     }
 
+    // 9. A MANAGED texture whose CPU copies were freed after the upload: a lock of another level than the first
+    // re-locked one reads the GPU back, so a partial write keeps the rest of the level (it used to get zeros).
+    {
+        IDirect3DTexture9* tex = nullptr;
+        d->CreateTexture(8, 8, 2, 0, D3DFMT_A8R8G8B8, D3DPOOL_MANAGED, &tex, nullptr);
+        CHECK(tex != nullptr, "managed texture created");
+        if (tex != nullptr) {
+            for (UINT level = 0; level < 2; level++) {
+                D3DLOCKED_RECT locked;
+                tex->LockRect(level, &locked, nullptr, 0);
+                for (UINT y = 0; y < 8 >> level; y++) {
+                    for (UINT x = 0; x < 8 >> level; x++) {
+                        ((DWORD*)((BYTE*)locked.pBits + y * locked.Pitch))[x] = 0xff102030 + level;
+                    }
+                }
+                tex->UnlockRect(level);
+            }
+            d->SetTexture(0, tex);  // the upload frees the CPU copies
+            Quad(0xff000000);
+            D3DLOCKED_RECT locked;
+            tex->LockRect(0, &locked, nullptr, D3DLOCK_READONLY);  // the first re-lock
+            tex->UnlockRect(0);
+            RECT part = {1, 1, 2, 2};
+            tex->LockRect(1, &locked, &part, 0);  // another level, partial
+            *(DWORD*)locked.pBits = 0xff405060;
+            tex->UnlockRect(1);
+            tex->LockRect(1, &locked, nullptr, D3DLOCK_READONLY);
+            DWORD edge = ((DWORD*)locked.pBits)[0];
+            DWORD inside = *(DWORD*)((BYTE*)locked.pBits + locked.Pitch + 4);
+            tex->UnlockRect(1);
+            CHECK(edge == 0xff102031 && inside == 0xff405060, "partial lock of a freed level keeps its contents: %08x %08x",
+                  (unsigned)edge, (unsigned)inside);
+            d->SetTexture(0, nullptr);
+            tex->Release();
+        }
+    }
+
     std::printf("%d checks, %d failures\n", g_checks, g_failures);
     return g_failures != 0;
 }

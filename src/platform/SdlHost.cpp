@@ -1151,8 +1151,26 @@ bool SdlSetExclusiveFullscreen(HMONITOR monitor, int width, int height, bool app
     if (SDL_GetDisplayBounds(display, &bounds)) {
         SDL_SetWindowPosition(s_window, bounds.x, bounds.y);
     }
-    SDL_SetWindowFullscreenMode(s_window, &mode);
-    SDL_SetWindowFullscreen(s_window, true);
+    // A failed step leaves the window in the borderless desktop full screen (the mode of the desktop's size, which
+    // is what an exclusive mode of the desktop's size is anyway); the error is logged once.
+    bool modeSet = SDL_SetWindowFullscreenMode(s_window, &mode);
+    bool fullscreen = modeSet && SDL_SetWindowFullscreen(s_window, true);
+    if (!fullscreen) {
+        static bool s_logged;
+        if (!s_logged) {
+            s_logged = true;
+            fprintf(stderr, "pirates64: exclusive full screen failed (%s): %s; using desktop full screen\n",
+                    modeSet ? "SDL_SetWindowFullscreen" : "SDL_SetWindowFullscreenMode", SDL_GetError());
+        }
+        SDL_SetWindowFullscreenMode(s_window, NULL);
+        if (!SDL_SetWindowFullscreen(s_window, true)) {
+            return false;
+        }
+        SDL_SyncWindow(s_window);
+        s_bFullscreenDesktop = true;
+        s_bFullscreenExclusive = false;
+        return false;
+    }
     SDL_SyncWindow(s_window);
     s_bFullscreenDesktop = false;
     s_bFullscreenExclusive = true;

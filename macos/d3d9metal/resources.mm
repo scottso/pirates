@@ -277,7 +277,7 @@ bool TextureReadback(Device* d, Texture* t, unsigned level, void* destination, u
 namespace {
 
 constexpr size_t kPoolMinBytes = 4096;
-constexpr size_t kPoolMaxBytes = 64u << 20;  // what released buffers may hold in all
+constexpr size_t kPoolMaxBytes = 64u << 20;  // what released buffers may hold in all (the spares of live buffers, kMaxSpares each, are not counted)
 constexpr size_t kMaxSpares = 8;             // earlier backings kept per buffer
 
 size_t BucketOf(size_t length) {

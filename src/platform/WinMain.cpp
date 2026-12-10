@@ -1644,8 +1644,12 @@ void PiratesApp::OnActivate() {
     g_audioManager.Resume(true);
 #ifdef PIRATES_MODERN
     // The black frame covers the device's restore after an exclusive-mode switch; a windowed device is never lost
-    // on a switch, and the frame would only blink.
+    // on a switch, and the frame would only blink. macOS exclusive mode is a windowed device too.
+#if defined(PIRATES_MACOS)
+    if (false) {
+#else
     if (g_spSceneRoot != NULL && g_windowMode == WMODE_Exclusive) {
+#endif
 #else
     if (g_spSceneRoot != NULL) {
 #endif

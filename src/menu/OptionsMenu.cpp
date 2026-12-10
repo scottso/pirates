@@ -365,10 +365,8 @@ int BuildModeList(DisplayMode** table)
 #if defined(PIRATES_MACOS)
     // The desktop's size in pixels (the first the list was made of).
     desktop.rate = 0;
-    if (adapterModes > 0) {
-        desktop.dmPelsWidth = macWidths[0];
-        desktop.dmPelsHeight = macHeights[0];
-    }
+    desktop.dmPelsWidth = adapterModes > 0 ? macWidths[0] : 0;
+    desktop.dmPelsHeight = adapterModes > 0 ? macHeights[0] : 0;
     if (adapterModes > 0) {
 #else
     if (SdlGetDesktopMode(NULL, &desktop.dmPelsWidth, &desktop.dmPelsHeight, &desktop.rate)) {
@@ -684,8 +682,13 @@ bool IsOptionDisabled(int row)
         return !s_hasCustomEmblems;
 #ifdef PIRATES_MODERN
     case OPT_Gamma:
-        // The gamma ramp works on a full-screen device only (render/Renderer's SetGamma).
+        // The gamma ramp works on a full-screen device only (render/Renderer's SetGamma). On macOS exclusive full
+        // screen is a windowed device (SdlSetExclusiveFullscreen), so it never works.
+#if defined(PIRATES_MACOS)
+        return true;
+#else
         return g_windowMode != WMODE_Exclusive;
+#endif
     case OPT_ClipCursor:
         // A window's cursor is never confined (platform/Application's ClipCursorToWindow).
         return g_windowMode == WMODE_Windowed;

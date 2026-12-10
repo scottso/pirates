@@ -380,7 +380,10 @@ HRESULT Texture::LockRect(UINT level, D3DLOCKED_RECT* locked, const RECT* rect, 
     }
     LevelStore& store = m_levels[level];
     bool wasFreed = store.shadow == nullptr && m_freeable;
-    uint8_t* base = EnsureShadow(m_link, m_gpu, *m_info, store, level, m_freeable);
+    // A missing CPU copy was freed after an upload, so the GPU holds the level's contents: read them back unless the
+    // caller replaces the whole level (DISCARD without a rect), or a partial lock would upload zeros around its rect.
+    bool replaceAll = (flags & D3DLOCK_DISCARD) != 0 && rect == nullptr;
+    uint8_t* base = EnsureShadow(m_link, m_gpu, *m_info, store, level, !replaceAll);
     if (wasFreed) {
         // The game locks a texture again every frame (a read back each time stalls on the GPU): from now on it keeps
         // its CPU copies, as Direct3D's MANAGED pool does.
