@@ -180,7 +180,13 @@ void TextureUpload(Device* d, Texture* t, unsigned level, unsigned x, unsigned y
         return;
     }
     // The upload command buffer runs before this frame's passes: a texture they already use must not change under them.
-    if (t->usedFrame == d->frames.Index()) {
+    // A render target is written by passes, so its upload goes in order with them instead: any clear still waiting
+    // (new targets start with one) is encoded first, or the pass that takes it would erase the upload.
+    bool inOrder = t->renderTarget;
+    if (inOrder) {
+        FlushPendingClear(d, t);
+        EndEncoder(d);
+    } else if (t->usedFrame == d->frames.Index()) {
         RenameTexture(d, t);
     }
     bool compressed = IsCompressed(t->format);
@@ -215,7 +221,7 @@ void TextureUpload(Device* d, Texture* t, unsigned level, unsigned x, unsigned y
                 break;
         }
     }
-    id<MTLBlitCommandEncoder> blit = d->frames.Uploads();
+    id<MTLBlitCommandEncoder> blit = inOrder ? [d->frames.Current() blitCommandEncoder] : d->frames.Uploads();
     NSUInteger w = width, h = height;
     NSUInteger levelW = std::max(1u, t->width >> level), levelH = std::max(1u, t->height >> level);
     w = std::min<NSUInteger>(w, levelW - x);
@@ -229,6 +235,10 @@ void TextureUpload(Device* d, Texture* t, unsigned level, unsigned x, unsigned y
         destinationSlice:0
         destinationLevel:level
        destinationOrigin:MTLOriginMake(x, y, 0)];
+    if (inOrder) {
+        [blit endEncoding];
+        t->usedFrame = d->frames.Index();
+    }
     d->stats.textureUploads++;
 }
 

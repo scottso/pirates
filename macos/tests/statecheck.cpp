@@ -128,7 +128,7 @@ static Snapshot Take() {
     D3DMATERIAL9 material;
     d->GetMaterial(&material);
     s.AddBytes(&material, sizeof(material));
-    for (DWORD index : {0u, 1u, 7u, 40u, 482u}) {
+    for (DWORD index : {0u, 1u, 40u, 482u}) {
         D3DLIGHT9 light;
         BOOL enabled = FALSE;
         HRESULT hr = d->GetLight(index, &light);
@@ -445,6 +445,14 @@ int main() {
     size_t diff = FirstDifference(before, after);
     CHECK(diff == (size_t)-1, "state after Apply equals state before (first difference at word %zd of %zu)",
           diff == (size_t)-1 ? (ssize_t)-1 : (ssize_t)diff, before.words.size());
+    {
+        // Light 7 was defined after the capture: Apply only sets the captured lights, so it stays (as in DXVK).
+        D3DLIGHT9 kept = {};
+        BOOL keptEnabled = TRUE;
+        CHECK(SUCCEEDED(d->GetLight(7, &kept)) && kept.Type == D3DLIGHT_DIRECTIONAL && kept.Direction.x == 1.0f,
+              "a light defined after the capture survives Apply");
+        CHECK(SUCCEEDED(d->GetLightEnable(7, &keptEnabled)) && !keptEnabled, "its enable state is unchanged");
+    }
     for (int i = 0; i < 8; i++) {
         bool bound = i != 2;
         CHECK(Refs(objects[i]) == held[i] + (bound ? 1 : 0), "after Apply: %s has %u references, want %u", names[i],
@@ -531,6 +539,115 @@ int main() {
     Quad(0xff00ff00);
     d->EndScene();
     CHECK(Near(Pixel(30, 30), 0x0000ff00, 1), "a draw after the blocks is as the state says");
+
+    // 7. Lights by index: a light defined after the capture keeps its definition and enable state across Apply; captured
+    // ones are restored, including the enable state.
+    {
+        D3DLIGHT9 light = {};
+        light.Type = D3DLIGHT_POINT;
+        light.Position = {1, 1, 1};
+        light.Range = 10;
+        d->SetLight(100, &light);
+        d->LightEnable(100, TRUE);
+        IDirect3DStateBlock9* lightBlock = nullptr;
+        d->CreateStateBlock(D3DSBT_ALL, &lightBlock);
+        light.Position = {2, 2, 2};
+        d->SetLight(100, &light);
+        d->LightEnable(100, FALSE);
+        light.Type = D3DLIGHT_DIRECTIONAL;
+        light.Direction = {0, 1, 0};
+        d->SetLight(101, &light);
+        d->LightEnable(101, TRUE);
+        CHECK(SUCCEEDED(lightBlock->Apply()), "Apply of the light block");
+        D3DLIGHT9 got = {};
+        BOOL enabled = FALSE;
+        CHECK(SUCCEEDED(d->GetLight(100, &got)) && got.Position.x == 1.0f && SUCCEEDED(d->GetLightEnable(100, &enabled)) &&
+                  enabled,
+              "the captured light 100 is restored (definition and enable)");
+        got = {};
+        enabled = FALSE;
+        CHECK(SUCCEEDED(d->GetLight(101, &got)) && got.Type == D3DLIGHT_DIRECTIONAL && got.Direction.y == 1.0f &&
+                  SUCCEEDED(d->GetLightEnable(101, &enabled)) && enabled,
+              "light 101, defined after the capture, keeps its definition and stays enabled");
+        lightBlock->Release();
+        d->LightEnable(100, FALSE);
+        d->LightEnable(101, FALSE);
+    }
+
+    // 8. Uploads into a render target before any draw: the target's pending zero clear must not erase them, and a new
+    // target with no upload reads zero. UpdateSurface, then UpdateTexture, then a partial UpdateSurface.
+    {
+        IDirect3DTexture9* rt[3] = {};
+        IDirect3DSurface9* rtSurface[3] = {};
+        for (int i = 0; i < 3; i++) {
+            d->CreateTexture(8, 8, 1, D3DUSAGE_RENDERTARGET, D3DFMT_A8R8G8B8, D3DPOOL_DEFAULT, &rt[i], nullptr);
+            if (rt[i] != nullptr) {
+                rt[i]->GetSurfaceLevel(0, &rtSurface[i]);
+            }
+        }
+        CHECK(rt[0] && rt[1] && rt[2] && rtSurface[0] && rtSurface[1] && rtSurface[2], "render target textures created");
+        IDirect3DSurface9* source = nullptr;
+        d->CreateOffscreenPlainSurface(8, 8, D3DFMT_A8R8G8B8, D3DPOOL_SYSTEMMEM, &source, nullptr);
+        IDirect3DTexture9* sourceTexture = nullptr;
+        d->CreateTexture(8, 8, 1, 0, D3DFMT_A8R8G8B8, D3DPOOL_SYSTEMMEM, &sourceTexture, nullptr);
+        IDirect3DSurface9* back = nullptr;
+        d->CreateOffscreenPlainSurface(8, 8, D3DFMT_A8R8G8B8, D3DPOOL_SYSTEMMEM, &back, nullptr);
+        if (rt[0] && rt[1] && rt[2] && source && sourceTexture && back) {
+            auto Fill = [](IDirect3DSurface9* surface, DWORD value) {
+                D3DLOCKED_RECT locked;
+                surface->LockRect(&locked, nullptr, 0);
+                for (int y = 0; y < 8; y++) {
+                    for (int x = 0; x < 8; x++) {
+                        ((DWORD*)((BYTE*)locked.pBits + y * locked.Pitch))[x] = value;
+                    }
+                }
+                surface->UnlockRect();
+            };
+            auto Read = [&](IDirect3DSurface9* from, int x, int y) {
+                d->GetRenderTargetData(from, back);
+                D3DLOCKED_RECT locked;
+                back->LockRect(&locked, nullptr, D3DLOCK_READONLY);
+                DWORD value = ((DWORD*)((BYTE*)locked.pBits + y * locked.Pitch))[x];
+                back->UnlockRect();
+                return value;
+            };
+            Fill(source, 0xff336699);
+            CHECK(SUCCEEDED(d->UpdateSurface(source, nullptr, rtSurface[0], nullptr)), "UpdateSurface into a render target");
+            CHECK(Read(rtSurface[0], 3, 4) == 0xff336699 && Read(rtSurface[0], 0, 0) == 0xff336699,
+                  "UpdateSurface data survives in a new render target: %08x", (unsigned)Read(rtSurface[0], 3, 4));
+            IDirect3DSurface9* level0 = nullptr;
+            sourceTexture->GetSurfaceLevel(0, &level0);
+            Fill(level0, 0xff884422);
+            level0->Release();
+            CHECK(SUCCEEDED(d->UpdateTexture(sourceTexture, rt[1])), "UpdateTexture into a render target");
+            CHECK(Read(rtSurface[1], 5, 2) == 0xff884422, "UpdateTexture data survives in a new render target: %08x",
+                  (unsigned)Read(rtSurface[1], 5, 2));
+            CHECK(Read(rtSurface[2], 3, 4) == 0 && Read(rtSurface[2], 7, 7) == 0, "a new render target with no upload reads zero: %08x",
+                  (unsigned)Read(rtSurface[2], 3, 4));
+            // Partial upload into another fresh target: the rectangle holds the data, the rest is zero.
+            IDirect3DTexture9* part = nullptr;
+            IDirect3DSurface9* partSurface = nullptr;
+            d->CreateTexture(8, 8, 1, D3DUSAGE_RENDERTARGET, D3DFMT_A8R8G8B8, D3DPOOL_DEFAULT, &part, nullptr);
+            if (part != nullptr) {
+                part->GetSurfaceLevel(0, &partSurface);
+                RECT rect = {2, 2, 6, 6};
+                POINT at = {2, 2};
+                CHECK(SUCCEEDED(d->UpdateSurface(source, &rect, partSurface, &at)), "partial UpdateSurface");
+                CHECK(Read(partSurface, 3, 3) == 0xff336699 && Read(partSurface, 0, 0) == 0 && Read(partSurface, 7, 7) == 0,
+                      "partial upload: inside %08x, outside %08x", (unsigned)Read(partSurface, 3, 3),
+                      (unsigned)Read(partSurface, 0, 0));
+                partSurface->Release();
+                part->Release();
+            }
+        }
+        for (int i = 0; i < 3; i++) {
+            if (rtSurface[i]) rtSurface[i]->Release();
+            if (rt[i]) rt[i]->Release();
+        }
+        if (source) source->Release();
+        if (sourceTexture) sourceTexture->Release();
+        if (back) back->Release();
+    }
 
     std::printf("%d checks, %d failures\n", g_checks, g_failures);
     return g_failures != 0;

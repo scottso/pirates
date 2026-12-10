@@ -654,6 +654,13 @@ void D3D9Device::CaptureState(DeviceState* into) {
 void D3D9Device::ApplyState(const DeviceState* from) {
     TraceEvent("state block applied");
     DeviceState next = *from;
+    // Lights are applied by index, only the captured ones (DXVK's SetLight / LightEnable): lights defined since the
+    // capture keep their definition and enable state.
+    std::map<DWORD, LightEntry> lights = m_state.lights;
+    for (const auto& captured : from->lights) {
+        lights[captured.first] = captured.second;
+    }
+    next.lights = std::move(lights);
     RetainStateObjects(&next);
     ReleaseStateObjects(&m_state);
     m_state = next;
