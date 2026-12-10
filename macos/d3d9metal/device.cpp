@@ -652,15 +652,20 @@ void D3D9Device::CaptureState(DeviceState* into) {
 }
 
 void D3D9Device::ApplyState(const DeviceState* from) {
+    TraceEvent("state block applied");
     DeviceState next = *from;
     RetainStateObjects(&next);
     ReleaseStateObjects(&m_state);
     m_state = next;
 }
 
-HRESULT D3D9Device::CreateStateBlock(D3DSTATEBLOCKTYPE, IDirect3DStateBlock9** block) {
+HRESULT D3D9Device::CreateStateBlock(D3DSTATEBLOCKTYPE type, IDirect3DStateBlock9** block) {
     if (block == nullptr) {
         return D3DERR_INVALIDCALL;
+    }
+    TraceEvent("CreateStateBlock type %d (whole-state capture)", (int)type);
+    if (type != D3DSBT_ALL) {
+        Unimplemented("CreateStateBlock(PIXELSTATE / VERTEXSTATE): captures and applies the whole state");
     }
     StateBlock* created = new StateBlock(m_link);
     created->Capture();

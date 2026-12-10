@@ -209,7 +209,7 @@ bool WriteCache(uint64_t key, const Sm1Result& r) {
 
 bool ShaderCreate(Device* d, const uint32_t* tokens, size_t count, Sm1Result* result, Shader** shader,
                   std::string* error) {
-    Sm1Options options;   // every sampler 2D: the game binds 2D textures only so far (cube and volume are M4)
+    Sm1Options options;   // every sampler 2D: the game binds 2D textures only so far (cube and volume are not implemented; the game does not use them)
     double begin = Now();
     uint64_t key = CacheKey(tokens, count, options);
     bool cached = !CacheDirectory().empty() && ReadCache(key, result);

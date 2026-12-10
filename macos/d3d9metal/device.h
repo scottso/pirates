@@ -1,7 +1,6 @@
-// IDirect3DDevice9 on Metal. Every method of the interface exists: the state setters store into DeviceState, Clear (the
-// back buffer's colour) and Present work, resources are CPU memory, and draws are counted and dropped until M1. The
-// methods the game does not use (or that wait for a milestone) are in device_stubs.inc: they log once and return a code
-// the engine survives.
+// IDirect3DDevice9 on Metal. Every method of the interface exists: the state setters store into DeviceState, draws go to
+// Metal (device_draw.cpp). The methods the game does not use are in device_stubs.inc: they log once and return a code
+// the engine survives. State blocks capture and apply the whole DeviceState (CreateStateBlock / Apply; no recording).
 #pragma once
 
 #include "common.h"

@@ -254,7 +254,7 @@ void BuildFFKey(const DeviceState& state, const VertexFlags& vertex, unsigned te
             resultIsTemp = false;
         }
         if (colorOp == D3DTOP_BUMPENVMAP || colorOp == D3DTOP_BUMPENVMAPLUMINANCE) {
-            build->bumpUnimplemented = true;  // bump mapping through the fixed function: M4
+            build->bumpUnimplemented = true;  // bump mapping through the fixed function (not implemented; caps do not offer it)
         }
         key->ps[1 + i] = (colorOp & 31u) | ((alphaOp & 31u) << 8) | (resultIsTemp ? 0x8000u : 0u);
         key->ps[9 + i] = PackArg(c0) | (PackArg(c1) << 5) | (PackArg(c2) << 10) | (PackArg(a0) << 16) |

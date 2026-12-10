@@ -1,5 +1,5 @@
 // The Direct3D 9 resource objects: refcounted, with their contents in CPU memory so that Lock and Unlock work and the
-// engine proceeds. Uploading to Metal and drawing from them is M1 (docs/features/macos_port.md, Metal backend).
+// engine proceeds; resources.mm uploads them to Metal (docs/features/macos_port.md, Metal backend).
 #pragma once
 
 #include <string>

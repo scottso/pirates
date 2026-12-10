@@ -1,6 +1,6 @@
 // The drawing half of IDirect3DDevice9: Clear, the draw calls, copies. A draw reads the device state into one
 // mtl::DrawCall (the fixed-function key and constants, the textures and samplers, the blend, depth and stencil state)
-// and hands it to the Metal side. Programmable shaders are M3: such draws are counted and skipped.
+// and hands it to the Metal side. Programmable shaders (ps_1_1, vs_1_1 / vs_2_0) are translated to Metal (sm1_translate.cpp); one that fails to translate is counted and skipped.
 #include <fcntl.h>
 #include <unistd.h>
 #include <string>
@@ -300,7 +300,7 @@ bool D3D9Device::BuildDraw(mtl::DrawCall* c, D3DPRIMITIVETYPE type, UINT primiti
         }
     }
     if (build.bumpUnimplemented && pixelShader == nullptr) {
-        Unimplemented("fixed-function BUMPENVMAP combiner (M4)");
+        Unimplemented("fixed-function BUMPENVMAP combiner (not implemented: the caps do not report it)");
     }
     if (build.tweenUnimplemented && vertexShader == nullptr) {
         Unimplemented("vertex tweening");

@@ -18,7 +18,7 @@ unsigned EnabledLightCount(const DeviceState& state);
 struct FFBuild {
     unsigned activeStages;       // stages that run (the chain ends at the first disabled one)
     unsigned textureStageMask;   // stages whose texture the combiners may sample
-    bool bumpUnimplemented;      // BUMPENVMAP through the fixed function: M4
+    bool bumpUnimplemented;      // BUMPENVMAP through the fixed function (not implemented; caps do not offer it)
     bool tweenUnimplemented;     // D3DVBF_TWEENING (needs the second position stream): not used by the game so far
 };
 
