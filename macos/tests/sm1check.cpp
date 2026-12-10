@@ -574,6 +574,18 @@ static void TestGameShaders(const fs::path& root) {
                 g_gameFail, g_gameSkip);
 }
 
+static void Test565() {
+    std::printf("== 4. B5G6R5 render target on this GPU\n");
+    std::string report, error;
+    ++g_checks;
+    bool ok = MtlTest565(&report, &error);
+    if (!report.empty()) std::printf("  %s\n", report.c_str());
+    if (!ok) {
+        ++g_failures;
+        std::printf("  FAIL: 565: %s\n", error.c_str());
+    }
+}
+
 int main(int argc, char** argv) {
     TestSnippets("vertex", kVsSnippets, sizeof kVsSnippets / sizeof *kVsSnippets);
     TestSnippets("pixel", kPsSnippets, sizeof kPsSnippets / sizeof *kPsSnippets);
@@ -582,6 +594,7 @@ int main(int argc, char** argv) {
     TestVertexShaders();
     if (argc > 1) TestGameShaders(fs::absolute(argv[1]));
     else std::printf("== 3. the game's shaders: no game folder given, skipped\n");
+    Test565();
     std::printf("\n%d checks, %d failed\n", g_checks, g_failures);
     return g_failures ? 1 : 0;
 }

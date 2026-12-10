@@ -264,6 +264,8 @@ public:
     mtl::Shader* Gpu() const { return m_shader; }
     const Sm1Result& Info() const { return m_result; }
     const std::string& Error() const { return m_error; }
+    // Hash of the byte code (what the trace and PIRATES_D3D9METAL_SKIP_PS call the shader).
+    uint64_t Hash() const { return m_hash; }
 
     STDMETHOD(GetDevice)(IDirect3DDevice9** device) override;
     STDMETHOD(GetFunction)(void* data, UINT* size) override;
@@ -274,6 +276,7 @@ protected:
 private:
     DeviceLink* m_link;
     std::vector<DWORD> m_tokens;
+    uint64_t m_hash = 0;
     Sm1Result m_result;
     mtl::Shader* m_shader = nullptr;
     std::string m_error;

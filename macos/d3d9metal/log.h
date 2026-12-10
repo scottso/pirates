@@ -16,4 +16,12 @@ void DumpUnimplemented();
 bool FeatureCensus();
 void Used(const char* format, ...) __attribute__((format(printf, 1, 2)));
 
+// PIRATES_D3D9METAL_TRACE: Trace() is true when it is set (events below); TraceDraws() only for PIRATES_D3D9METAL_TRACE=draws,
+// which also logs one line per draw (a firehose: hundreds of thousands of lines per scene).
+bool Trace();
+bool TraceDraws();
+// An event worth knowing once: counted by its text, the first occurrence is logged, DumpUnimplemented lists the counts
+// ("trace events, with counts"). Does nothing unless Trace().
+void TraceEvent(const char* format, ...) __attribute__((format(printf, 1, 2)));
+
 }  // namespace d3d9metal

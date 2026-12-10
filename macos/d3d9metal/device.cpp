@@ -408,6 +408,8 @@ HRESULT D3D9Device::CreateDepthStencilSurface(UINT width, UINT height, D3DFORMAT
                                               D3DMULTISAMPLE_TYPE multiSample, DWORD, BOOL,
                                               IDirect3DSurface9** surface, HANDLE*) {
     const FormatInfo* info = FindFormat(format);
+    TraceEvent("CreateDepthStencilSurface %ux%u D3D format %d multisample %d: %s", width, height, (int)format, (int)multiSample,
+               info != nullptr && info->depthStencil && multiSample == D3DMULTISAMPLE_NONE ? "accepted" : "REFUSED");
     if (surface == nullptr || info == nullptr || !info->depthStencil || multiSample != D3DMULTISAMPLE_NONE) {
         return D3DERR_INVALIDCALL;
     }

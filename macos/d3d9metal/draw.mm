@@ -395,6 +395,13 @@ bool StretchRect(Device* d, Texture* source, const int32_t* sourceRect, Texture*
     FlushPendingClear(d, source);
     bool sameSize = (s[2] - s[0]) == (t[2] - t[0]) && (s[3] - s[1]) == (t[3] - t[1]);
     bool inside = t[0] >= 0 && t[1] >= 0 && t[2] <= (int)destination->width && t[3] <= (int)destination->height;
+    if (Trace()) {
+        bool blit = source->format == destination->format && sameSize && inside;
+        TraceEvent("StretchRect src %ux%u PixFmt %d rect %dx%d -> dst %ux%u PixFmt %d rect %dx%d, %s, %s", source->width,
+                   source->height, (int)source->format, s[2] - s[0], s[3] - s[1], destination->width, destination->height,
+                   (int)destination->format, t[2] - t[0], t[3] - t[1], blit ? "blit" : "shader",
+                   linear ? "linear" : "point");
+    }
     if (source->format == destination->format && sameSize && inside) {
         FlushPendingClear(d, destination);
         EndEncoder(d);

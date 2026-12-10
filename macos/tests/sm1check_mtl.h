@@ -27,3 +27,7 @@ struct MtlDraw {
 // (-1,-1,0,1),(3,-1,0,1),(-1,3,0,1) at attribute 0, and reads the pixel back. *discarded is true when the pixel kept
 // the clear value.
 bool MtlDrawPixel(const MtlDraw& draw, float out[4], bool* discarded, std::string* error);
+
+// B5G6R5Unorm (D3DFMT_R5G6B5) as a render target on this GPU: clear, alpha blend, read back the texel, sample it. True when
+// all of it works; *report describes what was read either way.
+bool MtlTest565(std::string* report, std::string* error);

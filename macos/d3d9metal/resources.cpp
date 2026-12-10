@@ -3,6 +3,7 @@
 #include <cstdlib>
 
 #include "device.h"
+#include "pso_cache.h"
 
 namespace d3d9metal {
 
@@ -576,6 +577,7 @@ HRESULT VertexShader::GetFunction(void* data, UINT* size) {
 PixelShader::PixelShader(DeviceLink* link, const DWORD* tokens) : m_link(link) {
     LinkAddRef(m_link);
     CopyTokens(tokens, &m_tokens);
+    m_hash = mtl::HashBytes(m_tokens.data(), m_tokens.size() * sizeof(DWORD));
 }
 
 PixelShader::~PixelShader() {
@@ -588,7 +590,15 @@ bool PixelShader::Compile() {
         m_error = "no device";
         return false;
     }
-    return mtl::ShaderCreate(m_link->metal, m_tokens.data(), m_tokens.size(), &m_result, &m_shader, &m_error);
+    bool ok = mtl::ShaderCreate(m_link->metal, m_tokens.data(), m_tokens.size(), &m_result, &m_shader, &m_error);
+    if (Trace()) {
+        size_t n = m_tokens.size();
+        TraceEvent("pixel shader %016llx ps_%u_%u, %zu tokens, first %08x %08x %08x %08x, %s", (unsigned long long)m_hash,
+                   n > 0 ? (m_tokens[0] >> 8) & 0xff : 0u, n > 0 ? m_tokens[0] & 0xff : 0u, n, n > 0 ? m_tokens[0] : 0u,
+                   n > 1 ? m_tokens[1] : 0u, n > 2 ? m_tokens[2] : 0u, n > 3 ? m_tokens[3] : 0u,
+                   ok ? "translated" : "FAILED");
+    }
+    return ok;
 }
 
 bool PixelShader::Matches(REFIID riid) const {

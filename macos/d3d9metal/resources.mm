@@ -103,6 +103,11 @@ Texture* TextureCreate(Device* d, const TextureDesc& desc) {
         Log("TextureCreate %ux%u levels %u format %d failed", desc.width, desc.height, desc.levels, (int)desc.format);
         return nullptr;
     }
+    if (Trace() && desc.renderTarget &&
+        (desc.format == PixFmt::B5G6R5 || (desc.width == 512 && desc.height == 512))) {
+        TraceEvent("render target %ux%u levels %u chosen PixFmt %d, MTLPixelFormat %d%s", desc.width, desc.height, desc.levels,
+                   (int)desc.format, (int)made.pixelFormat, desc.format == PixFmt::B5G6R5 ? " (B5G6R5)" : "");
+    }
     Texture* t = new Texture();
     t->tex = made;
     t->view = NewSampleView(made, desc);

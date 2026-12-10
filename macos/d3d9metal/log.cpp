@@ -4,6 +4,7 @@
 #include <cstdarg>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <map>
 #include <mutex>
 #include <string>
@@ -18,6 +19,7 @@ FILE* s_file = nullptr;
 bool s_fileTried = false;
 std::map<std::string, unsigned long> s_unimplemented;
 std::map<std::string, unsigned long> s_used;
+std::map<std::string, unsigned long> s_events;
 
 FILE* LogFile() {
     if (!s_fileTried) {
@@ -82,12 +84,48 @@ void Used(const char* format, ...) {
     s_used[text]++;
 }
 
+bool Trace() {
+    static const bool trace = getenv("PIRATES_D3D9METAL_TRACE") != nullptr;
+    return trace;
+}
+
+bool TraceDraws() {
+    static const bool draws = [] {
+        const char* value = getenv("PIRATES_D3D9METAL_TRACE");
+        return value != nullptr && strcmp(value, "draws") == 0;
+    }();
+    return draws;
+}
+
+void TraceEvent(const char* format, ...) {
+    if (!Trace()) {
+        return;
+    }
+    char text[256];
+    va_list arguments;
+    va_start(arguments, format);
+    vsnprintf(text, sizeof(text), format, arguments);
+    va_end(arguments);
+    std::lock_guard<std::mutex> guard(s_lock);
+    if (s_events[text]++ == 0) {
+        Write((std::string("trace: ") + text).c_str());
+    }
+}
+
 void DumpUnimplemented() {
     std::lock_guard<std::mutex> guard(s_lock);
     if (!s_used.empty()) {
         Write("fixed-function features used, with draws:");
         for (const auto& entry : s_used) {
             char text[256];
+            snprintf(text, sizeof(text), "  %10lu  %s", entry.second, entry.first.c_str());
+            Write(text);
+        }
+    }
+    if (!s_events.empty()) {
+        Write("trace events, with counts:");
+        for (const auto& entry : s_events) {
+            char text[320];
             snprintf(text, sizeof(text), "  %10lu  %s", entry.second, entry.first.c_str());
             Write(text);
         }

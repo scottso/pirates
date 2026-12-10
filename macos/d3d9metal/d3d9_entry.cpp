@@ -271,8 +271,10 @@ HRESULT Direct3D::CheckDepthStencilMatch(UINT adapter, D3DDEVTYPE, D3DFORMAT, D3
     }
     const FormatInfo* target = FindFormat(renderTargetFormat);
     const FormatInfo* depth = FindFormat(depthStencilFormat);
-    return target != nullptr && target->renderTarget && depth != nullptr && depth->depthStencil ? D3D_OK
-                                                                                                : D3DERR_NOTAVAILABLE;
+    bool match = target != nullptr && target->renderTarget && depth != nullptr && depth->depthStencil;
+    TraceEvent("CheckDepthStencilMatch render target format %d depth format %d: %s", (int)renderTargetFormat,
+               (int)depthStencilFormat, match ? "ok" : "NOT AVAILABLE");
+    return match ? D3D_OK : D3DERR_NOTAVAILABLE;
 }
 
 HRESULT Direct3D::CheckDeviceFormatConversion(UINT adapter, D3DDEVTYPE, D3DFORMAT, D3DFORMAT) {

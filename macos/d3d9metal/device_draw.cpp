@@ -30,8 +30,17 @@ Texture* AsTexture(IDirect3DBaseTexture9* base) {
 }
 
 bool Tracing() {
-    static const bool trace = getenv("PIRATES_D3D9METAL_TRACE") != nullptr;
-    return trace;
+    return TraceDraws();
+}
+
+// PIRATES_D3D9METAL_SKIP_PS=<hash>: draws with the translated pixel shader of that hash (the trace logs it, 16 hex digits)
+// are dropped, to find which draw a picture's layer comes from.
+uint64_t SkippedPixelShader() {
+    static const uint64_t hash = [] {
+        const char* value = getenv("PIRATES_D3D9METAL_SKIP_PS");
+        return value != nullptr && *value != 0 ? (uint64_t)strtoull(value, nullptr, 16) : (uint64_t)0;
+    }();
+    return hash;
 }
 
 UINT VertexCountOf(D3DPRIMITIVETYPE type, UINT primitives) {
@@ -49,8 +58,9 @@ UINT VertexCountOf(D3DPRIMITIVETYPE type, UINT primitives) {
 // PIRATES_D3D9METAL_FEATURES: which fixed-function features the draws use.
 void CensusDraw(const DeviceState& state, const VertexFlags& flags, const FFBuild& build) {
     const DWORD* rs = state.renderStates;
-    auto note = [&](const char* format, unsigned a = 0, unsigned b = 0) __attribute__((format(printf, 2, 0))) {
-        Used(format, a, b);
+    auto note = [&](const char* format, unsigned a = 0, unsigned b = 0, unsigned c = 0, unsigned d = 0)
+        __attribute__((format(printf, 2, 0))) {
+        Used(format, a, b, c, d);
     };
     note(flags.positionT ? "vertices pre-transformed" : "vertices transformed");
     if (!flags.positionT && rs[D3DRS_LIGHTING]) {
@@ -63,8 +73,8 @@ void CensusDraw(const DeviceState& state, const VertexFlags& flags, const FFBuil
         }
         note("lighting on, %u lights enabled", count);
         note("lighting: colorvertex %u", rs[D3DRS_COLORVERTEX] != 0);
-        note("lighting: diffuse/ambient/specular/emissive source %u%u%u%u", rs[D3DRS_DIFFUSEMATERIALSOURCE] * 1000 +
-             rs[D3DRS_AMBIENTMATERIALSOURCE] * 100, rs[D3DRS_SPECULARMATERIALSOURCE] * 10 + rs[D3DRS_EMISSIVEMATERIALSOURCE]);
+        note("lighting: material source diffuse %u ambient %u specular %u emissive %u", rs[D3DRS_DIFFUSEMATERIALSOURCE],
+             rs[D3DRS_AMBIENTMATERIALSOURCE], rs[D3DRS_SPECULARMATERIALSOURCE], rs[D3DRS_EMISSIVEMATERIALSOURCE]);
         note("lighting: specular enable %u", rs[D3DRS_SPECULARENABLE] != 0);
         note("lighting: local viewer %u", rs[D3DRS_LOCALVIEWER] != 0);
         note("lighting: normalize normals %u", rs[D3DRS_NORMALIZENORMALS] != 0);
@@ -186,6 +196,9 @@ bool D3D9Device::BuildDraw(mtl::DrawCall* c, D3DPRIMITIVETYPE type, UINT primiti
         Unimplemented("draw with a shader that failed to translate or compile");
         return false;
     }
+    if (pixelShader != nullptr && SkippedPixelShader() != 0 && pixelShader->Hash() == SkippedPixelShader()) {
+        return false;
+    }
     if (vertexShader != nullptr) {
         // Attribute n is the shader's input register vn.
         const D3DVERTEXELEMENT9* elements = m_state.declaration != nullptr
@@ -264,6 +277,12 @@ bool D3D9Device::BuildDraw(mtl::DrawCall* c, D3DPRIMITIVETYPE type, UINT primiti
         c->psId = mtl::ShaderId(c->ps);
         c->psConstants = &m_state.pixelConstants[0][0];
         FillPixelExtra(m_state, &c->psExtra);
+        if (Trace()) {
+            const DWORD* trs = m_state.renderStates;
+            TraceEvent("draw with ps %016llx", (unsigned long long)pixelShader->Hash());
+            TraceEvent("ps draw fog: FOGENABLE %u FOGTABLEMODE %u FOGVERTEXMODE %u (ps %016llx)", trs[D3DRS_FOGENABLE] != 0,
+                       trs[D3DRS_FOGTABLEMODE], trs[D3DRS_FOGVERTEXMODE], (unsigned long long)pixelShader->Hash());
+        }
     }
     if (build.bumpUnimplemented && pixelShader == nullptr) {
         Unimplemented("fixed-function BUMPENVMAP combiner (M4)");
