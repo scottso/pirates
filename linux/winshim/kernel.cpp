@@ -748,6 +748,9 @@ static SDL_AtomicInt s_simScriptBusy;  // 1 while the script's thread runs; 0 as
 static SDL_AtomicInt s_simScriptWake;  // in ms of the simulated clock
 static bool s_simScript;
 static unsigned s_simSeed;
+#ifdef __APPLE__
+static unsigned s_simRandState;  // the game's thread's rand stream (below)
+#endif
 
 static long long SimNow() {
     return __atomic_load_n(&s_simNanoseconds, __ATOMIC_ACQUIRE);
@@ -759,6 +762,9 @@ void SimClockStart(unsigned seed) {
     s_simBase = (long long)seed * 1000000LL;
     s_simSeed = seed;
     srand(seed);
+#ifdef __APPLE__
+    s_simRandState = seed;
+#endif
 }
 
 // glibc declares srand and rand with __THROW (noexcept in C++); a redeclaration must agree.
@@ -773,7 +779,13 @@ void SimClockStart(unsigned seed) {
 // how many times the game's thread slept waiting for its window.
 extern "C" void srand(unsigned seed) SIM_LIBC_THROW {
     static void (*const s_librarySrand)(unsigned) = (void (*)(unsigned))dlsym(RTLD_NEXT, "srand");
-    s_librarySrand(s_simClock && SDL_GetCurrentThreadID() == s_simThread ? s_simSeed : seed);
+    bool game = s_simClock && SDL_GetCurrentThreadID() == s_simThread;
+#ifdef __APPLE__
+    if (game) {
+        s_simRandState = s_simSeed;
+    }
+#endif
+    s_librarySrand(game ? s_simSeed : seed);
 }
 
 // The C runtime's rand of a simulated run. Windows' keeps one state a thread (each starting at 1), the C library's here
@@ -784,7 +796,15 @@ extern "C" void srand(unsigned seed) SIM_LIBC_THROW {
 extern "C" int rand(void) SIM_LIBC_THROW {
     static int (*const s_libraryRand)(void) = (int (*)(void))dlsym(RTLD_NEXT, "rand");
     if (!s_simClock || SDL_GetCurrentThreadID() == s_simThread) {
-        return s_libraryRand();
+#ifdef __APPLE__
+        // The library's stream is the program's, and a library or a thread that is not the game's can draw from it
+        // between two of the game's draws (a run's first draw went to something else, in one run in four). The
+        // game's has a state of its own; rand_r is the same generator as rand here.
+        int r = s_simClock ? rand_r(&s_simRandState) : s_libraryRand();
+#else
+        int r = s_libraryRand();
+#endif
+        return r;
     }
     static thread_local unsigned t_state = 0x1234abcdu;
     t_state = t_state * 214013u + 2531011u;
@@ -793,6 +813,15 @@ extern "C" int rand(void) SIM_LIBC_THROW {
 
 bool SimClockEnabled() {
     return s_simClock;
+}
+
+// The simulated clock for linux/bink (which does not see the shim's headers).
+extern "C" bool PiratesSimClockNanoseconds(Uint64* nanoseconds) {
+    if (!s_simClock) {
+        return false;
+    }
+    *nanoseconds = (Uint64)SimNow();
+    return true;
 }
 
 static void SimClockAdvance(long long nanoseconds) {

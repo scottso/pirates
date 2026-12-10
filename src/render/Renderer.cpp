@@ -26,6 +26,9 @@
 #include "core/Remarks.h"
 #include "game/GameGlobals.h"
 #include "platform/WinMain.h"
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
+#include "platform/SdlHost.h"
+#endif
 #include "render/EngineExtras.h"
 #include "render/FAnimation.h"
 #include "core/Profiler.h"
@@ -496,6 +499,24 @@ void GameStream::BackgroundLoadOnExit() {
 }
 
 unsigned int PollBackgroundLoads() {
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
+    // A /seed= run loads every queued model here and now, so the frame a model appears on does not depend on how fast
+    // the loading thread was (it ran for however many frames the game's thread went on and slept for: each sleep a
+    // step of the simulated clock). The load still runs on a thread of its own, with that thread's random stream.
+    static volatile bool s_loading;  // the loading thread's own calls (LoadNif from a callback) must not wait for it
+    if (SimClockEnabled() && !s_loading) {
+        s_loading = true;
+        while (g_pSceneModelLoads->GetSize() > 0 || g_pCurrentBackgroundLoad != NULL) {
+            if (g_pCurrentBackgroundLoad == NULL) {
+                g_pCurrentBackgroundLoad = g_pSceneModelLoads->RemoveHead();
+                g_pBackgroundStream->BackgroundLoadBegin(g_pCurrentBackgroundLoad->m_spPath->m_pcName);
+            }
+            g_pBackgroundStream->BackgroundLoadFinish();
+        }
+        s_loading = false;
+        return 0;
+    }
+#endif
     if (g_pCurrentBackgroundLoad == NULL && g_pSceneModelLoads->GetSize() > 0 &&
         g_pBackgroundStream->BackgroundLoadPoll(NULL) == NiStream::IDLE) {
         g_pCurrentBackgroundLoad = g_pSceneModelLoads->RemoveHead();

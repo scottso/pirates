@@ -4,6 +4,9 @@
 #include <stdarg.h>
 
 #include "core/Remarks.h"
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
+#include "platform/SdlHost.h"
+#endif
 
 Mutex g_landscapeMutex;
 
@@ -143,6 +146,19 @@ FLandscapeStreamController* FLandscapeStreamController::GetStreamController() {
     return s_pStreamController;
 }
 
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
+// Takes in the landscapes whose maps have loaded (the foreground's part of Update, for a /seed= run's inline pass).
+static void TakeInLoadedMaps(FLandscapeStreamController* controller) {
+    controller->m_mapsLoadedMutex.Lock();
+    while (controller->m_mapsLoaded.GetSize() != 0) {
+        FLandscape* landscape = controller->m_mapsLoaded.RemoveHead();
+        landscape->OnContextLoaded();
+        OutputStreamRemarksF(RL_Detail, "Streaming maps from landscape (%s)", landscape->m_name);
+    }
+    ReleaseMutex(controller->m_mapsLoadedMutex.m_handle);
+}
+#endif
+
 bool FLandscapeStreamController::Update(const NiPoint3* position) {
     DWORD unloadMapsEnd = 0;
     DWORD unloadCellsEnd = 0;
@@ -209,6 +225,32 @@ bool FLandscapeStreamController::Update(const NiPoint3* position) {
         ReleaseMutex(m_unloadCellsMutex.m_handle);
     }
     ReleaseMutex(m_loadedCellsMutex.m_handle);
+
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
+    // A /seed= run streams in this thread (Run does nothing), a whole pass at a time, so which frame a landscape's maps
+    // and cells arrive on does not depend on how fast the thread was.
+    if (SimClockEnabled() && !m_stopRequested) {
+        g_landscapeMutex.Lock();
+        Recalculate();
+        bool worked;
+        do {
+            worked = false;
+            while (LoadNextContext()) {
+                worked = true;
+            }
+            TakeInLoadedMaps(this);
+            while (LoadNextCells()) {
+                worked = true;
+            }
+        } while (worked && !m_stopRequested);
+        if (m_bRequiring) {
+            ReleaseMutex(m_requireMutex.m_handle);
+            m_bRequiring = false;
+        }
+        m_bFullPassPending = false;
+        ReleaseMutex(g_landscapeMutex.m_handle);
+    }
+#endif
 
     unsigned int mapPasses = 0;
     bool first = true;
@@ -437,6 +479,12 @@ void FLandscapeStreamController::RequestCells(FLandscape* landscape, int mode) {
 void FLandscapeStreamController::Run() {
     FLandscapeStreamController* controller = GetStreamController();
     while (!m_stopRequested) {
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
+        if (SimClockEnabled()) {  // Update streams, in the game's thread
+            Thread::Pause(STREAM_THREAD_IDLE_MS);
+            continue;
+        }
+#endif
         if (g_landscapeMutex.Lock(0) == WAIT_OBJECT_0) {
             if (m_bFullPassPending) {
                 m_requireMutex.Lock();
@@ -706,6 +754,11 @@ bool FLandscapeStreamController::LoadNextCells() {
 #endif
             ReleaseMutex(context->m_pContext->m_mutex.m_handle);
             LoadNextContext();
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
+            if (SimClockEnabled()) {  // the game's thread is the one that takes the maps in, and it is here
+                TakeInLoadedMaps(this);
+            }
+#endif
             Thread::Pause(STREAM_CELLS_MAPS_WAIT_MS);
             context->m_pContext->m_mutex.Lock();
         }
