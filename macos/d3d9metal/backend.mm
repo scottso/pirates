@@ -106,6 +106,12 @@ Device* Create(void* sdlWindow, int width, int height, unsigned presentInterval,
     d->layer.device = d->device;
     d->layer.pixelFormat = MTLPixelFormatBGRA8Unorm;
     d->layer.framebufferOnly = YES;
+    // The game's colours are sRGB. A layer with no colour space is shown as device RGB (the display's own primaries,
+    // wide gamut on most Macs), so photographic content looks oversaturated; MoltenVK sets sRGB for its
+    // swapchain (VK_COLOR_SPACE_SRGB_NONLINEAR_KHR), which is what the DXVK build shows.
+    CGColorSpaceRef srgb = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+    d->layer.colorspace = srgb;
+    CGColorSpaceRelease(srgb);
     d->layer.maximumDrawableCount = kFramesInFlight;
     const char* serial = getenv("PIRATES_D3D9METAL_SERIAL");
     d->frames.Init(d->queue, serial != nullptr && serial[0] == '1');

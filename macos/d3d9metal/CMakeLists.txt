@@ -21,7 +21,7 @@ set_target_properties(d3d9metal_mtl PROPERTIES POSITION_INDEPENDENT_CODE ON)
 
 add_library(d3d9metal SHARED $<TARGET_OBJECTS:d3d9metal_d3d> $<TARGET_OBJECTS:d3d9metal_mtl>)
 target_link_libraries(d3d9metal PRIVATE ${SDL3_LIBRARY} "-framework Metal" "-framework QuartzCore"
-                      "-framework Foundation")
+                      "-framework Foundation" "-framework CoreGraphics")
 target_link_options(d3d9metal PRIVATE -Wl,-exported_symbol,_Direct3DCreate9)
 set_target_properties(d3d9metal PROPERTIES
   LIBRARY_OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
