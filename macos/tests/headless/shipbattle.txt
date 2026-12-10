@@ -1,13 +1,19 @@
+# Ship battle in open water (the test menu's ship battle simulator, /mode=shipbattle): both ships under way, the
+# player's ship's wake while it turns, a broadside. The difficulty list is picked by hovering ("click" only hovers)
+# and Enter; the battle starts about 3 s later. Left turns the ship (the wake curves), space fires the broadside.
+# Runs are not alike: the opponent and the frame phase differ between runs (about two variants), so compare runs
+# whose first shot (sbr1) matches. A HOME with custom/wake3unique.dds of a solid colour finds the wake pixels.
 9000 key enter
 12000 key enter
-18000 key down
-20000 key enter
-28000 click 920 900
-36000 key space
-38000 hold down 200
-39000 key enter
-46000 shot build/det/@T@_sbr1.bmp
-52000 shot build/det/@T@_sbr2.bmp
-58000 hold left 1500
-64000 shot build/det/@T@_sbr3.bmp
-66000 quit
+16000 click 920 900
+17000 key enter
+22000 shot build/det/@T@_sbr1.bmp
+25000 hold left 2500
+28000 shot build/det/@T@_sbr2.bmp
+30000 shot build/det/@T@_sbr3.bmp
+32000 key space
+32250 shot build/det/@T@_sbr4.bmp
+32600 shot build/det/@T@_sbr5.bmp
+33000 shot build/det/@T@_sbr6.bmp
+34000 shot build/det/@T@_sbr7.bmp
+36000 quit
