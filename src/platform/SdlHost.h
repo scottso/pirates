@@ -118,6 +118,14 @@ HMONITOR SdlMonitorOfWindow();
 bool SdlGetMonitorRects(HMONITOR monitor, RECT* whole, RECT* work);
 // The desktop's own mode on a monitor (NULL: the primary).
 bool SdlGetDesktopMode(HMONITOR monitor, int* width, int* height, int* refreshRate);
+#if defined(PIRATES_MACOS)
+// The sizes in pixels a monitor can show (NULL: the primary): the desktop's first, then every density 1 mode's, no
+// repeats (the density 2 modes are the same sizes at half the points). Returns the count.
+int SdlGetMonitorModeSizes(HMONITOR monitor, int* widths, int* heights, int capacity);
+// Exclusive full screen: the window takes the display mode of that pixel size on the monitor (NULL: the window's).
+// apply false (a scripted run) only logs the choice.
+bool SdlSetExclusiveFullscreen(HMONITOR monitor, int width, int height, bool apply);
+#endif
 
 #endif  // PIRATES_LINUX or PIRATES_MACOS
 

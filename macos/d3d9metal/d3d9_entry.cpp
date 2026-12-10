@@ -65,9 +65,9 @@ bool DesktopMode(D3DDISPLAYMODE* mode) {
     if (desktop == nullptr) {
         return false;
     }
-    float density = desktop->pixel_density > 0.0f ? desktop->pixel_density : 1.0f;
-    mode->Width = (UINT)(desktop->w * density + 0.5f);
-    mode->Height = (UINT)(desktop->h * density + 0.5f);
+    // In points, as DXVK reports it (getCurrentDisplayMode); Gamebryo and D3DX read only the format.
+    mode->Width = (UINT)desktop->w;
+    mode->Height = (UINT)desktop->h;
     mode->RefreshRate = (UINT)(desktop->refresh_rate + 0.5f);
     mode->Format = D3DFMT_X8R8G8B8;
     return true;
