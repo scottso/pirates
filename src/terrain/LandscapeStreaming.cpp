@@ -749,8 +749,9 @@ bool FLandscapeStreamController::LoadNextCells() {
         while (!static_cast<FLandscape*>(context->m_pContext->m_key)->m_bLoaded) {
 #if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
             // A /seed= run takes the maps in on this thread (below); if they never come in it must not spin for ever.
-            // Every pass is a sleep (a step of the simulated clock), so this is more than five minutes of it.
-            if (SimClockEnabled() && ++simWaits > 20000) {
+            // Every pass is a sleep (a step of the simulated clock and 30 ms of real time); the maps are taken in
+            // inline, so if they are not in after a few passes they will not come.
+            if (SimClockEnabled() && ++simWaits > 200) {
                 static bool s_logged;
                 if (!s_logged) {
                     s_logged = true;
@@ -758,6 +759,11 @@ bool FLandscapeStreamController::LoadNextCells() {
                 }
                 context->m_requested.AddHead(key);
                 ReleaseMutex(context->m_pContext->m_mutex.m_handle);
+                // The context was taken off the queue and its keys are already marked requested (QueueCell does not
+                // queue it again), so put it back or the rest of its cells would never load.
+                FFileBackgroundLoader::m_mutex.Lock();
+                m_cellQueue.AddTail(context);
+                ReleaseMutex(FFileBackgroundLoader::m_mutex.m_handle);
                 return false;
             }
 #endif
