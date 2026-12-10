@@ -48,7 +48,7 @@ constexpr uint32_t kSm1PsExtraBuffer = 17;
 constexpr uint32_t kSm1VsConstCount = 256;
 constexpr uint32_t kSm1PsConstCount = 8;
 constexpr uint32_t kSm1MaxStages = 8;
-constexpr uint32_t kSm1TranslatorVersion = 2;   // part of the device's cache key, with the layout version below
+constexpr uint32_t kSm1TranslatorVersion = 3;   // part of the device's cache key, with the layout version below
 constexpr uint32_t kSm1LayoutVersion = 1;
 
 // Per draw block for the vertex stage (16 bytes). MSL twin: Sm1VsExtra.
@@ -64,11 +64,11 @@ struct Sm1PsExtra {
     float bumpLum[8][2];    // per stage: D3DTSS_BUMPENVLSCALE, LOFFSET (texbeml)
     float fogColor[4];      // D3DRS_FOGCOLOR rgb (a unused)
     float fogParams[4];     // start, end, density, mode: 0 off, 1 vertex fog (the interpolated oFog is the factor),
-                            //   2 exp, 3 exp2, 4 linear table fog; the depth is the fragment's z (device's choice
-                            //   of z or w units for start/end)
+                            //   2 exp, 3 exp2, 4 linear table fog; the depth is the fragment's z when misc[3] is set, else its w (the
+                            //   view distance, 1 / position.w)
     uint32_t misc[4];       // [0] alpha test function (D3DCMP 1..8, 0 or 8 = no test), [1] alpha reference 0..255,
                             // [2] bit n: stage n's coordinates are divided by w for tex/texbem (D3DTTFF_PROJECTED),
-                            // [3] unused
+                            // [3] table fog depth: 1 z, 0 w
 };
 static_assert(sizeof(Sm1VsExtra) == 16, "Sm1VsExtra layout");
 static_assert(sizeof(Sm1PsExtra) == 128 + 64 + 16 + 16 + 16, "Sm1PsExtra layout");

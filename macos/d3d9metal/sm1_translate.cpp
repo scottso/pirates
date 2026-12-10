@@ -601,7 +601,7 @@ std::string Translator::Finish() {
              "}\n"
              "uint fm = uint(ex.fogParams.w);\n"
              "if (fm != 0u) {\n"
-             "    float z = in.pos.z, f;\n"
+             "    float z = ex.misc.w != 0u ? in.pos.z : 1.0f / in.pos.w, f;\n"
              "    if (fm == 1u) f = in.fog;\n"
              "    else if (fm == 2u) f = exp(-ex.fogParams.z * z);\n"
              "    else if (fm == 3u) f = exp(-(ex.fogParams.z * z) * (ex.fogParams.z * z));\n"

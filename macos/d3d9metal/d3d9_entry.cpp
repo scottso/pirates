@@ -143,9 +143,10 @@ void FillCaps(UINT adapter, D3DDEVTYPE type, D3DCAPS9* caps) {
                           D3DTEXOPCAPS_BLENDTEXTUREALPHAPM | D3DTEXOPCAPS_BLENDCURRENTALPHA |
                           D3DTEXOPCAPS_PREMODULATE | D3DTEXOPCAPS_MODULATEALPHA_ADDCOLOR |
                           D3DTEXOPCAPS_MODULATECOLOR_ADDALPHA | D3DTEXOPCAPS_MODULATEINVALPHA_ADDCOLOR |
-                          D3DTEXOPCAPS_MODULATEINVCOLOR_ADDALPHA | D3DTEXOPCAPS_BUMPENVMAP |
-                          D3DTEXOPCAPS_BUMPENVMAPLUMINANCE | D3DTEXOPCAPS_DOTPRODUCT3 | D3DTEXOPCAPS_MULTIPLYADD |
-                          D3DTEXOPCAPS_LERP;
+                          D3DTEXOPCAPS_MODULATEINVCOLOR_ADDALPHA | D3DTEXOPCAPS_DOTPRODUCT3 |
+                          D3DTEXOPCAPS_MULTIPLYADD | D3DTEXOPCAPS_LERP;
+    // BUMPENVMAP / BUMPENVMAPLUMINANCE are not reported (DXVK reports them): the game's fixed-function stages never use
+    // them (its bump mapping is the ps_1_x texbem), and the combiner is not implemented here.
     caps->MaxTextureBlendStages = 8;
     caps->MaxSimultaneousTextures = 8;
     caps->VertexProcessingCaps = D3DVTXPCAPS_TEXGEN | D3DVTXPCAPS_MATERIALSOURCE7 | D3DVTXPCAPS_DIRECTIONALLIGHTS |

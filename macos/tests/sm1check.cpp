@@ -327,11 +327,14 @@ static void TestPixelShaders() {
             Set(d.vsConst[6], 0.25f, 0, 0, 0); Set(d.psExtra.fogColor, 1, 0, 0, 0); Set(d.psExtra.fogParams, 0, 1, 0, 1); }},
         {"linear table fog", "ps_1_1\nmov r0, v0\n", {.5f * .2f + .5f, .5f * .4f, .5f * .6f, .8f}, [](MtlDraw& d) {
             Set(d.psExtra.fogColor, 1, 0, 0, 0); Set(d.psExtra.fogParams, 0.5f, 0.5f + 1e9f, 0, 4); }},
+        // misc[3] 0: the depth is w (the case's vertices have w = 1): (3 - 1) / (3 - -1)
+        {"linear table fog by w", "ps_1_1\nmov r0, v0\n", {.5f * .2f + .5f, .5f * .4f, .5f * .6f, .8f}, [](MtlDraw& d) {
+            Set(d.psExtra.fogColor, 1, 0, 0, 0); Set(d.psExtra.fogParams, -1, 3, 0, 4); }},
     };
     // the linear fog case needs z = 0: (end - 0) / (end - start) with start 0.5, end huge is ~1; use start = -1, end = 1
     for (PsCase& c : cases)
         if (std::strcmp(c.name, "linear table fog") == 0)
-            c.setup = [](MtlDraw& d) { Set(d.psExtra.fogColor, 1, 0, 0, 0); Set(d.psExtra.fogParams, -1, 1, 0, 4); };
+            c.setup = [](MtlDraw& d) { Set(d.psExtra.fogColor, 1, 0, 0, 0); Set(d.psExtra.fogParams, -1, 1, 0, 4); d.psExtra.misc[3] = 1; };
     for (const PsCase& c : cases) RunPsCase(vs, c);
     std::printf("  %zu cases\n", cases.size());
 }

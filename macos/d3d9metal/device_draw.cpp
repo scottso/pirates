@@ -120,7 +120,7 @@ float AsFloat(DWORD bits) {
 }
 
 // The per-draw block of a translated pixel shader (Sm1PsExtra): bump matrices, fog, alpha test, projected stages.
-void FillPixelExtra(const DeviceState& state, Sm1PsExtra* ex) {
+void FillPixelExtra(const DeviceState& state, bool programmableVertex, bool positionT, Sm1PsExtra* ex) {
     memset(ex, 0, sizeof(*ex));
     const DWORD* rs = state.renderStates;
     for (unsigned i = 0; i < 8; i++) {
@@ -145,6 +145,21 @@ void FillPixelExtra(const DeviceState& state, Sm1PsExtra* ex) {
         // D3DFOG_NONE / EXP / EXP2 / LINEAR table mode; with none, the vertex shader's fog output is the factor.
         static const float modes[4] = {1.0f, 2.0f, 3.0f, 4.0f};
         ex->fogParams[3] = modes[rs[D3DRS_FOGTABLEMODE] & 3];
+        // Table fog by z (the depth buffer's value) or by w (the view distance): w for a vertex shader and for
+        // pre-transformed vertices, z for the fixed-function pipeline with an orthographic-like projection (the same
+        // rule as the fixed-function pixel fog in ff_state.cpp and DXVK's UpdateFog).
+        bool useZ = false;
+        if (!programmableVertex && !positionT) {
+            const D3DMATRIX& p = state.transforms[TransformSlot(D3DTS_PROJECTION)];
+            if (p._33 == 0.0f || p._33 == p._34) {
+                useZ = true;
+            } else {
+                float wNear = p._44 - p._43 / p._33 * p._34;
+                float wFar = (p._44 - p._43) / (p._33 - p._34) * p._34 + p._44;
+                useZ = wNear == 1.0f && wFar == 1.0f;
+            }
+        }
+        ex->misc[3] = useZ ? 1u : 0u;
     }
     if (rs[D3DRS_ALPHATESTENABLE]) {
         ex->misc[0] = rs[D3DRS_ALPHAFUNC];
@@ -276,7 +291,7 @@ bool D3D9Device::BuildDraw(mtl::DrawCall* c, D3DPRIMITIVETYPE type, UINT primiti
         c->ps = pixelShader->Gpu();
         c->psId = mtl::ShaderId(c->ps);
         c->psConstants = &m_state.pixelConstants[0][0];
-        FillPixelExtra(m_state, &c->psExtra);
+        FillPixelExtra(m_state, vertexShader != nullptr, flags.positionT, &c->psExtra);
         if (Trace()) {
             const DWORD* trs = m_state.renderStates;
             TraceEvent("draw with ps %016llx", (unsigned long long)pixelShader->Hash());
