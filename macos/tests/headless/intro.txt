@@ -1,4 +1,4 @@
-# The intro and logo movies (Bink), no /mode= and no key: the real start-up (run.sh has no scene for it, see the line
+# The intro and logo movies (Bink), no /mode= and no key: the real start-up (run.sh intro <tag> <build>; see the line
 # below; any 1280x720 HOME with AudioSystem = 0). The movies follow the simulated clock in a /seed= run.
 # Timeline (simulated seconds on Metal and DXVK): the Pirates! cinematic 0-5 s (letterboxed 4:3 inside the 16:9 window,
 # i00..i09), the Firaxis logo about 5-9 s, the 2K red tunnel then the 2K Games logo about 9-14 s (i18..i27), black, then

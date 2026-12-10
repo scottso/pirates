@@ -1,4 +1,4 @@
-# The front-end menus, no /mode= (the real main menu; run.sh has no scene for it, see the report for the command line;
+# The front-end menus, no /mode= (the real main menu; run.sh menus <tag> <build> runs it;
 # HOME with WindowWidth/Height 1280x720 and AudioSystem = 0, its own copy: the Controls toggle writes Config.ini and a
 # load list shows the HOME's saves, so copy a HOME that has one save, "arrival"). Intro movies skipped by Enter at 9, 12
 # and 15 s; the main menu is up from 16 s. A menu line is hovered with `move` and taken with Enter (a click only
