@@ -7,6 +7,9 @@
 #undef _LIB
 
 #include <math.h>
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
+#include <atomic>
+#endif
 #include <stdarg.h>
 #include <stdlib.h>
 #include <string.h>
@@ -475,6 +478,13 @@ NiNode* LoadNif(const char* path) {
 
 unsigned int QueueBackgroundLoad(SceneModelLoad* load) {
     g_pSceneModelLoads->AddTail(load);
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
+    if (SimClockEnabled()) {
+        // A /seed= run does not complete the load inside the call: the caller (SceneModel's constructor) has still to
+        // set the flags the load applies when it ends (SMF_NO_SORTER in HudDraw). The next poll takes all of them.
+        return g_pSceneModelLoads->GetSize() + (g_pCurrentBackgroundLoad != NULL);
+    }
+#endif
     return PollBackgroundLoads();
 }
 
@@ -503,7 +513,7 @@ unsigned int PollBackgroundLoads() {
     // A /seed= run loads every queued model here and now, so the frame a model appears on does not depend on how fast
     // the loading thread was (it ran for however many frames the game's thread went on and slept for: each sleep a
     // step of the simulated clock). The load still runs on a thread of its own, with that thread's random stream.
-    static volatile bool s_loading;  // the loading thread's own calls (LoadNif from a callback) must not wait for it
+    static std::atomic<bool> s_loading;  // the loading thread's own calls (LoadNif from a callback) must not wait for it
     if (SimClockEnabled() && !s_loading) {
         s_loading = true;
         while (g_pSceneModelLoads->GetSize() > 0 || g_pCurrentBackgroundLoad != NULL) {

@@ -2,6 +2,7 @@
 
 #include <math.h>
 #include <stdarg.h>
+#include <stdio.h>
 
 #include "core/Remarks.h"
 #if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
@@ -742,7 +743,24 @@ bool FLandscapeStreamController::LoadNextCells() {
     while (context->m_requested.GetSize() != 0) {
         unsigned int key = context->m_requested.RemoveHead();
         unsigned short column = (unsigned short)(key >> 16);
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
+        int simWaits = 0;
+#endif
         while (!static_cast<FLandscape*>(context->m_pContext->m_key)->m_bLoaded) {
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
+            // A /seed= run takes the maps in on this thread (below); if they never come in it must not spin for ever.
+            // Every pass is a sleep (a step of the simulated clock), so this is more than five minutes of it.
+            if (SimClockEnabled() && ++simWaits > 20000) {
+                static bool s_logged;
+                if (!s_logged) {
+                    s_logged = true;
+                    fprintf(stderr, "landscape streaming: the maps did not load in %d waits; the pass ends\n", simWaits - 1);
+                }
+                context->m_requested.AddHead(key);
+                ReleaseMutex(context->m_pContext->m_mutex.m_handle);
+                return false;
+            }
+#endif
 #ifdef PIRATES_BUGFIX
             // Only the foreground's Update takes the maps in; once StopLandscapeStreaming has asked for the stop it
             // waits for this pass to end instead. The cell stays asked for and is not loaded; the pass ends.

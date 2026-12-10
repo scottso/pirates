@@ -5,15 +5,16 @@
 # whose first shot (sbr1) matches. A HOME with custom/wake3unique.dds of a solid colour finds the wake pixels.
 9000 key enter
 12000 key enter
-16000 click 920 900
-17000 key enter
-22000 shot build/det/@T@_sbr1.bmp
-25000 hold left 2500
-28000 shot build/det/@T@_sbr2.bmp
-30000 shot build/det/@T@_sbr3.bmp
-32000 key space
-32250 shot build/det/@T@_sbr4.bmp
-32600 shot build/det/@T@_sbr5.bmp
-33000 shot build/det/@T@_sbr6.bmp
-34000 shot build/det/@T@_sbr7.bmp
-36000 quit
+15000 key enter
+19000 click 920 900
+20000 key enter
+25000 shot build/det/@T@_sbr1.bmp
+28000 hold left 2500
+31000 shot build/det/@T@_sbr2.bmp
+33000 shot build/det/@T@_sbr3.bmp
+35000 key space
+35250 shot build/det/@T@_sbr4.bmp
+35600 shot build/det/@T@_sbr5.bmp
+36000 shot build/det/@T@_sbr6.bmp
+37000 shot build/det/@T@_sbr7.bmp
+39000 quit
