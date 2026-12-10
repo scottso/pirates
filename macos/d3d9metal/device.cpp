@@ -83,6 +83,7 @@ void ResetState(DeviceState* state, UINT width, UINT height) {
     rs[D3DRS_STENCILFAIL] = rs[D3DRS_STENCILZFAIL] = rs[D3DRS_STENCILPASS] = D3DSTENCILOP_KEEP;
     rs[D3DRS_STENCILMASK] = rs[D3DRS_STENCILWRITEMASK] = 0xffffffff;
     rs[D3DRS_COLORVERTEX] = TRUE;
+    rs[D3DRS_LOCALVIEWER] = TRUE;
     rs[D3DRS_DIFFUSEMATERIALSOURCE] = D3DMCS_COLOR1;
     rs[D3DRS_AMBIENTMATERIALSOURCE] = D3DMCS_MATERIAL;
     rs[D3DRS_EMISSIVEMATERIALSOURCE] = D3DMCS_MATERIAL;
@@ -137,6 +138,13 @@ D3D9Device::~D3D9Device() {
     // The objects that outlive the device hold the link, and find the device gone.
     m_link->device = nullptr;
     m_link->metal = nullptr;
+    if (m_metal != nullptr) {
+        mtl::Stats stats = mtl::GetStats(m_metal);
+        Log("pipelines: %llu created (%llu alive), %llu vertex and %llu fragment function specialisations, %llu draws, %llu passes",
+            (unsigned long long)stats.psoCreated, (unsigned long long)stats.pipelineCount,
+            (unsigned long long)stats.vertexFunctions, (unsigned long long)stats.fragmentFunctions,
+            (unsigned long long)stats.draws, (unsigned long long)stats.passes);
+    }
     mtl::Destroy(m_metal);
     LinkRelease(m_link);
     Log("device released: %lu frames presented, %lu draw calls", m_frames, m_drawCalls);

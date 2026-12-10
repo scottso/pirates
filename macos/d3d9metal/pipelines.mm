@@ -100,7 +100,7 @@ MTLVertexFormat VertexFormat(VtxFmt f) {
 }
 
 // Attributes the fixed-function vertex shader declares (fixedfunc.metal VertexIn).
-constexpr unsigned kShaderAttributes = 13;
+constexpr unsigned kShaderAttributes = 16;
 
 MTLVertexDescriptor* MakeVertexDescriptor(const VertexLayout& layout) {
     MTLVertexDescriptor* descriptor = [MTLVertexDescriptor vertexDescriptor];

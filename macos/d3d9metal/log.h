@@ -11,4 +11,9 @@ void Log(const char* format, ...) __attribute__((format(printf, 1, 2)));
 void Unimplemented(const char* what);
 void DumpUnimplemented();
 
+// Feature census for the renderer work: with PIRATES_D3D9METAL_FEATURES set, Used counts the draws that use a
+// fixed-function feature (listed with DumpUnimplemented). Cheap when the variable is unset.
+bool FeatureCensus();
+void Used(const char* format, ...) __attribute__((format(printf, 1, 2)));
+
 }  // namespace d3d9metal

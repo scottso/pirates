@@ -5,10 +5,16 @@
 #pragma once
 
 #define FF_STAGES 8
+#define FF_LIGHTS 8
+#define FF_BLEND_MATRICES 4
 
 // One uint32 per Metal function constant. fixedfunc.metal declares constant i as `kWordN`.
 //   vs[0]  flags: bit 0 pre-transformed (XYZRHW), 1 has colour 0, 2 has colour 1, 3 fog enabled, 4-5 vertex fog mode
-//          (D3DFOG_*), 6 range fog, 7 vertex has a fog coordinate
+//          (D3DFOG_*), 6 range fog, 7 vertex has a fog coordinate, 8 lighting, 9 normalize normals, 10 local viewer,
+//          11 specular enabled, 12-13 diffuse / 14-15 ambient / 16-17 specular / 18-19 emissive material source
+//          (0 material, 1 vertex colour 0, 2 vertex colour 1; already resolved against COLORVERTEX and the vertex
+//          format), 20-23 enabled light count (0-8), 24 vertex blend, 25-26 vertex blend weights (0-3), 27 indexed
+//          vertex blend
 //   vs[1..8] per texture stage: bits 0-2 texcoord index, 3-5 TCI (0 pass-through, 1 camera normal, 2 camera position,
 //          3 reflection vector, 4 sphere map), 6-8 transform count (D3DTTFF_COUNTn), 9 projected
 //   vs[9]  three bits per texcoord index: the component count the vertex declares
@@ -39,6 +45,18 @@ struct FFKey {
 constexpr unsigned kFFStages = FF_STAGES;
 #endif
 
+
+// One enabled light, transformed to view space (DXVK's D3D9Light).
+struct FFLight {
+    ffvec4 diffuse;
+    ffvec4 specular;
+    ffvec4 ambient;
+    ffvec4 position;
+    ffvec4 direction;
+    ffvec4 params0;  // type (D3DLIGHT_*), range, falloff, theta (cos of half the angle)
+    ffvec4 params1;  // attenuation 0, 1, 2, phi (cos of half the angle)
+};
+
 // Per draw, through setVertexBytes and setFragmentBytes (the same block).
 struct FFConstants {
     ffmat4 worldView;
@@ -53,4 +71,18 @@ struct FFConstants {
     ffvec4 fogParams;              // x 1/(end-start), y end, z density, w alpha reference (0..255)
     ffvec4 lodBias[FF_STAGES / 4];
     ffvec4 stageConstant[FF_STAGES];
+    // Lighting (view space, as DXVK's D3D9Light), materials and vertex blending.
+    ffmat4 normalMatrix;           // inverse of world-view: the shader multiplies the normal as a row vector by it
+    ffmat4 blendWorldView[FF_BLEND_MATRICES];
+    ffvec4 materialDiffuse;
+    ffvec4 materialAmbient;
+    ffvec4 materialSpecular;
+    ffvec4 materialEmissive;       // w: specular power
+    ffvec4 globalAmbient;
+    FFLight lights[FF_LIGHTS];
 };
+
+#ifndef __METAL_VERSION__
+// setVertexBytes takes at most 4 KB.
+static_assert(sizeof(FFConstants) <= 4096, "FFConstants must fit setVertexBytes");
+#endif

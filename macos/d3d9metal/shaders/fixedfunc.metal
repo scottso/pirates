@@ -1,8 +1,9 @@
 // The fixed-function pipeline as one uber-shader, specialised by Metal function constants (the packed key of
 // ff_shared.h, built in ff_state.cpp). Ported from DXVK's d3d9 fixed-function shaders (d3d9_fixed_function_vert.vert,
 // d3d9_fixed_function_frag.glsl; zlib licence; Copyright (c) 2017 Philip Rebohle and the DXVK contributors).
-// M1: the transform (world-view-projection and pre-transformed vertices), colours, texcoord transforms, the stage
-// combiners, alpha test and fog. Lighting, vertex blending and the normal-based texgen modes are M2.
+// The transform (world-view-projection, vertex blending and pre-transformed vertices), lighting with materials and
+// vertex colours, texgen and texcoord transforms, the stage combiners, alpha test and fog. Not here: bump mapping
+// (M4), vertex tweening, point sprites, clip planes.
 #include <metal_stdlib>
 #include "../ff_shared.h"
 using namespace metal;
@@ -94,6 +95,8 @@ struct VertexIn {
     float4 color0 [[attribute(10)]];
     float4 color1 [[attribute(11)]];
     float fog [[attribute(12)]];
+    float4 blendWeight [[attribute(14)]];
+    float4 blendIndices [[attribute(15)]];
 };
 
 // The interface every vertex and pixel shader of the backend shares, so that a translated programmable vertex shader
@@ -167,9 +170,10 @@ static inline float vertexFog(thread const VertexIn& v, float4 viewPos, constant
     return fogFactor;
 }
 
-// One texture stage's coordinates (transformTexCoord of DXVK's vertex shader, without the normal-based modes).
-static inline float4 transformTexcoord(thread const VertexIn& v, int stage, float4 viewVertex, constant FFConstants& c,
-                                       bool posT) {
+// One texture stage's coordinates (transformTexCoord of DXVK's vertex shader). 'viewVertex' and 'normal' are in view
+// space.
+static inline float4 transformTexcoord(thread const VertexIn& v, int stage, float4 viewVertex, float3 normal,
+                                       constant FFConstants& c, bool posT) {
     uint word = vsStageWord(stage);
     uint inputIndex = bits(word, 0, 3);
     uint tci = bits(word, 3, 3);
@@ -182,13 +186,7 @@ static inline float4 transformTexcoord(thread const VertexIn& v, int stage, floa
     uint projIndex = count != 0u ? count - 1u : 4u;
     float4 transformed = float4(0.0);
 
-    if (tci == 2u) {  // camera-space position
-        transformed = viewVertex;
-        if (!applyTransform) {
-            count = 3u;
-            projIndex = 4u;
-        }
-    } else {
+    if (tci == 0u || tci > 4u) {
         transformed = loadTexcoord(v, inputIndex);
         if (texcoordCount < 4u) {
             // Metal fills a missing w with 1; Direct3D 9 expects 0.
@@ -205,6 +203,22 @@ static inline float4 transformTexcoord(thread const VertexIn& v, int stage, floa
             count = texcoordCount;
         }
         projIndex = count != 0u ? count - 1u : 4u;
+    } else {
+        if (tci == 1u) {  // camera-space normal
+            transformed = float4(normal, 1.0);
+        } else if (tci == 2u) {  // camera-space position
+            transformed = viewVertex;
+        } else if (tci == 3u) {  // camera-space reflection vector
+            transformed = float4(reflect(normalize(viewVertex.xyz), normal), 1.0);
+        } else {  // sphere map
+            float3 reflection = reflect(normalize(viewVertex.xyz), normal);
+            float m = length(reflection + float3(0.0, 0.0, 1.0)) * 2.0;
+            transformed = float4(reflection.xy / m + 0.5, 0.0, 1.0);
+        }
+        if (tci != 4u && !applyTransform) {
+            count = 3u;
+            projIndex = 4u;
+        }
     }
     if (applyTransform && !posT) {
         transformed = c.texMatrix[stage] * transformed;
@@ -220,13 +234,130 @@ static inline float4 transformTexcoord(thread const VertexIn& v, int stage, floa
     return result;
 }
 
+// D3DMCS: 0 the material, 1 vertex colour 0, 2 vertex colour 1.
+static inline float4 pickMaterial(uint source, float4 material, thread const VertexIn& v) {
+    if (source == 1u) return v.color0;
+    if (source == 2u) return v.color1;
+    return material;
+}
+
+struct Lit {
+    float4 diffuse;
+    float4 specular;
+};
+
+// computeLighting of DXVK's vertex shader. 'viewPos' and 'normal' are in view space.
+static inline Lit computeLighting(thread const VertexIn& v, float4 viewPos, float3 normal, constant FFConstants& c) {
+    Lit result;
+    result.diffuse = bits(VS_FLAGS, 1, 1) != 0 ? v.color0 : float4(1.0);
+    result.specular = bits(VS_FLAGS, 2, 1) != 0 ? v.color1 : float4(0.0, 0.0, 0.0, 1.0);
+    if (bits(VS_FLAGS, 8, 1) == 0) {
+        return result;
+    }
+    const uint lightCount = bits(VS_FLAGS, 20, 4);
+    const bool localViewer = bits(VS_FLAGS, 10, 1) != 0;
+    const float power = c.materialEmissive.w;
+    float4 diffuseValue = float4(0.0);
+    float4 specularValue = float4(0.0);
+    float4 ambientValue = float4(0.0);
+    for (uint i = 0; i < lightCount; i++) {
+        constant FFLight& light = c.lights[i];
+        const uint type = uint(light.params0.x);
+        const float range = light.params0.y;
+        const float falloff = light.params0.z;
+        const float theta = light.params0.w;
+        const float phi = light.params1.w;
+
+        float3 delta = light.position.xyz - viewPos.xyz;
+        float dist = length(delta);
+        float3 hitDir = -light.direction.xyz;
+        float atten = 1.0;
+        if (type != 3u) {
+            // Range-based attenuation
+            atten = fma(dist, light.params1.z, light.params1.y);
+            atten = fma(dist, atten, light.params1.x);
+            atten = 1.0 / atten;
+            atten = fmin(atten, FLT_MAX);
+            atten = dist > range ? 0.0 : atten;
+            hitDir = normalize(delta);
+        }
+        if (type == 2u) {
+            // Angle-based attenuation
+            float rho = dot(-hitDir, light.direction.xyz);
+            float spotAtten = (rho - phi) / (theta - phi);
+            spotAtten = pow(spotAtten, falloff);
+            spotAtten = rho > phi ? spotAtten : 0.0;
+            spotAtten = rho <= theta ? spotAtten : 1.0;
+            atten *= clamp(spotAtten, 0.0, 1.0);
+        }
+        // Ambient and diffuse
+        float hitDot = clamp(dot(normal, hitDir), 0.0, 1.0);
+        ambientValue += light.ambient * atten;
+        diffuseValue += light.diffuse * (hitDot * atten);
+        // Specular
+        float3 mid = localViewer ? hitDir - normalize(viewPos.xyz) : hitDir - float3(0.0, 0.0, 1.0);
+        float midDot = clamp(dot(normal, normalize(mid)), 0.0, 1.0);
+        if (midDot > 0.0 && hitDot > 0.0) {
+            specularValue += light.specular * (pow(midDot, power) * atten);
+        }
+    }
+    float4 matDiffuse = pickMaterial(bits(VS_FLAGS, 12, 2), c.materialDiffuse, v);
+    float4 matAmbient = pickMaterial(bits(VS_FLAGS, 14, 2), c.materialAmbient, v);
+    float4 matSpecular = pickMaterial(bits(VS_FLAGS, 16, 2), c.materialSpecular, v);
+    float4 matEmissive = pickMaterial(bits(VS_FLAGS, 18, 2), c.materialEmissive, v);
+    float4 color0 = fma(matAmbient, c.globalAmbient, matEmissive);
+    color0 = fma(matAmbient, ambientValue, color0);
+    color0 = fma(matDiffuse, diffuseValue, color0);
+    color0.a = matDiffuse.a;
+    result.diffuse = saturate(color0);
+    if (bits(VS_FLAGS, 11, 1) != 0) {
+        result.specular = saturate(matSpecular * specularValue);
+    }
+    return result;
+}
+
 vertex VertexOut ffVertex(VertexIn in [[stage_in]], constant FFConstants& c [[buffer(18)]]) {
     VertexOut out;
     bool posT = bits(VS_FLAGS, 0, 1) != 0;
     float4 viewVertex = float4(0.0);
+    float3 normal = in.normal.xyz;
     if (!posT) {
-        out.position = c.worldViewProj * in.position;
-        viewVertex = c.worldView * in.position;
+        if (bits(VS_FLAGS, 24, 1) != 0) {
+            // Vertex blending: sum of the vertex through each world-view matrix, weighted; the last weight is what is
+            // left of 1.
+            const uint matrixCount = bits(VS_FLAGS, 25, 2);
+            const bool indexed = bits(VS_FLAGS, 27, 1) != 0;
+            float remaining = 1.0;
+            float4 vtxSum = float4(0.0);
+            float3 nrmSum = float3(0.0);
+            for (uint i = 0; i <= matrixCount; i++) {
+                uint index = indexed ? min(uint(rint(in.blendIndices[i])), uint(FF_BLEND_MATRICES - 1)) : i;
+                float4x4 m = c.blendWorldView[index];
+                float4 vtxResult = m * in.position;
+                float3 nrmResult = float3x3(m[0].xyz, m[1].xyz, m[2].xyz) * normal;
+                float weight = remaining;
+                if (i < matrixCount) {
+                    weight = in.blendWeight[i];
+                    remaining -= weight;
+                }
+                vtxSum = fma(vtxResult, float4(weight), vtxSum);
+                nrmSum = fma(nrmResult, float3(weight), nrmSum);
+            }
+            viewVertex = vtxSum;
+            normal = nrmSum;
+            out.position = c.projection * viewVertex;
+        } else {
+            out.position = c.worldViewProj * in.position;
+            viewVertex = c.worldView * in.position;
+            // The normal is a row vector times the inverse world-view (the columns of the Metal matrix are its rows).
+            normal = normal * float3x3(c.normalMatrix[0].xyz, c.normalMatrix[1].xyz, c.normalMatrix[2].xyz);
+        }
+        if (bits(VS_FLAGS, 9, 1) != 0) {
+            float lengthSquared = dot(normal, normal);
+            if (lengthSquared > 0.0) {
+                normal *= rsqrt(lengthSquared);
+            }
+        }
     } else {
         float4 t = in.position * c.viewportInverseExtent + c.viewportInverseOffset;
         float rhw = t.w == 0.0 ? 1.0 : 1.0 / t.w;
@@ -235,16 +366,17 @@ vertex VertexOut ffVertex(VertexIn in [[stage_in]], constant FFConstants& c [[bu
         out.position = t;
         viewVertex = in.position;
     }
-    out.t0 = transformTexcoord(in, 0, viewVertex, c, posT);
-    out.t1 = transformTexcoord(in, 1, viewVertex, c, posT);
-    out.t2 = transformTexcoord(in, 2, viewVertex, c, posT);
-    out.t3 = transformTexcoord(in, 3, viewVertex, c, posT);
-    out.t4 = transformTexcoord(in, 4, viewVertex, c, posT);
-    out.t5 = transformTexcoord(in, 5, viewVertex, c, posT);
-    out.t6 = transformTexcoord(in, 6, viewVertex, c, posT);
-    out.t7 = transformTexcoord(in, 7, viewVertex, c, posT);
-    out.d0 = saturate( bits(VS_FLAGS, 1, 1) != 0 ? in.color0 : float4(1.0));
-    out.d1 = saturate( bits(VS_FLAGS, 2, 1) != 0 ? in.color1 : float4(0.0, 0.0, 0.0, 1.0));
+    out.t0 = transformTexcoord(in, 0, viewVertex, normal, c, posT);
+    out.t1 = transformTexcoord(in, 1, viewVertex, normal, c, posT);
+    out.t2 = transformTexcoord(in, 2, viewVertex, normal, c, posT);
+    out.t3 = transformTexcoord(in, 3, viewVertex, normal, c, posT);
+    out.t4 = transformTexcoord(in, 4, viewVertex, normal, c, posT);
+    out.t5 = transformTexcoord(in, 5, viewVertex, normal, c, posT);
+    out.t6 = transformTexcoord(in, 6, viewVertex, normal, c, posT);
+    out.t7 = transformTexcoord(in, 7, viewVertex, normal, c, posT);
+    Lit lit = computeLighting(in, viewVertex, normal, c);
+    out.d0 = saturate(lit.diffuse);
+    out.d1 = saturate(lit.specular);
     out.fog = saturate(vertexFog(in, viewVertex, c, posT));
     out.pts = 1.0;
     // Direct3D 9's pixel centres are on the integers: half a pixel to the right and down (the same shift the

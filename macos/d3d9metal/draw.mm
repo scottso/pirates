@@ -80,7 +80,11 @@ void FlushPass(Device* d) {
 }
 
 Stats GetStats(const Device* d) {
-    return d->stats;
+    Stats stats = d->stats;
+    stats.vertexFunctions = d->vertexFunctions.size();
+    stats.fragmentFunctions = d->fragmentFunctions.size();
+    stats.pipelineCount = d->pipelines.size();
+    return stats;
 }
 
 namespace {
@@ -104,6 +108,7 @@ void SetFullViewport(id<MTLRenderCommandEncoder> e, Texture* target) {
     [e setViewport:(MTLViewport){0, 0, (double)target->width, (double)target->height, 0.0, 1.0}];
     [e setCullMode:MTLCullModeNone];
     [e setTriangleFillMode:MTLTriangleFillModeFill];
+    [e setDepthBias:0.0f slopeScale:0.0f clamp:0.0f];
 }
 
 }  // namespace
@@ -229,6 +234,10 @@ void Draw(Device* d, const DrawCall& c) {
     // Direct3D: CULL_CCW removes counter-clockwise faces, so clockwise is the front.
     [e setFrontFacingWinding:MTLWindingClockwise];
     [e setCullMode:c.cull == 2 ? MTLCullModeFront : c.cull == 3 ? MTLCullModeBack : MTLCullModeNone];
+    // Direct3D's depth bias is in units of depth (0..1); Metal's is in units of the smallest resolvable difference.
+    [e setDepthBias:c.depthBias * (depth != nullptr && depth->format == PixFmt::Depth16 ? 65535.0f : 16777215.0f)
+         slopeScale:c.slopeScaleDepthBias
+              clamp:0.0f];
     [e setTriangleFillMode:c.wireframe ? MTLTriangleFillModeLines : MTLTriangleFillModeFill];
     if (c.blend.enable) {
         uint32_t f = c.blend.factor;

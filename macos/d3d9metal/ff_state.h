@@ -10,11 +10,16 @@
 namespace d3d9metal {
 
 D3DMATRIX MultiplyMatrices(const D3DMATRIX& a, const D3DMATRIX& b);
+// The general 4x4 inverse; false (and the identity) for a singular matrix.
+bool InvertMatrix(const D3DMATRIX& in, D3DMATRIX* out);
+// How many enabled lights the shader gets (valid types only, at most FF_LIGHTS).
+unsigned EnabledLightCount(const DeviceState& state);
 
 struct FFBuild {
     unsigned activeStages;       // stages that run (the chain ends at the first disabled one)
     unsigned textureStageMask;   // stages whose texture the combiners may sample
-    bool lightingUnimplemented;  // lights or texgen modes the pipeline does not do yet (M2)
+    bool bumpUnimplemented;      // BUMPENVMAP through the fixed function: M4
+    bool tweenUnimplemented;     // D3DVBF_TWEENING (needs the second position stream): not used by the game so far
 };
 
 // textureBound: which of the stages have a texture set. renderTargetAlpha: whether the colour target has alpha.

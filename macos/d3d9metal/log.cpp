@@ -17,6 +17,7 @@ std::mutex s_lock;
 FILE* s_file = nullptr;
 bool s_fileTried = false;
 std::map<std::string, unsigned long> s_unimplemented;
+std::map<std::string, unsigned long> s_used;
 
 FILE* LogFile() {
     if (!s_fileTried) {
@@ -66,8 +67,31 @@ void Unimplemented(const char* what) {
     }
 }
 
+bool FeatureCensus() {
+    static const bool census = getenv("PIRATES_D3D9METAL_FEATURES") != nullptr;
+    return census;
+}
+
+void Used(const char* format, ...) {
+    char text[160];
+    va_list arguments;
+    va_start(arguments, format);
+    vsnprintf(text, sizeof(text), format, arguments);
+    va_end(arguments);
+    std::lock_guard<std::mutex> guard(s_lock);
+    s_used[text]++;
+}
+
 void DumpUnimplemented() {
     std::lock_guard<std::mutex> guard(s_lock);
+    if (!s_used.empty()) {
+        Write("fixed-function features used, with draws:");
+        for (const auto& entry : s_used) {
+            char text[256];
+            snprintf(text, sizeof(text), "  %10lu  %s", entry.second, entry.first.c_str());
+            Write(text);
+        }
+    }
     std::vector<std::pair<unsigned long, std::string>> rows;
     for (const auto& entry : s_unimplemented) {
         rows.emplace_back(entry.second, entry.first);

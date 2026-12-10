@@ -43,6 +43,63 @@ UINT VertexCountOf(D3DPRIMITIVETYPE type, UINT primitives) {
     }
 }
 
+// PIRATES_D3D9METAL_FEATURES: which fixed-function features the draws use.
+void CensusDraw(const DeviceState& state, const VertexFlags& flags, const FFBuild& build) {
+    const DWORD* rs = state.renderStates;
+    auto note = [&](const char* format, unsigned a = 0, unsigned b = 0) __attribute__((format(printf, 2, 0))) {
+        Used(format, a, b);
+    };
+    note(flags.positionT ? "vertices pre-transformed" : "vertices transformed");
+    if (!flags.positionT && rs[D3DRS_LIGHTING]) {
+        unsigned count = 0;
+        for (const LightEntry& light : state.lights) {
+            if (light.enabled) {
+                count++;
+                note("light type %u", light.light.Type);
+            }
+        }
+        note("lighting on, %u lights enabled", count);
+        note("lighting: colorvertex %u", rs[D3DRS_COLORVERTEX] != 0);
+        note("lighting: diffuse/ambient/specular/emissive source %u%u%u%u", rs[D3DRS_DIFFUSEMATERIALSOURCE] * 1000 +
+             rs[D3DRS_AMBIENTMATERIALSOURCE] * 100, rs[D3DRS_SPECULARMATERIALSOURCE] * 10 + rs[D3DRS_EMISSIVEMATERIALSOURCE]);
+        note("lighting: specular enable %u", rs[D3DRS_SPECULARENABLE] != 0);
+        note("lighting: local viewer %u", rs[D3DRS_LOCALVIEWER] != 0);
+        note("lighting: normalize normals %u", rs[D3DRS_NORMALIZENORMALS] != 0);
+        note("lighting: vertex has normal %u", flags.hasNormal);
+        note("lighting: vertex has colour0 %u", flags.hasColor0);
+        note("lighting: material power %u", (unsigned)state.material.Power);
+    }
+    note("vertex blend render state %u", rs[D3DRS_VERTEXBLEND]);
+    if (rs[D3DRS_VERTEXBLEND] != 0) {
+        note("vertex blend: indexed %u", rs[D3DRS_INDEXEDVERTEXBLENDENABLE] != 0);
+        note("vertex blend: vertex has weights %u indices %u", flags.hasBlendWeight, flags.hasBlendIndices);
+    }
+    if (rs[D3DRS_DEPTHBIAS] != 0 || rs[D3DRS_SLOPESCALEDEPTHBIAS] != 0) {
+        note("depth bias set");
+    }
+    if (rs[D3DRS_POINTSPRITEENABLE]) note("point sprites");
+    if (rs[D3DRS_POINTSCALEENABLE]) note("point scale");
+    if (rs[D3DRS_CLIPPLANEENABLE]) note("clip planes %u", rs[D3DRS_CLIPPLANEENABLE]);
+    if (rs[D3DRS_FOGENABLE]) {
+        note("fog: vertex mode %u table mode %u", rs[D3DRS_FOGVERTEXMODE], rs[D3DRS_FOGTABLEMODE]);
+        note("fog: range %u vertex fog attr %u", rs[D3DRS_RANGEFOGENABLE] != 0, flags.hasFog);
+    }
+    for (unsigned i = 0; i < build.activeStages; i++) {
+        const DWORD* ts = state.stageStates[i];
+        note("stage op: colour %u", ts[D3DTSS_COLOROP]);
+        note("stage op: alpha %u", ts[D3DTSS_ALPHAOP]);
+        unsigned colorArgs[3] = {ts[D3DTSS_COLORARG0], ts[D3DTSS_COLORARG1], ts[D3DTSS_COLORARG2]};
+        for (unsigned a : colorArgs) {
+            if (a & (D3DTA_COMPLEMENT | D3DTA_ALPHAREPLICATE)) note("stage arg modifier %u", a >> 4);
+        }
+        if (ts[D3DTSS_RESULTARG] == D3DTA_TEMP) note("stage result TEMP");
+        if (((ts[D3DTSS_TEXCOORDINDEX] >> 16) & 7) != 0) note("texgen %u", (ts[D3DTSS_TEXCOORDINDEX] >> 16) & 7);
+        if (ts[D3DTSS_TEXTURETRANSFORMFLAGS] != 0) note("texture transform flags %u", ts[D3DTSS_TEXTURETRANSFORMFLAGS]);
+        if (ts[D3DTSS_COLOROP] == D3DTOP_DISABLE) break;
+    }
+    note("stages active %u", build.activeStages);
+}
+
 }  // namespace
 
 mtl::Texture* D3D9Device::GpuOf(IDirect3DSurface9* surface) {
@@ -124,8 +181,11 @@ bool D3D9Device::BuildDraw(mtl::DrawCall* c, D3DPRIMITIVETYPE type, UINT primiti
     for (unsigned i = build.activeStages; i < kTextureStages; i++) {
         c->textures[i] = nullptr;
     }
-    if (build.lightingUnimplemented) {
-        Unimplemented("fixed-function lights / normal texgen / bump (M2, M4)");
+    if (build.bumpUnimplemented) {
+        Unimplemented("fixed-function BUMPENVMAP combiner (M4)");
+    }
+    if (build.tweenUnimplemented) {
+        Unimplemented("vertex tweening");
     }
 
     // Render state.
@@ -178,8 +238,10 @@ bool D3D9Device::BuildDraw(mtl::DrawCall* c, D3DPRIMITIVETYPE type, UINT primiti
     c->viewport[3] = (float)vp.Height;
     c->viewport[4] = vp.MinZ;
     c->viewport[5] = vp.MaxZ;
-    if (rs[D3DRS_DEPTHBIAS] != 0 || rs[D3DRS_SLOPESCALEDEPTHBIAS] != 0) {
-        Unimplemented("depth bias");
+    memcpy(&c->depthBias, &rs[D3DRS_DEPTHBIAS], sizeof(float));
+    memcpy(&c->slopeScaleDepthBias, &rs[D3DRS_SLOPESCALEDEPTHBIAS], sizeof(float));
+    if (FeatureCensus()) {
+        CensusDraw(m_state, flags, build);
     }
     if (Tracing()) {
         Log("draw prim %d count %u fvf %08x decl %d posT %d stages %u ztest %d blend %d src %d dst %d cull %d rt %ux%u",

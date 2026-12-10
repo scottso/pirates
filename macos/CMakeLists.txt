@@ -120,6 +120,13 @@ target_link_libraries(sm1check PRIVATE win_compat d3dx winshim ${SDL3_LIBRARY} "
 target_compile_options(sm1check PRIVATE -fno-rtti -fno-fast-math)
 set_target_properties(sm1check PROPERTIES BUILD_RPATH "${SDL3_PREFIX}/lib")
 
+# The fixed-function key of macos/d3d9metal (what decides how many Metal pipelines there are): build with
+# --target ffkeycheck and run.
+add_executable(ffkeycheck EXCLUDE_FROM_ALL tests/ffkeycheck.cpp d3d9metal/ff_state.cpp d3d9metal/vertex_layout.cpp)
+target_link_libraries(ffkeycheck PRIVATE win_compat winshim ${SDL3_LIBRARY})
+target_compile_options(ffkeycheck PRIVATE -fno-rtti -fexceptions)
+set_target_properties(ffkeycheck PROPERTIES CXX_STANDARD 20 CXX_EXTENSIONS ON BUILD_RPATH "${SDL3_PREFIX}/lib")
+
 # Direct3DCreate9: DXVK's d3d9 when it is built (without it the link census lists what is missing), or d3d9metal.
 set(PIRATES_RPATHS @loader_path/lib ${SDL3_PREFIX}/lib)
 if(PIRATES_MAC_RENDERER STREQUAL "metal")

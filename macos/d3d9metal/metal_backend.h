@@ -192,6 +192,7 @@ void FlushPass(Device* device);
 // Debug counters for the report at device release.
 struct Stats {
     uint64_t draws, drawsSkippedNoPso, passes, psoCreated, textureUploads, textureRenames, bufferRenames, clearQuads;
+    uint64_t vertexFunctions, fragmentFunctions, pipelineCount;  // specialised functions and pipelines alive
 };
 Stats GetStats(const Device* device);
 

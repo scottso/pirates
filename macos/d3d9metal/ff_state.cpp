@@ -1,5 +1,8 @@
 #include "ff_state.h"
 
+#include <cfloat>
+#include <cmath>
+
 namespace d3d9metal {
 
 namespace {
@@ -60,6 +63,50 @@ D3DMATRIX MultiplyMatrices(const D3DMATRIX& a, const D3DMATRIX& b) {
     return result;
 }
 
+bool InvertMatrix(const D3DMATRIX& in, D3DMATRIX* out) {
+    const float* m = &in._11;
+    float inv[16];
+    inv[0] = m[5] * m[10] * m[15] - m[5] * m[11] * m[14] - m[9] * m[6] * m[15] + m[9] * m[7] * m[14] + m[13] * m[6] * m[11] - m[13] * m[7] * m[10];
+    inv[4] = -m[4] * m[10] * m[15] + m[4] * m[11] * m[14] + m[8] * m[6] * m[15] - m[8] * m[7] * m[14] - m[12] * m[6] * m[11] + m[12] * m[7] * m[10];
+    inv[8] = m[4] * m[9] * m[15] - m[4] * m[11] * m[13] - m[8] * m[5] * m[15] + m[8] * m[7] * m[13] + m[12] * m[5] * m[11] - m[12] * m[7] * m[9];
+    inv[12] = -m[4] * m[9] * m[14] + m[4] * m[10] * m[13] + m[8] * m[5] * m[14] - m[8] * m[6] * m[13] - m[12] * m[5] * m[10] + m[12] * m[6] * m[9];
+    inv[1] = -m[1] * m[10] * m[15] + m[1] * m[11] * m[14] + m[9] * m[2] * m[15] - m[9] * m[3] * m[14] - m[13] * m[2] * m[11] + m[13] * m[3] * m[10];
+    inv[5] = m[0] * m[10] * m[15] - m[0] * m[11] * m[14] - m[8] * m[2] * m[15] + m[8] * m[3] * m[14] + m[12] * m[2] * m[11] - m[12] * m[3] * m[10];
+    inv[9] = -m[0] * m[9] * m[15] + m[0] * m[11] * m[13] + m[8] * m[1] * m[15] - m[8] * m[3] * m[13] - m[12] * m[1] * m[11] + m[12] * m[3] * m[9];
+    inv[13] = m[0] * m[9] * m[14] - m[0] * m[10] * m[13] - m[8] * m[1] * m[14] + m[8] * m[2] * m[13] + m[12] * m[1] * m[10] - m[12] * m[2] * m[9];
+    inv[2] = m[1] * m[6] * m[15] - m[1] * m[7] * m[14] - m[5] * m[2] * m[15] + m[5] * m[3] * m[14] + m[13] * m[2] * m[7] - m[13] * m[3] * m[6];
+    inv[6] = -m[0] * m[6] * m[15] + m[0] * m[7] * m[14] + m[4] * m[2] * m[15] - m[4] * m[3] * m[14] - m[12] * m[2] * m[7] + m[12] * m[3] * m[6];
+    inv[10] = m[0] * m[5] * m[15] - m[0] * m[7] * m[13] - m[4] * m[1] * m[15] + m[4] * m[3] * m[13] + m[12] * m[1] * m[7] - m[12] * m[3] * m[5];
+    inv[14] = -m[0] * m[5] * m[14] + m[0] * m[6] * m[13] + m[4] * m[1] * m[14] - m[4] * m[2] * m[13] - m[12] * m[1] * m[6] + m[12] * m[2] * m[5];
+    inv[3] = -m[1] * m[6] * m[11] + m[1] * m[7] * m[10] + m[5] * m[2] * m[11] - m[5] * m[3] * m[10] - m[9] * m[2] * m[7] + m[9] * m[3] * m[6];
+    inv[7] = m[0] * m[6] * m[11] - m[0] * m[7] * m[10] - m[4] * m[2] * m[11] + m[4] * m[3] * m[10] + m[8] * m[2] * m[7] - m[8] * m[3] * m[6];
+    inv[11] = -m[0] * m[5] * m[11] + m[0] * m[7] * m[9] + m[4] * m[1] * m[11] - m[4] * m[3] * m[9] - m[8] * m[1] * m[7] + m[8] * m[3] * m[5];
+    inv[15] = m[0] * m[5] * m[10] - m[0] * m[6] * m[9] - m[4] * m[1] * m[10] + m[4] * m[2] * m[9] + m[8] * m[1] * m[6] - m[8] * m[2] * m[5];
+    float det = m[0] * inv[0] + m[1] * inv[4] + m[2] * inv[8] + m[3] * inv[12];
+    float* r = &out->_11;
+    if (det == 0.0f || !std::isfinite(det)) {
+        memset(out, 0, sizeof(*out));
+        out->_11 = out->_22 = out->_33 = out->_44 = 1.0f;
+        return false;
+    }
+    float scale = 1.0f / det;
+    for (int i = 0; i < 16; i++) {
+        r[i] = inv[i] * scale;
+    }
+    return true;
+}
+
+unsigned EnabledLightCount(const DeviceState& state) {
+    unsigned count = 0;
+    for (const LightEntry& entry : state.lights) {
+        // Lights with a type Direct3D does not know are enabled but have no effect.
+        if (entry.enabled && entry.light.Type >= D3DLIGHT_POINT && entry.light.Type <= D3DLIGHT_DIRECTIONAL) {
+            if (++count == FF_LIGHTS) break;
+        }
+    }
+    return count;
+}
+
 uint64_t HashKey(const FFKey& key, bool vertexSide) {
     uint64_t hash = 1469598103934665603ull ^ (vertexSide ? 1 : 2);
     unsigned count = vertexSide ? FF_VS_WORDS : FF_PS_WORDS;
@@ -77,38 +124,7 @@ void BuildFFKey(const DeviceState& state, const VertexFlags& vertex, unsigned te
     memset(build, 0, sizeof(*build));
     const DWORD* rs = state.renderStates;
 
-    // ---- vertex side
-    uint32_t flags = 0;
-    flags |= vertex.positionT ? 1u : 0u;
-    flags |= vertex.hasColor0 ? 2u : 0u;
-    flags |= vertex.hasColor1 ? 4u : 0u;
-    bool fogEnable = rs[D3DRS_FOGENABLE] != 0;
-    flags |= fogEnable ? 8u : 0u;
-    flags |= (uint32_t)(rs[D3DRS_FOGVERTEXMODE] & 3) << 4;
-    flags |= rs[D3DRS_RANGEFOGENABLE] ? 64u : 0u;
-    flags |= vertex.hasFog ? 128u : 0u;
-    key->vs[0] = flags;
-    for (unsigned i = 0; i < kFFStages; i++) {
-        DWORD index = state.stageStates[i][D3DTSS_TEXCOORDINDEX];
-        DWORD transform = state.stageStates[i][D3DTSS_TEXTURETRANSFORMFLAGS];
-        uint32_t tci = (index >> 16) & 7;
-        uint32_t word = (index & 7) | (tci << 3) | ((transform & 7) << 6) | ((transform & D3DTTFF_PROJECTED) ? 512u : 0u);
-        key->vs[1 + i] = word;
-        if (tci == 1 || tci == 3 || tci == 4) {
-            build->lightingUnimplemented = true;  // texgen from the normal: M2
-        }
-    }
-    key->vs[9] = vertex.texcoordDeclMask;
-    if (rs[D3DRS_LIGHTING] && !vertex.positionT) {
-        for (const LightEntry& light : state.lights) {
-            if (light.enabled) {
-                build->lightingUnimplemented = true;
-                break;
-            }
-        }
-    }
-
-    // ---- pixel side: the stages that run
+    // ---- the stages that run (the chain ends at the first disabled one)
     unsigned active = 0;
     for (unsigned i = 0; i < kFFStages; i++) {
         const DWORD* data = state.stageStates[i];
@@ -130,12 +146,83 @@ void BuildFFKey(const DeviceState& state, const VertexFlags& vertex, unsigned te
     }
     build->activeStages = active;
 
+    // ---- vertex side
+    const bool posT = vertex.positionT;
+    const bool fogEnable = rs[D3DRS_FOGENABLE] != 0;
+    const bool lighting = rs[D3DRS_LIGHTING] != 0 && !posT;
+    uint32_t flags = 0;
+    flags |= posT ? 1u : 0u;
+    flags |= vertex.hasColor0 ? 2u : 0u;
+    flags |= vertex.hasColor1 ? 4u : 0u;
+    if (fogEnable) {
+        flags |= 8u;
+        flags |= (uint32_t)(rs[D3DRS_FOGVERTEXMODE] & 3) << 4;
+        flags |= rs[D3DRS_RANGEFOGENABLE] ? 64u : 0u;
+        flags |= vertex.hasFog ? 128u : 0u;
+    }
+    if (lighting) {
+        // DXVK: with COLORVERTEX off every source is the material; a vertex colour the vertex lacks is the material too.
+        auto source = [&](DWORD chosen) -> uint32_t {
+            if (!rs[D3DRS_COLORVERTEX]) return 0;
+            if (chosen == D3DMCS_COLOR1 && vertex.hasColor0) return 1;
+            if (chosen == D3DMCS_COLOR2 && vertex.hasColor1) return 2;
+            return 0;
+        };
+        flags |= 256u;
+        flags |= rs[D3DRS_NORMALIZENORMALS] ? 512u : 0u;
+        flags |= rs[D3DRS_LOCALVIEWER] ? 1024u : 0u;
+        flags |= rs[D3DRS_SPECULARENABLE] ? 2048u : 0u;
+        flags |= source(rs[D3DRS_DIFFUSEMATERIALSOURCE]) << 12;
+        flags |= source(rs[D3DRS_AMBIENTMATERIALSOURCE]) << 14;
+        flags |= source(rs[D3DRS_SPECULARMATERIALSOURCE]) << 16;
+        flags |= source(rs[D3DRS_EMISSIVEMATERIALSOURCE]) << 18;
+        flags |= EnabledLightCount(state) << 20;
+    }
+    if (!posT) {
+        // Vertex blending (DXVK UpdateFixedFunctionVS): weights need a vertex that has them; D3DVBF_0WEIGHTS only works
+        // indexed.
+        DWORD blend = rs[D3DRS_VERTEXBLEND];
+        bool indexed = vertex.hasBlendIndices && rs[D3DRS_INDEXEDVERTEXBLENDENABLE] != 0;
+        if (blend == D3DVBF_TWEENING) {
+            build->tweenUnimplemented = true;
+        } else if (blend >= D3DVBF_1WEIGHTS && blend <= D3DVBF_3WEIGHTS && vertex.hasBlendWeight) {
+            flags |= 1u << 24;
+            flags |= (uint32_t)(blend & 3) << 25;
+            flags |= indexed ? (1u << 27) : 0u;
+        } else if (blend == D3DVBF_0WEIGHTS && indexed) {
+            flags |= 1u << 24;
+            flags |= 1u << 27;
+        }
+    }
+    key->vs[0] = flags;
+    for (unsigned i = 0; i < active; i++) {
+        DWORD index = state.stageStates[i][D3DTSS_TEXCOORDINDEX];
+        DWORD transform = state.stageStates[i][D3DTSS_TEXTURETRANSFORMFLAGS];
+        uint32_t tci = (index >> 16) & 7;
+        key->vs[1 + i] = (index & 7) | (tci << 3) | ((transform & 7) << 6) | ((transform & D3DTTFF_PROJECTED) ? 512u : 0u);
+    }
+    key->vs[9] = vertex.texcoordDeclMask;
+
+    // ---- pixel side
     uint32_t psFlags = 0;
     psFlags |= rs[D3DRS_SPECULARENABLE] ? 1u : 0u;
-    psFlags |= fogEnable ? 2u : 0u;
-    psFlags |= (uint32_t)(rs[D3DRS_FOGTABLEMODE] & 3) << 2;
-    // Table fog uses z when the projection has no perspective (the vertex is pre-transformed with rhw 1 or the matrix
-    // is orthographic); DXVK picks it from the projection, the common case here is w-based. Left to M2 with fog.
+    if (fogEnable) {
+        psFlags |= 2u;
+        psFlags |= (uint32_t)(rs[D3DRS_FOGTABLEMODE] & 3) << 2;
+        // Z fog when the projection is not a perspective one (DXVK UpdateFog; pre-transformed vertices fog by w).
+        if (!posT) {
+            const D3DMATRIX& p = state.transforms[TransformSlot(D3DTS_PROJECTION)];
+            bool useZ;
+            if (p._33 == 0.0f || p._33 == p._34) {
+                useZ = true;
+            } else {
+                float wNear = p._44 - p._43 / p._33 * p._34;
+                float wFar = (p._44 - p._43) / (p._33 - p._34) * p._34 + p._44;
+                useZ = wNear == 1.0f && wFar == 1.0f;
+            }
+            psFlags |= useZ ? 16u : 0u;
+        }
+    }
     if (rs[D3DRS_ALPHATESTENABLE]) {
         psFlags |= 2048u;
         psFlags |= (uint32_t)((rs[D3DRS_ALPHAFUNC] - 1) & 7) << 8;
@@ -166,7 +253,7 @@ void BuildFFKey(const DeviceState& state, const VertexFlags& vertex, unsigned te
             resultIsTemp = false;
         }
         if (colorOp == D3DTOP_BUMPENVMAP || colorOp == D3DTOP_BUMPENVMAPLUMINANCE) {
-            build->lightingUnimplemented = true;  // bump mapping through the fixed function: M4
+            build->bumpUnimplemented = true;  // bump mapping through the fixed function: M4
         }
         key->ps[1 + i] = (colorOp & 31u) | ((alphaOp & 31u) << 8) | (resultIsTemp ? 0x8000u : 0u);
         key->ps[9 + i] = PackArg(c0) | (PackArg(c1) << 5) | (PackArg(c2) << 10) | (PackArg(a0) << 16) |
@@ -211,13 +298,58 @@ void BuildFFConstants(const DeviceState& state, const VertexFlags& vertex, FFCon
     Color(rs[D3DRS_FOGCOLOR], &c->fogColor);
     float start = AsFloat(rs[D3DRS_FOGSTART]);
     float end = AsFloat(rs[D3DRS_FOGEND]);
-    c->fogParams.v[0] = end != start ? 1.0f / (end - start) : 0.0f;
+    c->fogParams.v[0] = end != start ? 1.0f / (end - start) : FLT_MAX;
     c->fogParams.v[1] = end;
     c->fogParams.v[2] = AsFloat(rs[D3DRS_FOGDENSITY]);
     c->fogParams.v[3] = (float)(rs[D3DRS_ALPHAREF] & 0xff);
     for (unsigned i = 0; i < kFFStages; i++) {
         c->lodBias[i / 4].v[i % 4] = AsFloat(state.samplerStates[i][D3DSAMP_MIPMAPLODBIAS]);
         Color(state.stageStates[i][D3DTSS_CONSTANT], &c->stageConstant[i]);
+    }
+
+    // Lighting: the lights in view space (DXVK's D3D9Light), the material, the ambient colour.
+    if (rs[D3DRS_LIGHTING] != 0 && !vertex.positionT) {
+        D3DMATRIX inverse;
+        InvertMatrix(worldView, &inverse);
+        CopyMatrix(inverse, &c->normalMatrix);
+        const D3DMATERIAL9& m = state.material;
+        c->materialDiffuse = {{m.Diffuse.r, m.Diffuse.g, m.Diffuse.b, m.Diffuse.a}};
+        c->materialAmbient = {{m.Ambient.r, m.Ambient.g, m.Ambient.b, m.Ambient.a}};
+        c->materialSpecular = {{m.Specular.r, m.Specular.g, m.Specular.b, m.Specular.a}};
+        c->materialEmissive = {{m.Emissive.r, m.Emissive.g, m.Emissive.b, m.Power}};
+        Color(rs[D3DRS_AMBIENT], &c->globalAmbient);
+        unsigned slot = 0;
+        for (const LightEntry& entry : state.lights) {
+            if (!entry.enabled || entry.light.Type < D3DLIGHT_POINT || entry.light.Type > D3DLIGHT_DIRECTIONAL) {
+                continue;
+            }
+            const D3DLIGHT9& l = entry.light;
+            FFLight& out = c->lights[slot];
+            out.diffuse = {{l.Diffuse.r, l.Diffuse.g, l.Diffuse.b, l.Diffuse.a}};
+            out.specular = {{l.Specular.r, l.Specular.g, l.Specular.b, l.Specular.a}};
+            out.ambient = {{l.Ambient.r, l.Ambient.g, l.Ambient.b, l.Ambient.a}};
+            // Row vector times the view matrix.
+            auto transform = [&](float x, float y, float z, float w, float* o) {
+                o[0] = x * view._11 + y * view._21 + z * view._31 + w * view._41;
+                o[1] = x * view._12 + y * view._22 + z * view._32 + w * view._42;
+                o[2] = x * view._13 + y * view._23 + z * view._33 + w * view._43;
+                o[3] = x * view._14 + y * view._24 + z * view._34 + w * view._44;
+            };
+            transform(l.Position.x, l.Position.y, l.Position.z, 1.0f, out.position.v);
+            transform(l.Direction.x, l.Direction.y, l.Direction.z, 0.0f, out.direction.v);
+            float length = sqrtf(out.direction.v[0] * out.direction.v[0] + out.direction.v[1] * out.direction.v[1] +
+                                 out.direction.v[2] * out.direction.v[2]);
+            if (length > 0.0f) {
+                for (int i = 0; i < 3; i++) out.direction.v[i] /= length;
+            }
+            out.params0 = {{(float)l.Type, l.Range, l.Falloff, cosf(l.Theta / 2.0f)}};
+            out.params1 = {{l.Attenuation0, l.Attenuation1, l.Attenuation2, cosf(l.Phi / 2.0f)}};
+            if (++slot == FF_LIGHTS) break;
+        }
+    }
+    // Vertex blending: world matrix i times the view.
+    for (unsigned i = 0; i < FF_BLEND_MATRICES; i++) {
+        CopyMatrix(MultiplyMatrices(state.transforms[TransformSlot(D3DTS_WORLDMATRIX(i))], view), &c->blendWorldView[i]);
     }
 }
 
