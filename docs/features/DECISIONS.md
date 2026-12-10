@@ -223,7 +223,7 @@ User, 2026-12-09: a native Metal renderer. Decided:
 - **Fixed function is a precompiled uber-shader** in the metallib, specialised with Metal function constants, ported from DXVK's fixed-function shaders with attribution (zlib).
 - Caps: shader versions exactly 1.1; no MSAA, cube or volume textures; YUY2 refused.
 
-Plan and milestones: `macos_port.md`, "Metal backend (D3D9 on Metal)". CLAUDE.md lines about `NiMetalRenderer` are stale and were not edited.
+Plan and milestones: `macos_port.md`, "Metal backend (D3D9 on Metal)".
 
 ## 2026-12-10: version numbers
 
