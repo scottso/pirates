@@ -1,6 +1,6 @@
 #!/bin/sh
 # Deterministic scripted scene: macos/tests/headless/run.sh <scene> <tag> [build dir] [seed]
-#   scene: sneak | landbattle | landbattlefight (starts the battle after the troop placement) | shipwright (town, then the shipwright: the world glow) | sail (the tavern's barmaid, whose rumour shows the spyglass lens; the rumour is random, see sail.txt) | dance | flash (shots every 100 ms around the screen fade after the keys at 12 s and 20 s; HOME_DIR with SceneFades = 0 gives the no-fade run to compare) | shipbattle (scene.txt here, /mode= as below)
+#   scene: sneak | landbattle | landbattlefight (starts the battle after the troop placement) | shipwright (town, then the shipwright: the world glow) | sail (the tavern's barmaid, whose rumour shows the spyglass lens; the rumour is random, see sail.txt) | dance | duel (the sword trails: chops and slashes, shots mid-swing; see duel.txt) | flash (shots every 100 ms around the screen fade after the keys at 12 s and 20 s; HOME_DIR with SceneFades = 0 gives the no-fade run to compare) | shipbattle (scene.txt here, /mode= as below)
 #   tag:   goes in the shots' names: build/det/<tag>_<shot>.bmp (game folder = repo root)
 #   HOME_DIR: the HOME the game reads Config.ini from (default build/det/home, made here with AudioSystem = 0 from
 #   CONFIG_SRC, default build/macos/gp/home_nomusic's Config.ini if there is one).
@@ -9,7 +9,7 @@
 # Compare two runs with bmpdiff (cmake --build build/macos-metal --target bmpdiff).
 ROOT="$(cd "$(dirname "$0")/../../.." && pwd)"
 SCENE=$1; TAG=$2; BUILD=${3:-build/macos}; SEED=${4:-1}
-case $SCENE in sneak) MODE=sneak;; landbattle|landbattlefight) MODE=landbattle;; dance) MODE=dance;; shipwright|sail|flash) MODE=quickstart;; shipbattle) MODE=shipbattle;; *) echo "unknown scene" >&2; exit 2;; esac
+case $SCENE in sneak) MODE=sneak;; landbattle|landbattlefight) MODE=landbattle;; dance) MODE=dance;; duel) MODE=duel;; shipwright|sail|flash) MODE=quickstart;; shipbattle) MODE=shipbattle;; *) echo "unknown scene" >&2; exit 2;; esac
 mkdir -p "$ROOT/build/det"
 # A HOME whose Config.ini has AudioSystem = 0: the dance's beats follow the music's playback position (real time) unless
 # the game has no sound (it then counts them on the game's clock), and the audio thread is another thing that races.
