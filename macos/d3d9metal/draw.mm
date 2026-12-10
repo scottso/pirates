@@ -260,8 +260,20 @@ void Draw(Device* d, const DrawCall& c) {
             [e setVertexBuffer:staging offset:offset atIndex:s];
         }
     }
-    [e setVertexBytes:&c.constants length:sizeof(FFConstants) atIndex:18];
-    [e setFragmentBytes:&c.constants length:sizeof(FFConstants) atIndex:18];
+    // A translated stage reads buffer(16) (constants) and buffer(17) (its per-draw block); the fixed-function stage
+    // reads buffer(18). Never bound for a stage that does not read it.
+    if (c.vs != nullptr) {
+        [e setVertexBytes:c.vsConstants length:kSm1VsConstCount * 16 atIndex:kSm1VsConstBuffer];
+        [e setVertexBytes:&c.vsExtra length:sizeof(Sm1VsExtra) atIndex:kSm1VsExtraBuffer];
+    } else {
+        [e setVertexBytes:&c.constants length:sizeof(FFConstants) atIndex:18];
+    }
+    if (c.ps != nullptr) {
+        [e setFragmentBytes:c.psConstants length:kSm1PsConstCount * 16 atIndex:kSm1PsConstBuffer];
+        [e setFragmentBytes:&c.psExtra length:sizeof(Sm1PsExtra) atIndex:kSm1PsExtraBuffer];
+    } else {
+        [e setFragmentBytes:&c.constants length:sizeof(FFConstants) atIndex:18];
+    }
     for (unsigned i = 0; i < kFFStages; i++) {
         Texture* t = c.textures[i];
         if (t != nullptr && t != color && t->tex != nil) {

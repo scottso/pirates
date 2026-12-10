@@ -200,6 +200,73 @@ void LayoutFromDeclaration(const D3DVERTEXELEMENT9* elements, mtl::VertexLayout*
     }
 }
 
+namespace {
+
+struct UsageElement {
+    uint8_t usage, usageIndex, stream;
+    uint16_t offset;
+    VtxFmt format;
+};
+
+// The usage (D3DDECLUSAGE) and index of a fixed-function slot, for vertices described by an FVF.
+bool UsageOfAttr(unsigned attr, uint8_t* usage, uint8_t* index) {
+    *index = 0;
+    if (attr == mtl::AttrPosition) *usage = D3DDECLUSAGE_POSITION;
+    else if (attr == mtl::AttrNormal) *usage = D3DDECLUSAGE_NORMAL;
+    else if (attr >= mtl::AttrTexcoord0 && attr < mtl::AttrTexcoord0 + 8) {
+        *usage = D3DDECLUSAGE_TEXCOORD;
+        *index = (uint8_t)(attr - mtl::AttrTexcoord0);
+    } else if (attr == mtl::AttrColor0) *usage = D3DDECLUSAGE_COLOR;
+    else if (attr == mtl::AttrColor1) { *usage = D3DDECLUSAGE_COLOR; *index = 1; }
+    else if (attr == mtl::AttrFog) *usage = D3DDECLUSAGE_FOG;
+    else if (attr == mtl::AttrPointSize) *usage = D3DDECLUSAGE_PSIZE;
+    else if (attr == mtl::AttrBlendWeight) *usage = D3DDECLUSAGE_BLENDWEIGHT;
+    else if (attr == mtl::AttrBlendIndices) *usage = D3DDECLUSAGE_BLENDINDICES;
+    else return false;
+    return true;
+}
+
+}  // namespace
+
+unsigned LayoutForShader(const D3DVERTEXELEMENT9* elements, const mtl::VertexLayout& fixedLayout,
+                         const std::vector<Sm1Input>& inputs, mtl::VertexLayout* out) {
+    std::vector<UsageElement> have;
+    if (elements != nullptr) {
+        for (unsigned i = 0; i < 128 && elements[i].Stream != 0xff; i++) {
+            VtxFmt format;
+            unsigned components;
+            if (ConvertType(elements[i].Type, &format, &components)) {
+                have.push_back({elements[i].Usage, elements[i].UsageIndex, (uint8_t)elements[i].Stream,
+                                (uint16_t)elements[i].Offset, format});
+            }
+        }
+    } else {
+        for (unsigned i = 0; i < fixedLayout.count; i++) {
+            const mtl::VertexElement& e = fixedLayout.elements[i];
+            uint8_t usage, index;
+            if (UsageOfAttr(e.attr, &usage, &index)) {
+                have.push_back({usage, index, e.stream, e.offset, e.format});
+            }
+        }
+    }
+    memset(out, 0, sizeof(*out));
+    unsigned missing = 0;
+    for (const Sm1Input& input : inputs) {
+        const UsageElement* found = nullptr;
+        for (const UsageElement& e : have) {
+            if (e.usage == input.usage && e.usageIndex == input.usageIndex) {
+                found = &e;
+            }
+        }
+        if (found != nullptr) {
+            Add(out, (mtl::Attr)input.reg, found->stream, found->offset, found->format);
+        } else {
+            missing++;   // reads the zero buffer
+        }
+    }
+    return missing;
+}
+
 void FinishLayout(mtl::VertexLayout* layout, const UINT strides[mtl::kMaxStreams]) {
     uint64_t hash = 1469598103934665603ull;
     auto mix = [&](uint64_t value) {

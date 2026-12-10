@@ -27,6 +27,11 @@ bool LayoutFromFVF(DWORD fvf, mtl::VertexLayout* layout, VertexFlags* flags);
 // *ignored).
 void LayoutFromDeclaration(const D3DVERTEXELEMENT9* elements, mtl::VertexLayout* layout, VertexFlags* flags,
                            unsigned* ignored);
+// The layout a translated vertex shader reads: attribute n is the shader's input register vn, fed by the element of the
+// declaration (or, when `elements` is null, of the FVF layout `fixedLayout`) with the register's usage. Returns how many
+// registers found no element (they read zeros). Call FinishLayout on the result.
+unsigned LayoutForShader(const D3DVERTEXELEMENT9* elements, const mtl::VertexLayout& fixedLayout,
+                         const std::vector<Sm1Input>& inputs, mtl::VertexLayout* out);
 // The vertex size an FVF describes, for the stride of DrawPrimitiveUP-style callers.
 UINT FVFStride(DWORD fvf);
 // Strides of the streams (from SetStreamSource) and the layout hash.

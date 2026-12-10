@@ -26,8 +26,9 @@ size_t SamplerKeyHash::operator()(const SamplerKey& key) const {
 PsoKey MakePsoKey(const DrawCall& draw, bool targetHasAlpha, uint8_t colorFormat, uint8_t depthFormat) {
     PsoKey key;
     memset(&key, 0, sizeof(key));
-    key.vsId = HashBytes(draw.key.vs, sizeof(draw.key.vs));
-    key.psId = HashBytes(draw.key.ps, sizeof(draw.key.ps));
+    // A translated stage is its shader's id (high bit set); the fixed-function stage the hash of its key words.
+    key.vsId = draw.vsId != 0 ? (draw.vsId | (1ull << 63)) : HashBytes(draw.key.vs, sizeof(draw.key.vs));
+    key.psId = draw.psId != 0 ? (draw.psId | (1ull << 63)) : HashBytes(draw.key.ps, sizeof(draw.key.ps));
     key.layoutHash = draw.layout.hash;
     key.colorFormat = colorFormat;
     key.depthFormat = depthFormat;

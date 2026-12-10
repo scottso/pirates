@@ -549,7 +549,16 @@ VertexShader::VertexShader(DeviceLink* link, const DWORD* tokens) : m_link(link)
 }
 
 VertexShader::~VertexShader() {
+    mtl::ShaderDestroy(nullptr, m_shader);
     LinkRelease(m_link);
+}
+
+bool VertexShader::Compile() {
+    if (m_link->metal == nullptr) {
+        m_error = "no device";
+        return false;
+    }
+    return mtl::ShaderCreate(m_link->metal, m_tokens.data(), m_tokens.size(), &m_result, &m_shader, &m_error);
 }
 
 bool VertexShader::Matches(REFIID riid) const {
@@ -570,7 +579,16 @@ PixelShader::PixelShader(DeviceLink* link, const DWORD* tokens) : m_link(link) {
 }
 
 PixelShader::~PixelShader() {
+    mtl::ShaderDestroy(nullptr, m_shader);
     LinkRelease(m_link);
+}
+
+bool PixelShader::Compile() {
+    if (m_link->metal == nullptr) {
+        m_error = "no device";
+        return false;
+    }
+    return mtl::ShaderCreate(m_link->metal, m_tokens.data(), m_tokens.size(), &m_result, &m_shader, &m_error);
 }
 
 bool PixelShader::Matches(REFIID riid) const {

@@ -2,6 +2,7 @@
 // engine proceeds. Uploading to Metal and drawing from them is M1 (docs/features/macos_port.md, Metal backend).
 #pragma once
 
+#include <string>
 #include <vector>
 
 #include "common.h"
@@ -233,6 +234,11 @@ public:
     VertexShader(DeviceLink* link, const DWORD* tokens);
     ~VertexShader() override;
     const std::vector<DWORD>& Tokens() const { return m_tokens; }
+    // Translates and compiles the byte code on the device's Metal side (false: the reason is in Error()).
+    bool Compile();
+    mtl::Shader* Gpu() const { return m_shader; }
+    const Sm1Result& Info() const { return m_result; }
+    const std::string& Error() const { return m_error; }
 
     STDMETHOD(GetDevice)(IDirect3DDevice9** device) override;
     STDMETHOD(GetFunction)(void* data, UINT* size) override;
@@ -243,6 +249,9 @@ protected:
 private:
     DeviceLink* m_link;
     std::vector<DWORD> m_tokens;
+    Sm1Result m_result;
+    mtl::Shader* m_shader = nullptr;
+    std::string m_error;
 };
 
 class PixelShader final : public Refcounted<IDirect3DPixelShader9> {
@@ -250,6 +259,11 @@ public:
     PixelShader(DeviceLink* link, const DWORD* tokens);
     ~PixelShader() override;
     const std::vector<DWORD>& Tokens() const { return m_tokens; }
+    // Translates and compiles the byte code on the device's Metal side (false: the reason is in Error()).
+    bool Compile();
+    mtl::Shader* Gpu() const { return m_shader; }
+    const Sm1Result& Info() const { return m_result; }
+    const std::string& Error() const { return m_error; }
 
     STDMETHOD(GetDevice)(IDirect3DDevice9** device) override;
     STDMETHOD(GetFunction)(void* data, UINT* size) override;
@@ -260,6 +274,9 @@ protected:
 private:
     DeviceLink* m_link;
     std::vector<DWORD> m_tokens;
+    Sm1Result m_result;
+    mtl::Shader* m_shader = nullptr;
+    std::string m_error;
 };
 
 class StateBlock final : public Refcounted<IDirect3DStateBlock9> {

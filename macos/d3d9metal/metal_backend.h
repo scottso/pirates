@@ -8,12 +8,14 @@
 #include <cstdint>
 
 #include "ff_shared.h"
+#include "sm1_translate.h"
 
 namespace d3d9metal::mtl {
 
 struct Device;
 struct Texture;
 struct Buffer;
+struct Shader;   // a translated vs_1_x / ps_1_x function, compiled
 
 // Whether this machine has a Metal device, and its name (MTLDevice.name; "" if there is none).
 const char* DeviceName();
@@ -77,6 +79,16 @@ void BufferDestroy(Device* device, Buffer* buffer);
 void* BufferLock(Device* device, Buffer* buffer, size_t offset, LockMode mode);
 // The current contents, for the debug scan of strip indices (CPU reads of a buffer the GPU only reads).
 const void* BufferData(const Buffer* buffer);
+
+// ---- Shaders ---------------------------------------------------------------------------------------------------
+
+// Translates a vs_1_x / ps_1_x token stream, compiles it (MSL 2.4, no fast math) and keeps the generated source in the
+// runtime cache (~/Library/Caches/pirates64/d3d9metal/, PIRATES_D3D9METAL_CACHE=0 turns the cache off). On success
+// *result describes what the function needs and *shader is the compiled function; false with *error otherwise.
+bool ShaderCreate(Device* device, const uint32_t* tokens, size_t count, Sm1Result* result, Shader** shader,
+                  std::string* error);
+void ShaderDestroy(Device* device, Shader* shader);
+uint64_t ShaderId(const Shader* shader);
 
 // ---- Drawing ---------------------------------------------------------------------------------------------------
 
@@ -153,8 +165,15 @@ struct DrawCall {
     VertexLayout layout;
     StreamBinding streams[kMaxStreams];
 
-    FFKey key;               // the fixed-function pipeline; programmable shaders are M3
+    FFKey key;               // the fixed-function pipeline (when vs or ps is null)
     FFConstants constants;
+    Shader* vs;              // translated shaders: null means the fixed-function stage, which reads buffer(18)
+    Shader* ps;
+    uint64_t vsId, psId;     // the shaders' ids (ShaderId), 0 for the fixed-function stage
+    const float* vsConstants;  // float4[256] and float4[8]; valid during the Draw call
+    const float* psConstants;
+    Sm1VsExtra vsExtra;
+    Sm1PsExtra psExtra;
     Texture* textures[kFFStages];
     SamplerDesc samplers[kFFStages];
 
@@ -193,6 +212,8 @@ void FlushPass(Device* device);
 struct Stats {
     uint64_t draws, drawsSkippedNoPso, passes, psoCreated, textureUploads, textureRenames, bufferRenames, clearQuads;
     uint64_t vertexFunctions, fragmentFunctions, pipelineCount;  // specialised functions and pipelines alive
+    uint64_t shadersCreated, shaderCacheHits, shaderCacheWrites;
+    double shaderTranslateSeconds, shaderCompileSeconds, psoCreateSeconds;
 };
 Stats GetStats(const Device* device);
 

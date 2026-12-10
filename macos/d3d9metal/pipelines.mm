@@ -197,8 +197,10 @@ id<MTLRenderPipelineState> GetPipeline(Device* d, const DrawCall& draw, Texture*
     if (found != d->pipelines.end()) {
         return found->second;
     }
-    id<MTLFunction> vertex = SpecialisedFunction(d, "ffVertex", draw.key.vs, 0, FF_VS_WORDS, d->vertexFunctions);
-    id<MTLFunction> fragment = SpecialisedFunction(d, "ffFragment", draw.key.ps, FF_VS_WORDS, FF_PS_WORDS, d->fragmentFunctions);
+    id<MTLFunction> vertex = draw.vs != nullptr ? draw.vs->function
+        : SpecialisedFunction(d, "ffVertex", draw.key.vs, 0, FF_VS_WORDS, d->vertexFunctions);
+    id<MTLFunction> fragment = draw.ps != nullptr ? draw.ps->function
+        : SpecialisedFunction(d, "ffFragment", draw.key.ps, FF_VS_WORDS, FF_PS_WORDS, d->fragmentFunctions);
     id<MTLRenderPipelineState> state = nil;
     if (vertex != nil && fragment != nil) {
         MTLRenderPipelineDescriptor* descriptor = [MTLRenderPipelineDescriptor new];
@@ -208,7 +210,9 @@ id<MTLRenderPipelineState> GetPipeline(Device* d, const DrawCall& draw, Texture*
         SetFormats(descriptor, color, depth);
         SetBlend(descriptor.colorAttachments[0], key);
         NSError* error = nil;
+        CFAbsoluteTime begin = CFAbsoluteTimeGetCurrent();
         state = [d->device newRenderPipelineStateWithDescriptor:descriptor error:&error];
+        d->stats.psoCreateSeconds += CFAbsoluteTimeGetCurrent() - begin;
         if (state == nil) {
             Log("pipeline: %s", error.localizedDescription.UTF8String);
         }

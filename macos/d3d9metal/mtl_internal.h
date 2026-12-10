@@ -40,6 +40,12 @@ struct Texture {
     uint32_t stencilValue = 0;
 };
 
+struct Shader {
+    id<MTLLibrary> library = nil;
+    id<MTLFunction> function = nil;
+    uint64_t id = 0;
+};
+
 struct Buffer {
     id<MTLBuffer> buffer = nil;
     size_t length = 0;

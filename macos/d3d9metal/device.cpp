@@ -140,8 +140,12 @@ D3D9Device::~D3D9Device() {
     m_link->metal = nullptr;
     if (m_metal != nullptr) {
         mtl::Stats stats = mtl::GetStats(m_metal);
-        Log("pipelines: %llu created (%llu alive), %llu vertex and %llu fragment function specialisations, %llu draws, %llu passes",
-            (unsigned long long)stats.psoCreated, (unsigned long long)stats.pipelineCount,
+        Log("shaders: %llu created, translate %.3f s (%llu cache hits, %llu written), compile %.3f s",
+            (unsigned long long)stats.shadersCreated, stats.shaderTranslateSeconds,
+            (unsigned long long)stats.shaderCacheHits, (unsigned long long)stats.shaderCacheWrites,
+            stats.shaderCompileSeconds);
+        Log("pipelines: %.3f s creating; %llu created (%llu alive), %llu vertex and %llu fragment function specialisations, %llu draws, %llu passes",
+            stats.psoCreateSeconds, (unsigned long long)stats.psoCreated, (unsigned long long)stats.pipelineCount,
             (unsigned long long)stats.vertexFunctions, (unsigned long long)stats.fragmentFunctions,
             (unsigned long long)stats.draws, (unsigned long long)stats.passes);
     }
@@ -782,7 +786,12 @@ HRESULT D3D9Device::CreateVertexShader(const DWORD* tokens, IDirect3DVertexShade
     if (tokens == nullptr || shader == nullptr) {
         return D3DERR_INVALIDCALL;
     }
-    *shader = new VertexShader(m_link, tokens);
+    VertexShader* made = new VertexShader(m_link, tokens);
+    if (!made->Compile()) {
+        // The object exists (the engine keeps and sets it); draws that use it are dropped and counted.
+        Log("CreateVertexShader: %s", made->Error().c_str());
+    }
+    *shader = made;
     return D3D_OK;
 }
 
@@ -820,7 +829,11 @@ HRESULT D3D9Device::CreatePixelShader(const DWORD* tokens, IDirect3DPixelShader9
     if (tokens == nullptr || shader == nullptr) {
         return D3DERR_INVALIDCALL;
     }
-    *shader = new PixelShader(m_link, tokens);
+    PixelShader* made = new PixelShader(m_link, tokens);
+    if (!made->Compile()) {
+        Log("CreatePixelShader: %s", made->Error().c_str());
+    }
+    *shader = made;
     return D3D_OK;
 }
 

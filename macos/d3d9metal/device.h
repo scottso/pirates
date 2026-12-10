@@ -55,6 +55,7 @@ private:
     unsigned long m_drawCalls = 0;
     unsigned long m_frames = 0;
     D3DCOLOR m_lastClearColor = 0;
+    float m_vsScratch[kVertexConstants][4];   // the constants with a shader's def'd ones overlaid (relative addressing)
     unsigned m_clearColorsLogged = 0;
 };
 

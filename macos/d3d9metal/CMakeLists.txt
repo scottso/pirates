@@ -14,7 +14,7 @@ target_compile_options(d3d9metal_d3d PRIVATE -fno-rtti -fexceptions -fvisibility
 set_target_properties(d3d9metal_d3d PROPERTIES CXX_STANDARD 20 CXX_EXTENSIONS ON POSITION_INDEPENDENT_CODE ON)
 
 # log.cpp is here because the game's compatibility prefix (win_compat) redirects snprintf and fopen to the shim.
-add_library(d3d9metal_mtl OBJECT backend.mm draw.mm frame.mm log.cpp pipelines.mm pso_cache.cpp present.mm resources.mm)
+add_library(d3d9metal_mtl OBJECT backend.mm draw.mm frame.mm log.cpp pipelines.mm pso_cache.cpp present.mm resources.mm shader.mm)
 target_include_directories(d3d9metal_mtl PRIVATE ${SDL3_PREFIX}/include)
 target_compile_options(d3d9metal_mtl PRIVATE -fobjc-arc -fvisibility=hidden -Wall)
 set_target_properties(d3d9metal_mtl PROPERTIES POSITION_INDEPENDENT_CODE ON)

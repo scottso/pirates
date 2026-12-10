@@ -100,6 +100,45 @@ void CensusDraw(const DeviceState& state, const VertexFlags& flags, const FFBuil
     note("stages active %u", build.activeStages);
 }
 
+float AsFloat(DWORD bits) {
+    float value;
+    memcpy(&value, &bits, sizeof(value));
+    return value;
+}
+
+// The per-draw block of a translated pixel shader (Sm1PsExtra): bump matrices, fog, alpha test, projected stages.
+void FillPixelExtra(const DeviceState& state, Sm1PsExtra* ex) {
+    memset(ex, 0, sizeof(*ex));
+    const DWORD* rs = state.renderStates;
+    for (unsigned i = 0; i < 8; i++) {
+        const DWORD* ts = state.stageStates[i];
+        ex->bumpMat[i][0] = AsFloat(ts[D3DTSS_BUMPENVMAT00]);
+        ex->bumpMat[i][1] = AsFloat(ts[D3DTSS_BUMPENVMAT01]);
+        ex->bumpMat[i][2] = AsFloat(ts[D3DTSS_BUMPENVMAT10]);
+        ex->bumpMat[i][3] = AsFloat(ts[D3DTSS_BUMPENVMAT11]);
+        ex->bumpLum[i][0] = AsFloat(ts[D3DTSS_BUMPENVLSCALE]);
+        ex->bumpLum[i][1] = AsFloat(ts[D3DTSS_BUMPENVLOFFSET]);
+        if (ts[D3DTSS_TEXTURETRANSFORMFLAGS] & D3DTTFF_PROJECTED) {
+            ex->misc[2] |= 1u << i;
+        }
+    }
+    if (rs[D3DRS_FOGENABLE]) {
+        ex->fogColor[0] = ((rs[D3DRS_FOGCOLOR] >> 16) & 0xff) / 255.0f;
+        ex->fogColor[1] = ((rs[D3DRS_FOGCOLOR] >> 8) & 0xff) / 255.0f;
+        ex->fogColor[2] = (rs[D3DRS_FOGCOLOR] & 0xff) / 255.0f;
+        ex->fogParams[0] = AsFloat(rs[D3DRS_FOGSTART]);
+        ex->fogParams[1] = AsFloat(rs[D3DRS_FOGEND]);
+        ex->fogParams[2] = AsFloat(rs[D3DRS_FOGDENSITY]);
+        // D3DFOG_NONE / EXP / EXP2 / LINEAR table mode; with none, the vertex shader's fog output is the factor.
+        static const float modes[4] = {1.0f, 2.0f, 3.0f, 4.0f};
+        ex->fogParams[3] = modes[rs[D3DRS_FOGTABLEMODE] & 3];
+    }
+    if (rs[D3DRS_ALPHATESTENABLE]) {
+        ex->misc[0] = rs[D3DRS_ALPHAFUNC];
+        ex->misc[1] = rs[D3DRS_ALPHAREF] & 0xff;
+    }
+}
+
 }  // namespace
 
 mtl::Texture* D3D9Device::GpuOf(IDirect3DSurface9* surface) {
@@ -136,9 +175,44 @@ bool D3D9Device::BuildDraw(mtl::DrawCall* c, D3DPRIMITIVETYPE type, UINT primiti
     }
     FinishLayout(&c->layout, strides);
 
-    if ((m_state.vertexShader != nullptr && !flags.positionT) || m_state.pixelShader != nullptr) {
-        Unimplemented("programmable-shader draw (shader draw skipped)");
+    // Translated shaders. A vertex shader set while the vertices are pre-transformed is ignored, as before.
+    VertexShader* vertexShader = m_state.vertexShader != nullptr && !flags.positionT
+                                     ? static_cast<VertexShader*>(m_state.vertexShader) : nullptr;
+    PixelShader* pixelShader = m_state.pixelShader != nullptr ? static_cast<PixelShader*>(m_state.pixelShader) : nullptr;
+    if ((vertexShader != nullptr && vertexShader->Gpu() == nullptr) || (pixelShader != nullptr && pixelShader->Gpu() == nullptr)) {
+        Unimplemented("draw with a shader that failed to translate or compile");
         return false;
+    }
+    if (vertexShader != nullptr) {
+        // Attribute n is the shader's input register vn.
+        const D3DVERTEXELEMENT9* elements = m_state.declaration != nullptr
+            ? static_cast<VertexDeclaration*>(m_state.declaration)->Elements().data() : nullptr;
+        mtl::VertexLayout fixed = c->layout;
+        unsigned missing = LayoutForShader(elements, fixed, vertexShader->Info().inputs, &c->layout);
+        if (missing != 0) {
+            Used("vertex shader input register missing from the vertex format (reads zeros)");
+        }
+        FinishLayout(&c->layout, strides);
+        c->vs = vertexShader->Gpu();
+        c->vsId = mtl::ShaderId(c->vs);
+        c->vsConstants = &m_state.vertexConstants[0][0];
+        if (vertexShader->Info().relativeConstants && !vertexShader->Info().defs.empty()) {
+            // c[a0 + n] can read a constant the shader def'd: those have to be in the buffer.
+            memcpy(m_vsScratch, m_state.vertexConstants, sizeof(m_vsScratch));
+            for (const Sm1Def& def : vertexShader->Info().defs) {
+                if (def.reg < kVertexConstants) memcpy(m_vsScratch[def.reg], def.value, sizeof(def.value));
+            }
+            c->vsConstants = &m_vsScratch[0][0];
+        }
+        const D3DVIEWPORT9& vp = m_state.viewport;
+        c->vsExtra.halfPixel[0] = 1.0f / (vp.Width ? (float)vp.Width : 1.0f);
+        c->vsExtra.halfPixel[1] = 1.0f / (vp.Height ? (float)vp.Height : 1.0f);
+        float size;
+        memcpy(&size, &m_state.renderStates[D3DRS_POINTSIZE], sizeof(size));
+        float minSize, maxSize;
+        memcpy(&minSize, &m_state.renderStates[D3DRS_POINTSIZE_MIN], sizeof(minSize));
+        memcpy(&maxSize, &m_state.renderStates[D3DRS_POINTSIZE_MAX], sizeof(maxSize));
+        c->vsExtra.pointSize = std::max(minSize, std::min(maxSize > 0.0f ? maxSize : 256.0f, size));
     }
 
     // Streams (UP draws fill stream 0 themselves).
@@ -177,14 +251,21 @@ bool D3D9Device::BuildDraw(mtl::DrawCall* c, D3DPRIMITIVETYPE type, UINT primiti
     FFBuild build;
     BuildFFKey(m_state, flags, bound, &c->key, &build);
     BuildFFConstants(m_state, flags, &c->constants);
-    // Stages that do not run need no texture bound.
-    for (unsigned i = build.activeStages; i < kTextureStages; i++) {
-        c->textures[i] = nullptr;
+    // Stages that do not run need no texture bound (a translated pixel shader samples whichever stages it likes).
+    if (pixelShader == nullptr) {
+        for (unsigned i = build.activeStages; i < kTextureStages; i++) {
+            c->textures[i] = nullptr;
+        }
+    } else {
+        c->ps = pixelShader->Gpu();
+        c->psId = mtl::ShaderId(c->ps);
+        c->psConstants = &m_state.pixelConstants[0][0];
+        FillPixelExtra(m_state, &c->psExtra);
     }
-    if (build.bumpUnimplemented) {
+    if (build.bumpUnimplemented && pixelShader == nullptr) {
         Unimplemented("fixed-function BUMPENVMAP combiner (M4)");
     }
-    if (build.tweenUnimplemented) {
+    if (build.tweenUnimplemented && vertexShader == nullptr) {
         Unimplemented("vertex tweening");
     }
 
