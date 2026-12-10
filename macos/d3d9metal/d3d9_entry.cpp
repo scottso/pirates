@@ -18,7 +18,8 @@ namespace d3d9metal {
 
 namespace {
 
-// A mode of the primary display in pixels (SDL's are in points; pixel_density is the ratio).
+// A mode of the primary display as SDL reports it (points; DXVK's SDL3 backend does the same and ignores pixel_density,
+// so the game's mode list, and the Video Settings resolution slider position, come out the same on both renderers).
 struct Mode {
     UINT width, height, refresh;
 };
@@ -29,9 +30,7 @@ std::vector<Mode> DisplayModes() {
     int count = 0;
     SDL_DisplayMode** list = SDL_GetFullscreenDisplayModes(display, &count);
     for (int i = 0; list != nullptr && i < count; i++) {
-        float density = list[i]->pixel_density > 0.0f ? list[i]->pixel_density : 1.0f;
-        Mode mode = {(UINT)(list[i]->w * density + 0.5f), (UINT)(list[i]->h * density + 0.5f),
-                     (UINT)(list[i]->refresh_rate + 0.5f)};
+        Mode mode = {(UINT)list[i]->w, (UINT)list[i]->h, (UINT)(list[i]->refresh_rate + 0.5f)};
         bool known = false;
         for (const Mode& other : modes) {
             known = known || (other.width == mode.width && other.height == mode.height && other.refresh == mode.refresh);
