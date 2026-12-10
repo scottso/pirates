@@ -224,10 +224,11 @@ bool AudioDriver::Init(int sampleRate, int bits, int channels, bool use3D) {
 #ifdef PIRATES_MODERN
     // Miles 9.x keeps DIG_DS_MIX_FRAGMENT_CNT fragments mixed ahead of the DirectSound cursor, 48 by default, and
     // rounds a fragment up to 256 sample frames: 11.6 ms at the game's 22050 Hz, so every sound came out about 0.6 s
-    // after it was started. 6.6 kept 8 fragments of 8 ms (about 95 ms measured). Six fragments come within 10 ms of
-    // that and leave the mixer thread at least 6.6's margin before it underruns. Set after AIL_startup, which resets
-    // the preferences.
-    AIL_set_preference(DIG_DS_MIX_FRAGMENT_CNT, 6);
+    // after it was started. 6.6 kept 8 fragments of 8 ms (about 95 ms measured). Six fragments (about 70 ms) came
+    // within 10 ms of that, but a player heard crackles every few seconds near ports and ships (pirates64, 1.2.2), most
+    // in a modal menu over ambience, since 0.1.0: taken as the mixer running dry. Twelve, about 140 ms: twice the
+    // margin for 45 ms more delay than 6.6. Set after AIL_startup, which resets the preferences.
+    AIL_set_preference(DIG_DS_MIX_FRAGMENT_CNT, 12);
 #endif
     m_digitalDriver = AIL_open_digital_driver(sampleRate, bits, channels, 0);
     if (m_digitalDriver == NULL) {

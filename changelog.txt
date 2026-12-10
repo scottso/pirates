@@ -1,5 +1,10 @@
 Sid Meier's Pirates! rebuild: everything that differs from the original game (newest first).
 
+== 1.2.3 (2026-12-10) ==
+
+Fixes (always on)
+- Fixed crackles in the sound near ports and ships, worst in menus over the sea (choosing which ship to attack, a game loaded paused): the sound is now mixed further ahead, so it no longer runs dry. Sounds start about 45 ms later than in the original. (game)
+
 == 1.2.2 (2026-12-10) ==
 
 Fixes (always on)
