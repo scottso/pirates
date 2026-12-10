@@ -9,11 +9,11 @@
 
 namespace d3d9metal::mtl {
 
-// PIRATES_D3D9METAL_FRAMETIME: per command-buffer index, the GPU start and end (seconds, CACurrentMediaTime's clock), and
-// the times of the Presents.
+// PIRATES_D3D9METAL_FRAMETIME: per frame index, the GPU start and end (seconds, CACurrentMediaTime's clock) of each of its
+// command buffers (uploads, frame), and the times of the Presents.
 struct FrameRing::FrameTimes {
     std::mutex lock;
-    std::map<uint64_t, std::pair<double, double>> gpu;  // index -> GPU start, end of its uploads + frame buffers
+    std::map<uint64_t, std::vector<std::pair<double, double>>> gpu;  // index -> GPU start, end of each of its command buffers
     std::vector<std::pair<uint64_t, double>> presents;  // index, CPU time of the Present
     std::string csv;
 };
@@ -53,26 +53,41 @@ void FrameRing::ReportFrameTimes() {
     for (size_t i = 1; i < m_times->presents.size(); i++) {
         auto [index, when] = m_times->presents[i];
         uint64_t from = m_times->presents[i - 1].first + 1;
-        double start = 1e30, end = 0;
+        // GPU busy time: the union of the command-buffer intervals of the frames since the previous Present.
+        std::vector<std::pair<double, double>> spans;
         for (auto it = m_times->gpu.lower_bound(from); it != m_times->gpu.end() && it->first <= index; ++it) {
-            start = std::min(start, it->second.first);
-            end = std::max(end, it->second.second);
+            spans.insert(spans.end(), it->second.begin(), it->second.end());
+        }
+        std::sort(spans.begin(), spans.end());
+        double busy = 0, reach = 0;
+        for (auto& span : spans) {
+            double start = std::max(span.first, reach);
+            if (span.second > start) {
+                busy += span.second - start;
+                reach = span.second;
+            }
         }
         double cpuMs = (when - m_times->presents[i - 1].second) * 1000.0;
-        double gpuMs = end > start ? (end - start) * 1000.0 : 0.0;
+        double gpuMs = busy * 1000.0;
         cpu.push_back(cpuMs);
-        gpu.push_back(gpuMs);
+        if (!spans.empty()) {
+            gpu.push_back(gpuMs);  // frames with no recorded command buffer are left out of the GPU percentiles
+        }
         if (csv != nullptr) {
-            fprintf(csv, "%.4f,%.4f,%.4f\n", when - t0, cpuMs, gpuMs);
+            if (spans.empty()) {
+                fprintf(csv, "%.4f,%.4f,\n", when - t0, cpuMs);
+            } else {
+                fprintf(csv, "%.4f,%.4f,%.4f\n", when - t0, cpuMs, gpuMs);
+            }
         }
     }
     if (csv != nullptr) {
         fclose(csv);
     }
     double total = m_times->presents.size() > 1 ? m_times->presents.back().second - t0 : 0;
-    Log("frame times: %zu frames in %.1f s (%.1f fps); CPU ms median %.2f p95 %.2f; GPU ms median %.2f p95 %.2f",
+    Log("frame times: %zu frames in %.1f s (%.1f fps); CPU ms median %.2f p95 %.2f; GPU busy ms median %.2f p95 %.2f (%zu frames)",
         cpu.size(), total, total > 0 ? cpu.size() / total : 0.0, Percentile(cpu, 0.5), Percentile(cpu, 0.95),
-        Percentile(gpu, 0.5), Percentile(gpu, 0.95));
+        Percentile(gpu, 0.5), Percentile(gpu, 0.95), gpu.size());
 }
 
 void FrameRing::Init(id<MTLCommandQueue> queue, bool serial) {
@@ -135,7 +150,7 @@ void FrameRing::Commit() {
     uint64_t index = m_index;
     auto completed = m_completed;
     auto times = m_times;
-    id<MTLCommandBuffer> uploads = m_uploads;
+    id<MTLCommandBuffer> uploads = times != nullptr ? m_uploads : nil;  // only the diagnostic needs it
     [m_current addCompletedHandler:^(id<MTLCommandBuffer> finished) {
       if (finished.error != nil) {
           Log("command buffer of frame %llu failed: %s", (unsigned long long)index,
@@ -150,7 +165,7 @@ void FrameRing::Commit() {
       }
       if (times != nullptr) {
           std::lock_guard<std::mutex> guard(times->lock);
-          times->gpu[index] = {std::min(uploads.GPUStartTime, finished.GPUStartTime), finished.GPUEndTime};
+          times->gpu[index] = {{uploads.GPUStartTime, uploads.GPUEndTime}, {finished.GPUStartTime, finished.GPUEndTime}};
       }
       retired->clear();
       completed->store(index + 1);

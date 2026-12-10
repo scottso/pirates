@@ -71,7 +71,7 @@ public:
     void WaitIdle();
     uint64_t Index() const { return m_index; }
     // PIRATES_D3D9METAL_FRAMETIME: called after the Present's Commit; the CPU interval between Presents and the GPU time
-    // of each frame (the span from the uploads command buffer's GPUStartTime to the frame's GPUEndTime) are collected
+    // of each frame (GPU busy time: the union of its command buffers' GPUStartTime..GPUEndTime intervals) are collected
     // and summarised in the log by ReportFrameTimes (the device's release); a value other than 1 is also a CSV path.
     void MarkPresent(uint64_t index);
     void ReportFrameTimes();
