@@ -379,7 +379,13 @@ HRESULT Texture::LockRect(UINT level, D3DLOCKED_RECT* locked, const RECT* rect, 
         return D3DERR_INVALIDCALL;
     }
     LevelStore& store = m_levels[level];
+    bool wasFreed = store.shadow == nullptr && m_freeable;
     uint8_t* base = EnsureShadow(m_link, m_gpu, *m_info, store, level, m_freeable);
+    if (wasFreed) {
+        // The game locks a texture again every frame (a read back each time stalls on the GPU): from now on it keeps
+        // its CPU copies, as Direct3D's MANAGED pool does.
+        m_freeable = false;
+    }
     store.locked = true;
     store.lockFlags = flags;
     UINT pitch = SurfacePitch(*m_info, store.desc.Width);

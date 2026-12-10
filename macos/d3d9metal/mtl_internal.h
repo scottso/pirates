@@ -50,6 +50,13 @@ struct Buffer {
     id<MTLBuffer> buffer = nil;
     size_t length = 0;
     uint64_t usedFrame = kNoFrame;
+    // Earlier backings of a buffer locked with DISCARD (or written) while a frame still used it, reused once the frame
+    // that last used them has completed instead of allocating a new MTLBuffer (a kernel call) every lock.
+    struct Spare {
+        id<MTLBuffer> buffer;
+        uint64_t usedFrame;
+    };
+    std::vector<Spare> spares;
 };
 
 // One command buffer for the frame's render passes, and one before it in the queue for its uploads (blits into
@@ -150,6 +157,14 @@ struct Device {
     id<MTLBuffer> zeroBuffer = nil;
     id<MTLSamplerState> dummySampler = nil;
 
+    // Backings of released vertex and index buffers by power-of-two size, reused by later buffers once the frame that
+    // last used them has completed (the game creates dozens of buffers a frame).
+    struct PooledBuffer {
+        id<MTLBuffer> buffer;
+        uint64_t usedFrame;
+    };
+    std::unordered_map<size_t, std::vector<PooledBuffer>> bufferPool;
+    size_t bufferPoolBytes = 0;
     Stats stats = {};
     uint64_t presented = 0;
     bool stripScan = false;

@@ -274,8 +274,37 @@ bool TextureReadback(Device* d, Texture* t, unsigned level, void* destination, u
 
 // ---- Buffers -----------------------------------------------------------------------------------------------------
 
+namespace {
+
+constexpr size_t kPoolMinBytes = 4096;
+constexpr size_t kPoolMaxBytes = 64u << 20;  // what released buffers may hold in all
+constexpr size_t kMaxSpares = 8;             // earlier backings kept per buffer
+
+size_t BucketOf(size_t length) {
+    size_t bucket = kPoolMinBytes;
+    while (bucket < length) {
+        bucket <<= 1;
+    }
+    return bucket;
+}
+
+}  // namespace
+
 Buffer* BufferCreate(Device* d, size_t length) {
-    id<MTLBuffer> made = [d->device newBufferWithLength:std::max<size_t>(length, 16) options:MTLResourceStorageModeShared];
+    size_t bucket = BucketOf(length);
+    id<MTLBuffer> made = nil;
+    auto& pooled = d->bufferPool[bucket];
+    for (size_t i = 0; i < pooled.size(); i++) {
+        if (!d->frames.GpuMayUse(pooled[i].usedFrame)) {
+            made = pooled[i].buffer;
+            d->bufferPoolBytes -= bucket;
+            pooled.erase(pooled.begin() + i);
+            break;
+        }
+    }
+    if (made == nil) {
+        made = [d->device newBufferWithLength:bucket options:MTLResourceStorageModeShared];
+    }
     if (made == nil) {
         return nullptr;
     }
@@ -289,21 +318,48 @@ void BufferDestroy(Device* d, Buffer* b) {
     if (b == nullptr) {
         return;
     }
-    d->frames.Retire(b->buffer);
+    auto release = [&](id<MTLBuffer> buffer) {
+        size_t bytes = buffer.length;
+        if (bytes == BucketOf(bytes) && d->bufferPoolBytes + bytes <= kPoolMaxBytes) {
+            // The frame being recorded may still bind it: it is free once that frame has completed.
+            d->bufferPool[bytes].push_back({buffer, d->frames.Index()});
+            d->bufferPoolBytes += bytes;
+        } else {
+            d->frames.Retire(buffer);
+        }
+    };
+    release(b->buffer);
+    for (const Buffer::Spare& spare : b->spares) {
+        release(spare.buffer);
+    }
     b->buffer = nil;
     delete b;
 }
 
 void* BufferLock(Device* d, Buffer* b, size_t offset, LockMode mode) {
     if (mode != LockMode::ReadOnly && mode != LockMode::NoOverwrite && d->frames.GpuMayUse(b->usedFrame)) {
-        // A frame that has not finished may be reading this: write to a new buffer instead.
-        id<MTLBuffer> fresh = [d->device newBufferWithLength:std::max<size_t>(b->length, 16)
-                                                     options:MTLResourceStorageModeShared];
+        // A frame that has not finished may be reading this: write to another backing instead, one an earlier
+        // frame used if that has completed.
+        id<MTLBuffer> fresh = nil;
+        for (size_t i = 0; i < b->spares.size(); i++) {
+            if (!d->frames.GpuMayUse(b->spares[i].usedFrame)) {
+                fresh = b->spares[i].buffer;
+                b->spares.erase(b->spares.begin() + i);
+                break;
+            }
+        }
+        if (fresh == nil) {
+            fresh = [d->device newBufferWithLength:BucketOf(b->length) options:MTLResourceStorageModeShared];
+        }
         if (fresh != nil) {
             if (mode != LockMode::Discard) {
                 memcpy(fresh.contents, b->buffer.contents, b->length);
             }
-            d->frames.Retire(b->buffer);
+            if (b->spares.size() < kMaxSpares) {
+                b->spares.push_back({b->buffer, b->usedFrame});
+            } else {
+                d->frames.Retire(b->buffer);
+            }
             b->buffer = fresh;
             b->usedFrame = kNoFrame;
             d->stats.bufferRenames++;

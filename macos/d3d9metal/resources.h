@@ -155,7 +155,7 @@ private:
     DWORD m_lod = 0;
     bool m_created = false;
     bool m_keepShadow = false;   // the CPU copy is the texture's contents for Lock (and stays after upload)
-    bool m_freeable = false;     // MANAGED, directly copied: the copy is freed after upload and read back on a lock
+    bool m_freeable = false;     // MANAGED, directly copied: the copy is freed after upload and read back on a lock (until a lock needs one again)
     mtl::Texture* m_gpu = nullptr;
     std::vector<uint8_t> m_readback;
 };
