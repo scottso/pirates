@@ -619,7 +619,7 @@ HRESULT PixelShader::GetFunction(void* data, UINT* size) {
     return GetFunctionOf(m_tokens, data, size);
 }
 
-StateBlock::StateBlock(DeviceLink* link) : m_link(link) {
+StateBlock::StateBlock(DeviceLink* link, bool lights) : m_link(link), m_lights(lights) {
     LinkAddRef(m_link);
     m_state = DeviceState();
 }
@@ -643,10 +643,37 @@ HRESULT StateBlock::Capture() {
     if (m_link->device == nullptr) {
         return D3DERR_INVALIDCALL;
     }
+    std::map<DWORD, LightEntry> held;
     if (m_captured) {
+        held = std::move(m_state.lights);
         m_link->device->ReleaseStateObjects(&m_state);
+    } else {
+        m_lightCeiling = m_link->device->LightCeiling();
     }
     m_link->device->CaptureState(&m_state);
+    if (m_lights) {
+        // Every light the device defines is copied, the enable state only of the recorded indices (DXVK's Capture).
+        std::map<DWORD, LightEntry> device = std::move(m_state.lights);
+        m_state.lights = std::move(held);
+        for (const auto& at : device) {
+            if (at.second.defined) {
+                LightEntry& entry = m_state.lights[at.first];
+                entry.light = at.second.light;
+                entry.defined = true;
+            }
+        }
+        for (size_t index = 0; index < m_lightCeiling; index++) {
+            auto at = device.find((DWORD)index);
+            bool enabled = at != device.end() && at->second.enabled;
+            LightEntry& entry = m_state.lights[(DWORD)index];
+            entry.enabled = enabled;
+            if (enabled) {
+                entry.defined = true;
+            }
+        }
+    } else {
+        m_state.lights.clear();
+    }
     m_captured = true;
     return D3D_OK;
 }
@@ -655,7 +682,7 @@ HRESULT StateBlock::Apply() {
     if (!m_captured || m_link->device == nullptr) {
         return D3DERR_INVALIDCALL;
     }
-    m_link->device->ApplyState(&m_state);
+    m_link->device->ApplyState(&m_state, m_lights, m_lightCeiling);
     return D3D_OK;
 }
 

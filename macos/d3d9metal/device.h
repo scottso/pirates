@@ -22,7 +22,10 @@ public:
 
     // For StateBlock.
     void CaptureState(DeviceState* into);
-    void ApplyState(const DeviceState* from);
+    // Lights follow DXVK: a block holds lights only when it is not PIXELSTATE; Apply sets the block's defined lights and
+    // then LightEnable for every index below its ceiling (the device's light count at creation).
+    void ApplyState(const DeviceState* from, bool lights, size_t lightCeiling);
+    size_t LightCeiling() const { return m_state.lights.empty() ? 0 : (size_t)m_state.lights.rbegin()->first + 1; }
     void ReleaseStateObjects(DeviceState* state);
 
     unsigned long DrawCalls() const { return m_drawCalls; }

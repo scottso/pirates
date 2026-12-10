@@ -284,7 +284,7 @@ private:
 
 class StateBlock final : public Refcounted<IDirect3DStateBlock9> {
 public:
-    StateBlock(DeviceLink* link);
+    StateBlock(DeviceLink* link, bool lights);
     ~StateBlock() override;
 
     STDMETHOD(GetDevice)(IDirect3DDevice9** device) override;
@@ -298,6 +298,10 @@ private:
     DeviceLink* m_link;
     DeviceState m_state;
     bool m_captured = false;
+    // Lights, as DXVK: only VERTEXSTATE and ALL blocks hold them; the indices whose enable state is recorded are the
+    // ones below the device's light count at creation, and stay so on a later Capture.
+    bool m_lights;
+    size_t m_lightCeiling = 0;
 };
 
 // Number of levels of a full chain for the size.

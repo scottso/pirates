@@ -583,6 +583,9 @@ HRESULT D3D9Device::GetLight(DWORD index, D3DLIGHT9* light) {
 
 HRESULT D3D9Device::LightEnable(DWORD index, BOOL enable) {
     LightEntry& entry = m_state.lights[index];
+    if (entry.enabled == (enable != FALSE)) {
+        return D3D_OK;  // as DXVK: a light that is already so is left as it is (an undefined one stays undefined)
+    }
     if (!entry.defined) {
         // Enabling a light that was never set makes the default one.
         memset(&entry.light, 0, sizeof(entry.light));
@@ -651,19 +654,27 @@ void D3D9Device::CaptureState(DeviceState* into) {
     RetainStateObjects(into);
 }
 
-void D3D9Device::ApplyState(const DeviceState* from) {
+void D3D9Device::ApplyState(const DeviceState* from, bool lights, size_t lightCeiling) {
     TraceEvent("state block applied");
     DeviceState next = *from;
-    // Lights are applied by index, only the captured ones (DXVK's SetLight / LightEnable): lights defined since the
-    // capture keep their definition and enable state.
-    std::map<DWORD, LightEntry> lights = m_state.lights;
-    for (const auto& captured : from->lights) {
-        lights[captured.first] = captured.second;
-    }
-    next.lights = std::move(lights);
+    // Lights as DXVK's D3D9StateBlock::Apply: SetLight for each light the block defines, then LightEnable for every
+    // index below the block's ceiling (a light defined after the capture below it keeps its definition and is
+    // disabled; one above it is untouched). A PIXELSTATE block leaves the lights alone.
+    next.lights = m_state.lights;
     RetainStateObjects(&next);
     ReleaseStateObjects(&m_state);
     m_state = next;
+    if (lights) {
+        for (const auto& captured : from->lights) {
+            if (captured.second.defined) {
+                SetLight(captured.first, &captured.second.light);
+            }
+        }
+        for (size_t index = 0; index < lightCeiling; index++) {
+            auto found = from->lights.find((DWORD)index);
+            LightEnable((DWORD)index, found != from->lights.end() && found->second.enabled);
+        }
+    }
 }
 
 HRESULT D3D9Device::CreateStateBlock(D3DSTATEBLOCKTYPE type, IDirect3DStateBlock9** block) {
@@ -674,7 +685,7 @@ HRESULT D3D9Device::CreateStateBlock(D3DSTATEBLOCKTYPE type, IDirect3DStateBlock
     if (type != D3DSBT_ALL) {
         Unimplemented("CreateStateBlock(PIXELSTATE / VERTEXSTATE): captures and applies the whole state");
     }
-    StateBlock* created = new StateBlock(m_link);
+    StateBlock* created = new StateBlock(m_link, type != D3DSBT_PIXELSTATE);
     created->Capture();
     *block = created;
     return D3D_OK;

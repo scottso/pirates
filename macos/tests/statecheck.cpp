@@ -446,7 +446,7 @@ int main() {
     CHECK(diff == (size_t)-1, "state after Apply equals state before (first difference at word %zd of %zu)",
           diff == (size_t)-1 ? (ssize_t)-1 : (ssize_t)diff, before.words.size());
     {
-        // Light 7 was defined after the capture: Apply only sets the captured lights, so it stays (as in DXVK).
+        // Light 7 was defined after the capture: Apply sets only the captured lights, so it keeps its definition; it is below the ceiling (483, set by lights 1 / 40 / 482), so DXVK's LightEnable for every recorded index disables it.
         D3DLIGHT9 kept = {};
         BOOL keptEnabled = TRUE;
         CHECK(SUCCEEDED(d->GetLight(7, &kept)) && kept.Type == D3DLIGHT_DIRECTIONAL && kept.Direction.x == 1.0f,
@@ -540,8 +540,10 @@ int main() {
     d->EndScene();
     CHECK(Near(Pixel(30, 30), 0x0000ff00, 1), "a draw after the blocks is as the state says");
 
-    // 7. Lights by index: a light defined after the capture keeps its definition and enable state across Apply; captured
-    // ones are restored, including the enable state.
+    // 7. Lights by index, as DXVK: Apply sets the captured lights and calls LightEnable for every index below the
+    // ceiling (the light count at creation), so a light defined after the capture below it keeps its definition and is
+    // disabled, one above it is untouched; captured ones are restored, including the enable state. Only VERTEXSTATE and
+    // ALL blocks hold lights; a re-Capture keeps the recorded index set.
     {
         D3DLIGHT9 light = {};
         light.Type = D3DLIGHT_POINT;
@@ -558,6 +560,8 @@ int main() {
         light.Direction = {0, 1, 0};
         d->SetLight(101, &light);
         d->LightEnable(101, TRUE);
+        d->SetLight(600, &light);
+        d->LightEnable(600, TRUE);
         CHECK(SUCCEEDED(lightBlock->Apply()), "Apply of the light block");
         D3DLIGHT9 got = {};
         BOOL enabled = FALSE;
@@ -567,11 +571,40 @@ int main() {
         got = {};
         enabled = FALSE;
         CHECK(SUCCEEDED(d->GetLight(101, &got)) && got.Type == D3DLIGHT_DIRECTIONAL && got.Direction.y == 1.0f &&
-                  SUCCEEDED(d->GetLightEnable(101, &enabled)) && enabled,
-              "light 101, defined after the capture, keeps its definition and stays enabled");
+                  SUCCEEDED(d->GetLightEnable(101, &enabled)) && !enabled,
+              "light 101, defined after the capture below the ceiling, keeps its definition and is disabled by Apply");
+        got = {};
+        enabled = FALSE;
+        CHECK(SUCCEEDED(d->GetLight(600, &got)) && got.Type == D3DLIGHT_DIRECTIONAL && SUCCEEDED(d->GetLightEnable(600, &enabled)) &&
+                  enabled,
+              "light 600, above the ceiling, is untouched by Apply: defined and enabled");
+        {
+            // Re-Capture: the recorded set is the creation-time one (indices below 483); light 600 is above it, and its
+            // definition is taken but not its enable state.
+            d->LightEnable(600, TRUE);
+            d->LightEnable(101, TRUE);
+            CHECK(SUCCEEDED(lightBlock->Capture()), "re-Capture");
+            d->LightEnable(600, FALSE);
+            d->LightEnable(101, FALSE);
+            lightBlock->Apply();
+            BOOL on101 = FALSE, on600 = TRUE;
+            d->GetLightEnable(101, &on101);
+            d->GetLightEnable(600, &on600);
+            CHECK(on101, "after re-Capture, light 101 (recorded index) is restored enabled");
+            CHECK(!on600, "after re-Capture, light 600 (not a recorded index) is not restored");
+            // PIXELSTATE blocks leave the lights alone.
+            IDirect3DStateBlock9* pixelBlock = nullptr;
+            d->CreateStateBlock(D3DSBT_PIXELSTATE, &pixelBlock);
+            d->LightEnable(101, FALSE);
+            pixelBlock->Apply();
+            d->GetLightEnable(101, &on101);
+            CHECK(!on101, "a PIXELSTATE block does not touch the lights");
+            pixelBlock->Release();
+        }
         lightBlock->Release();
         d->LightEnable(100, FALSE);
         d->LightEnable(101, FALSE);
+        d->LightEnable(600, FALSE);
     }
 
     // 8. Uploads into a render target before any draw: the target's pending zero clear must not erase them, and a new
