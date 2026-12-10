@@ -415,11 +415,6 @@ DWORD HeadlessScriptRun() {
 }
 
 DWORD WINAPI HeadlessScriptThread(void*) {
-#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
-    if (SimClockEnabled()) {
-        SimClockScriptBegin();
-    }
-#endif
     DWORD result = HeadlessScriptRun();
 #if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
     if (SimClockEnabled()) {
@@ -566,6 +561,11 @@ void StartHeadlessScript(HWND window, const char* commandLine) {
     s_bShotLockReady = true;
     HookPolledKeys();
     HeadlessLog("headless: %d actions from %s", s_headlessActionCount, path);
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
+    if (SimClockEnabled()) {
+        SimClockScriptBegin();  // armed here, before the thread exists, so the game's first frame is already in lockstep
+    }
+#endif
     CloseHandle(CreateThread(NULL, 0, HeadlessScriptThread, NULL, 0, NULL));
 }
 

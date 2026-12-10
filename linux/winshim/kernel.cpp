@@ -761,10 +761,17 @@ void SimClockStart(unsigned seed) {
     srand(seed);
 }
 
+// glibc declares srand and rand with __THROW (noexcept in C++); a redeclaration must agree.
+#if defined(__GLIBC__) && defined(__THROW)
+#define SIM_LIBC_THROW __THROW
+#else
+#define SIM_LIBC_THROW
+#endif
+
 // A simulated run's srand takes the run's seed and not the game's, which is a clock reading (Application.cpp seeds from
 // GetTickCount, the sailing's city shuffle from the elapsed time): how many steps the clock had made by then depends on
 // how many times the game's thread slept waiting for its window.
-extern "C" void srand(unsigned seed) {
+extern "C" void srand(unsigned seed) SIM_LIBC_THROW {
     static void (*const s_librarySrand)(unsigned) = (void (*)(unsigned))dlsym(RTLD_NEXT, "srand");
     s_librarySrand(s_simClock && SDL_GetCurrentThreadID() == s_simThread ? s_simSeed : seed);
 }
@@ -774,7 +781,7 @@ extern "C" void srand(unsigned seed) {
 // thread then take turns from the same stream in whatever order the threads run, and the scene's random picks (dance
 // costumes, sneak town, battle map) differ every run. So in a simulated run the game's thread keeps the library's stream
 // (srand's seed) and any other thread has a stream of its own. Outside one it is the library's rand.
-extern "C" int rand(void) {
+extern "C" int rand(void) SIM_LIBC_THROW {
     static int (*const s_libraryRand)(void) = (int (*)(void))dlsym(RTLD_NEXT, "rand");
     if (!s_simClock || SDL_GetCurrentThreadID() == s_simThread) {
         return s_libraryRand();
@@ -804,6 +811,13 @@ static void SimClockAdvance(long long nanoseconds) {
     while (SDL_GetAtomicInt(&s_simScriptBusy) != 0 && SDL_GetTicks() - begin < SIM_SETTLE_MS) {
         SDL_DelayNS(50000);
     }
+    if (SDL_GetAtomicInt(&s_simScriptBusy) != 0) {
+        static bool s_logged;
+        if (!s_logged) {
+            s_logged = true;
+            fprintf(stderr, "simclock: the script's thread did not settle in %d ms; the frame goes on without it\n", SIM_SETTLE_MS);
+        }
+    }
 }
 
 void SimClockFrame() {
@@ -812,7 +826,8 @@ void SimClockFrame() {
     }
 }
 
-// The script's thread: begins running, sleeps on the simulated clock, ends.
+// The script's thread: begins running, sleeps on the simulated clock, ends. Begin is called by the thread's creator,
+// before CreateThread, so the lockstep is armed before the game's thread can run another frame.
 void SimClockScriptBegin() {
     SDL_SetAtomicInt(&s_simScriptBusy, 1);
     SDL_SetAtomicInt(&s_simScriptWake, 0);
@@ -832,11 +847,11 @@ void SimClockScriptSleep(unsigned milliseconds) {
     int wake = (int)SimClockScriptNow() + (int)milliseconds;
     SDL_SetAtomicInt(&s_simScriptWake, wake);
     SDL_SetAtomicInt(&s_simScriptBusy, 0);
-    while ((int)SimClockScriptNow() < wake) {
+    // Only SimClockAdvance gives the thread back (busy 0 to 1, once the clock has reached the wake time), at the end of
+    // a frame, so the next action never runs mid-frame, even when the wake time was already behind the clock.
+    while (SDL_GetAtomicInt(&s_simScriptBusy) == 0) {
         SDL_DelayNS(100000);
     }
-    // SimClockFrame has taken the thread for this wake already, or it does so here.
-    SDL_CompareAndSwapAtomicInt(&s_simScriptBusy, 0, 1);
 }
 
 // Nanoseconds since the first call, which never go back. Not SDL_GetTicksNS: that starts again at SDL_Quit, and
