@@ -228,3 +228,7 @@ Plan and milestones: `macos_port.md`, "Metal backend (D3D9 on Metal)".
 ## 2026-12-10: version numbers
 
 User: "OK, that's a shit numbering." (a minor bump per release, 1.1 and 1.2 a day apart) / "ye 1.2.1 is fine." Minor numbers are for milestones, everything else is a patch release (proposed by Claude, accepted with that answer; which milestone is next, e.g. the uncap, not decided). The FOV slider and the window-size fallback ship as 1.2.1.
+
+## 2026-12-10: duel far-plane band, Metal keeps clipping
+
+DXVK on macOS draws far sea at the top of the duel view where Metal draws sky (MoltenVK lacks `VK_EXT_depth_clip_enable`, so DXVK's depth clamp is not undone). D3D9 clips 0 <= z <= w, so `d3d9metal` keeps clipping and the band is a known difference from DXVK, not a Metal bug (Claude's finding with a test-only clamp toggle; Metal matched DXVK in the band with it, no change elsewhere; recorded as the exception to DXVK being the reference renderer). Details: `macos_port.md`, "Known difference: the duel's far-plane band".

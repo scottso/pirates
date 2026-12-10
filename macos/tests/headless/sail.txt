@@ -6,7 +6,8 @@
 # at 1280x720; HOME_DIR with WindowWidth = 1280 and WindowHeight = 720, the town scenes crash DXVK on MoltenVK at 2560x1440).
 9000 key enter
 12000 key enter
-18000 key down
+15000 key enter
+19000 key down
 20000 key enter
 38000 key down
 39000 key enter

@@ -5,10 +5,10 @@
 #   HOME_DIR: the HOME the game reads Config.ini from (default build/det/home, made here with AudioSystem = 0 from
 #   CONFIG_SRC, default build/macos/gp/home_nomusic's Config.ini if there is one).
 #   AL=1 in the environment: AdvancedLighting on (own HOME, build/det/home_al).
-#   build: build/macos (DXVK, default) or build/macos-metal;  seed: /seed= (default 1; empty string = none)
+#   build: build/macos (DXVK, default) or build/macos-metal;  seed: /seed= (default 1; an empty 4th argument "" = no /seed=, an unseeded run)
 # Compare two runs with bmpdiff (cmake --build build/macos-metal --target bmpdiff).
 ROOT="$(cd "$(dirname "$0")/../../.." && pwd)"
-SCENE=$1; TAG=$2; BUILD=${3:-build/macos}; SEED=${4:-1}
+SCENE=$1; TAG=$2; BUILD=${3:-build/macos}; SEED=${4-1}
 case $SCENE in sneak) MODE=sneak;; landbattle|landbattlefight) MODE=landbattle;; dance) MODE=dance;; duel) MODE=duel;; shipwright|sail|flash) MODE=quickstart;; shipbattle) MODE=shipbattle;; *) echo "unknown scene" >&2; exit 2;; esac
 mkdir -p "$ROOT/build/det"
 # A HOME whose Config.ini has AudioSystem = 0: the dance's beats follow the music's playback position (real time) unless
