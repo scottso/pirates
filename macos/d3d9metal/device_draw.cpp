@@ -1,6 +1,9 @@
 // The drawing half of IDirect3DDevice9: Clear, the draw calls, copies. A draw reads the device state into one
 // mtl::DrawCall (the fixed-function key and constants, the textures and samplers, the blend, depth and stencil state)
 // and hands it to the Metal side. Programmable shaders are M3: such draws are counted and skipped.
+#include <fcntl.h>
+#include <unistd.h>
+#include <string>
 #include <algorithm>
 
 #include "device.h"
@@ -525,6 +528,29 @@ HRESULT D3D9Device::StretchRect(IDirect3DSurface9* source, const RECT* sourceRec
     mtl::Texture* to = GpuOf(destination);
     if (from == nullptr || to == nullptr) {
         return D3DERR_INVALIDCALL;
+    }
+    // Debugging: PIRATES_D3D9METAL_DUMP_STRETCH=<dir> writes each StretchRect source that has a CPU copy (the movie's
+    // frame) as <dir>/s<n>.raw (width, height, pitch as 3 ints, then the rows) and logs the call.
+    static const char* dumpDir = getenv("PIRATES_D3D9METAL_DUMP_STRETCH");
+    if (dumpDir != nullptr) {
+        static unsigned count = 0;
+        UINT pitch = 0;
+        Surface* surface = AsSurface(source);
+        const uint8_t* bits = surface->ShadowBits(&pitch);
+        const D3DSURFACE_DESC& sd = surface->Desc();
+        Log("stretch %u: %ux%u fmt %d filter %d src %s dst %s", count, sd.Width, sd.Height, (int)sd.Format, (int)filter,
+            sourceRect ? "rect" : "all", destinationRect ? "rect" : "all");
+        if (bits != nullptr) {
+            std::string path = std::string(dumpDir) + "/s" + std::to_string(100000 + count) + ".raw";
+            int fd = open(path.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0644);
+            if (fd >= 0) {
+                uint32_t head[3] = {sd.Width, sd.Height, pitch};
+                (void)!write(fd, head, sizeof(head));
+                (void)!write(fd, bits, (size_t)pitch * sd.Height);
+                close(fd);
+            }
+        }
+        count++;
     }
     int32_t s[4], t[4];
     if (sourceRect != nullptr) {
