@@ -2,6 +2,8 @@
 // it is how a state block captures and applies.
 #pragma once
 
+#include <map>
+
 #include "common.h"
 
 namespace d3d9metal {
@@ -12,7 +14,6 @@ constexpr unsigned kTextureStages = 8;
 constexpr unsigned kRenderStateCount = 256;
 constexpr unsigned kStageStateCount = 33;
 constexpr unsigned kSamplerStateCount = 14;
-constexpr unsigned kMaxLights = 32;
 constexpr unsigned kVertexConstants = 256;
 constexpr unsigned kPixelConstants = 8;
 constexpr unsigned kWorldMatrices = 4;
@@ -55,7 +56,10 @@ struct DeviceState {
     DWORD samplerStates[kMaxSamplers][kSamplerStateCount];
     D3DMATRIX transforms[kTransformSlots];
     D3DMATERIAL9 material;
-    LightEntry lights[kMaxLights];
+    // By Direct3D light index, which is sparse and unbounded: Gamebryo numbers its lights from a counter every light
+    // it makes takes the next of, never reused, and it only calls SetLight again when a light changed (a light that is
+    // switched off and on keeps its definition). Ordered, so the shader's light order is the same every run.
+    std::map<DWORD, LightEntry> lights;
     D3DVIEWPORT9 viewport;
     RECT scissor;
     float vertexConstants[kVertexConstants][4];

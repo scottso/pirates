@@ -621,7 +621,7 @@ HRESULT PixelShader::GetFunction(void* data, UINT* size) {
 
 StateBlock::StateBlock(DeviceLink* link) : m_link(link) {
     LinkAddRef(m_link);
-    memset(&m_state, 0, sizeof(m_state));
+    m_state = DeviceState();
 }
 
 StateBlock::~StateBlock() {

@@ -35,7 +35,7 @@ static void Identity(D3DMATRIX* m) {
 
 // The Direct3D 9 defaults the pipeline reads (ResetState in device.cpp, which needs a whole device).
 static void Defaults(DeviceState* s) {
-    memset(s, 0, sizeof(*s));
+    *s = DeviceState();
     DWORD* rs = s->renderStates;
     rs[D3DRS_LIGHTING] = TRUE;
     rs[D3DRS_COLORVERTEX] = TRUE;

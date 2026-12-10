@@ -98,7 +98,8 @@ bool InvertMatrix(const D3DMATRIX& in, D3DMATRIX* out) {
 
 unsigned EnabledLightCount(const DeviceState& state) {
     unsigned count = 0;
-    for (const LightEntry& entry : state.lights) {
+    for (const auto& lightAt : state.lights) {
+        const LightEntry& entry = lightAt.second;
         // Lights with a type Direct3D does not know are enabled but have no effect.
         if (entry.enabled && entry.light.Type >= D3DLIGHT_POINT && entry.light.Type <= D3DLIGHT_DIRECTIONAL) {
             if (++count == FF_LIGHTS) break;
@@ -319,7 +320,8 @@ void BuildFFConstants(const DeviceState& state, const VertexFlags& vertex, FFCon
         c->materialEmissive = {{m.Emissive.r, m.Emissive.g, m.Emissive.b, m.Power}};
         Color(rs[D3DRS_AMBIENT], &c->globalAmbient);
         unsigned slot = 0;
-        for (const LightEntry& entry : state.lights) {
+        for (const auto& lightAt : state.lights) {
+            const LightEntry& entry = lightAt.second;
             if (!entry.enabled || entry.light.Type < D3DLIGHT_POINT || entry.light.Type > D3DLIGHT_DIRECTIONAL) {
                 continue;
             }

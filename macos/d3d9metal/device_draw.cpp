@@ -65,10 +65,10 @@ void CensusDraw(const DeviceState& state, const VertexFlags& flags, const FFBuil
     note(flags.positionT ? "vertices pre-transformed" : "vertices transformed");
     if (!flags.positionT && rs[D3DRS_LIGHTING]) {
         unsigned count = 0;
-        for (const LightEntry& light : state.lights) {
-            if (light.enabled) {
+        for (const auto& lightAt : state.lights) {
+            if (lightAt.second.enabled) {
                 count++;
-                note("light type %u", light.light.Type);
+                note("light type %u", lightAt.second.light.Type);
             }
         }
         note("lighting on, %u lights enabled", count);

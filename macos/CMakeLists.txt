@@ -136,6 +136,11 @@ if(PIRATES_MAC_RENDERER STREQUAL "metal")
   # The window is a Metal one (SdlHost.cpp), and there is no DXVK environment to set (linux/winshim/main.cpp).
   target_compile_definitions(pirates64 PRIVATE PIRATES_D3D9METAL)
   target_compile_definitions(winshim PRIVATE PIRATES_D3D9METAL)
+  # d3d9metal's stencil masks and cull modes against Direct3D 9's rules (the spyglass lens, the sword trails), through the
+  # device itself: build with --target stencilcheck, run from this build folder.
+  add_executable(stencilcheck EXCLUDE_FROM_ALL tests/stencilcheck.cpp)
+  target_link_libraries(stencilcheck PRIVATE win_compat winshim d3d9metal ${SDL3_LIBRARY})
+  set_target_properties(stencilcheck PROPERTIES BUILD_RPATH "${SDL3_PREFIX}/lib;${CMAKE_CURRENT_BINARY_DIR}/d3d9metal")
 elseif(EXISTS ${DXVK_PREFIX}/lib/libdxvk_d3d9.dylib)
   set(PIRATES_D3D9 ${DXVK_PREFIX}/lib/libdxvk_d3d9.dylib)
   list(APPEND PIRATES_RPATHS ${DXVK_PREFIX}/lib)

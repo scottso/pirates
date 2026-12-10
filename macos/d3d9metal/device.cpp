@@ -58,7 +58,7 @@ D3DMATRIX Multiply(const D3DMATRIX& a, const D3DMATRIX& b) {
 }  // namespace
 
 void ResetState(DeviceState* state, UINT width, UINT height) {
-    memset(state, 0, sizeof(*state));
+    *state = DeviceState();
     DWORD* rs = state->renderStates;
     rs[D3DRS_ZENABLE] = D3DZB_TRUE;
     rs[D3DRS_FILLMODE] = D3DFILL_SOLID;
@@ -129,7 +129,7 @@ D3D9Device::D3D9Device(Direct3D* parent, UINT adapter, HWND focusWindow, DWORD b
     m_link = new DeviceLink();
     m_link->device = this;
     memset(&m_parameters, 0, sizeof(m_parameters));
-    memset(&m_state, 0, sizeof(m_state));
+    m_state = DeviceState();
 }
 
 D3D9Device::~D3D9Device() {
@@ -563,26 +563,25 @@ HRESULT D3D9Device::GetMaterial(D3DMATERIAL9* material) {
 }
 
 HRESULT D3D9Device::SetLight(DWORD index, const D3DLIGHT9* light) {
-    if (light == nullptr || index >= kMaxLights) {
+    if (light == nullptr) {
         return D3DERR_INVALIDCALL;
     }
-    m_state.lights[index].light = *light;
-    m_state.lights[index].defined = true;
+    LightEntry& entry = m_state.lights[index];
+    entry.light = *light;
+    entry.defined = true;
     return D3D_OK;
 }
 
 HRESULT D3D9Device::GetLight(DWORD index, D3DLIGHT9* light) {
-    if (light == nullptr || index >= kMaxLights || !m_state.lights[index].defined) {
+    auto found = m_state.lights.find(index);
+    if (light == nullptr || found == m_state.lights.end() || !found->second.defined) {
         return D3DERR_INVALIDCALL;
     }
-    *light = m_state.lights[index].light;
+    *light = found->second.light;
     return D3D_OK;
 }
 
 HRESULT D3D9Device::LightEnable(DWORD index, BOOL enable) {
-    if (index >= kMaxLights) {
-        return D3DERR_INVALIDCALL;
-    }
     LightEntry& entry = m_state.lights[index];
     if (!entry.defined) {
         // Enabling a light that was never set makes the default one.
@@ -597,10 +596,11 @@ HRESULT D3D9Device::LightEnable(DWORD index, BOOL enable) {
 }
 
 HRESULT D3D9Device::GetLightEnable(DWORD index, BOOL* enable) {
-    if (enable == nullptr || index >= kMaxLights || !m_state.lights[index].defined) {
+    auto found = m_state.lights.find(index);
+    if (enable == nullptr || found == m_state.lights.end() || !found->second.defined) {
         return D3DERR_INVALIDCALL;
     }
-    *enable = m_state.lights[index].enabled;
+    *enable = found->second.enabled;
     return D3D_OK;
 }
 
