@@ -1,0 +1,36 @@
+# Ship battle soak (/mode=shipbattle): the shipbattle.txt start, then about 60 s of fighting (alternating turns, a broadside every 5 s),
+# shots at 30, 50, 70 and 90 s (the battle's progress; a main-menu shot means the battle was over). Used for the 30-battle soak (seeds 1..30).
+9000 key enter
+12000 key enter
+15000 key enter
+19000 click 920 900
+20000 key enter
+30000 shot build/det/@T@_soak1.bmp
+31000 hold left 2500
+34000 key space
+36000 hold left 2500
+39000 key space
+41000 hold right 2500
+44000 key space
+46000 hold right 2500
+49000 key space
+50000 shot build/det/@T@_soak2.bmp
+51000 hold left 2500
+54000 key space
+56000 hold left 2500
+59000 key space
+61000 hold right 2500
+64000 key space
+66000 hold right 2500
+69000 key space
+70000 shot build/det/@T@_soak3.bmp
+71000 hold left 2500
+74000 key space
+76000 hold left 2500
+79000 key space
+81000 hold right 2500
+84000 key space
+86000 hold right 2500
+89000 key space
+90000 shot build/det/@T@_soak4.bmp
+92000 quit
