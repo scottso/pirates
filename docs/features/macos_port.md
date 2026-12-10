@@ -339,6 +339,14 @@ Runs (Metal, scripted `/headlesstest`): sneak 16 shaders and 626810 draws, ship 
 
 **Verification (planned).** The same headless scripts (`sb3`, `a4`, `d1`, `sn3`, `da3`, `w2`, mansion) under both renderers, compared with a `bmpdiff` tool (max/mean error, percent over threshold, amplified diff; region masks for animated water); the scene suite under `MTL_DEBUG_LAYER=1` and `MTL_SHADER_VALIDATION=1` with zero messages; a soak of 30+ scripted battles plus a `PIRATES_D3D9METAL_SERIAL=1` run; GPU and CPU frame times at 5K against DXVK; unit tests for the translator (`sm1check`), formats and fixed-function keys (`ffkeycheck`, M2).
 
+## Reproducible scripted runs
+
+`/headlesstest /seed=N` (macOS and Linux) makes a scripted run repeat. The winshim's time calls (`GetTickCount`, `timeGetTime`, `QueryPerformanceCounter`) answer from a simulated clock that moves 1/60 s per frame (`HeadlessCaptureFrame` calls `SimClockFrame`); the script thread runs in lockstep on that clock, so each action lands on the same frame every run; `srand` on the game's thread takes N; `rand` on other threads uses a per-thread MSVC LCG (Windows keeps one state per thread; the C library here keeps one for the program). Wait deadlines and waitable timers stay on real time. Code: `linux/winshim/kernel.cpp` (`SimClock*`), `src/platform/HeadlessScript.cpp`.
+
+Runner: `macos/tests/headless/run.sh <scene> <tag> [build dir] [seed]` (scenes `sneak`, `landbattle`, `dance`, `shipbattle`; shots go to `build/det/<tag>_<shot>.bmp`; compare runs with `bmpdiff`). It needs `AudioSystem = 0` in Config.ini (the dance's beats follow the music's playback position, in real time, otherwise): it makes `build/det/home` with that setting when absent, taking the rest of the Config.ini from `build/macos/gp/home_nomusic` (untracked) if that exists, otherwise a minimal one; `HOME_DIR` and `CONFIG_SRC` override.
+
+What still varies (confidence about 70%, from repeated runs): dance costumes occasionally differ, because the engine's loader threads decide which rand stream particle systems draw from; the sneak town differs in small scattered regions; the land battle's background town slightly; the ship battle is identical on DXVK. `WaterSparkle` seeds from a heap address (suspected, not changed).
+
 ## Phase 6 — Packaging and release (≤1 week)
 
 **DEFERRED 2026-12-09** until the open bugs are fixed. A first pass (bundle, rpaths, MoltenVK linked directly, ad hoc signing) is committed on the local branch `macos-app-packaging` (2726a97, not pushed, not merged); this section is the original plan.

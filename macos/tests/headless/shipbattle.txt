@@ -1,0 +1,13 @@
+9000 key enter
+12000 key enter
+18000 key down
+20000 key enter
+28000 click 920 900
+36000 key space
+38000 hold down 200
+39000 key enter
+46000 shot build/det/@T@_sbr1.bmp
+52000 shot build/det/@T@_sbr2.bmp
+58000 hold left 1500
+64000 shot build/det/@T@_sbr3.bmp
+66000 quit

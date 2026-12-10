@@ -253,6 +253,21 @@ int main(int argc, char** argv) {
         }
     }
 
+    // /headlesstest /seed=N: a simulated clock, the game's RNG seeded from N (kernel.cpp), for pictures that repeat.
+    {
+        bool headless = false;
+        const char* seed = NULL;
+        for (int i = 1; i < argc; ++i) {
+            headless |= strcmp(argv[i], "/headlesstest") == 0;
+            if (strncmp(argv[i], "/seed=", 6) == 0) {
+                seed = argv[i] + 6;
+            }
+        }
+        if (headless && seed != NULL) {
+            SimClockStart((unsigned)strtoul(seed, NULL, 0));
+        }
+    }
+
     const char* folder = getenv("PIRATES_GAME_DIR");
     if (folder != NULL && folder[0] != '\0' && chdir(folder) != 0) {
         fprintf(stderr, "pirates64: cannot enter PIRATES_GAME_DIR %s\n", folder);
