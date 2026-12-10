@@ -81,18 +81,35 @@ def build(configuration, platform, matching=False, compile_only=False, verbose=F
 
 def mac(args, verbose=False):
     """The native macOS build (macos/CMakeLists.txt), as linux/build.sh does the Linux one: the engine working copy
-    (port.py prepare, then the Linux patch; the macOS patch always, it skips itself) when it is missing, cmake once, then the build tool. CMAKE_ARGS adds
+    (port.py prepare, the Linux patch, the macOS patch) when it is missing or its input stamp differs, cmake once, then the build tool. CMAKE_ARGS adds
     cmake options, e.g. -DPIRATES_MAC_DEPS=<dir>. CMAKE_ARGS="-DPIRATES_MAC_RENDERER=metal" builds Direct3D 9 on Metal
     (macos/d3d9metal) instead of DXVK; use a build directory of its own for it (BUILD_DIR=build/macos-metal)."""
     import shutil
-    if not (ROOT / 'build' / 'gamebryo' / 'src').is_dir():
-        for script in ('tools/gamebryo/port.py prepare', 'linux/tools/enginepatch.py apply'):
+    # the working copy is a function of these files; a stamp of their hash says which state it was made from
+    import hashlib
+    gb = ROOT / 'build' / 'gamebryo'
+    h = hashlib.sha256()
+    for f in ('third_party/gamebryo-1.2.2/port.patch', 'linux/gamebryo-linux.patch', 'macos/gamebryo-macos.patch',
+              'tools/gamebryo/port.py', 'linux/tools/enginepatch.py'):
+        h.update(f.encode() + (ROOT / f).read_bytes())
+    stamp = gb / 'src.stamp'
+    have = (gb / 'src').is_dir()
+    if not have or not stamp.is_file() or stamp.read_text().strip() != h.hexdigest():
+        old = gb / 'src.stale'
+        if have:
+            print('engine: working copy is stale (patch inputs changed or no stamp), re-preparing build/gamebryo/src')
+            shutil.rmtree(old, ignore_errors=True)
+            (gb / 'src').rename(old)
+        stamp.unlink(missing_ok=True)
+        for script in ('tools/gamebryo/port.py prepare', 'linux/tools/enginepatch.py apply', 'linux/tools/enginepatch.py apply-mac'):
             print('engine: ' + script)
             if subprocess.run([sys.executable] + [str(ROOT / script.split()[0])] + script.split()[1:], cwd=ROOT).returncode:
+                if have:
+                    shutil.rmtree(gb / 'src', ignore_errors=True)
+                    old.rename(gb / 'src')
                 sys.exit('engine: %s failed' % script)
-    # the macOS additions (macos/gamebryo-macos.patch, all under __aarch64__), skipped when already in
-    if subprocess.run([sys.executable, str(ROOT / 'linux/tools/enginepatch.py'), 'apply-mac'], cwd=ROOT).returncode:
-        sys.exit('engine: apply-mac failed')
+        stamp.write_text(h.hexdigest() + '\n')
+        shutil.rmtree(old, ignore_errors=True)
     # DXVK (patched, so not checked in): built into build/macos-deps/dxvk, a no-op when its hash stamp is current
     # (not for -DPIRATES_MAC_RENDERER=metal, which is macos/d3d9metal and needs no DXVK)
     if not os.environ.get('CMAKE_ARGS', '').count('DXVK_PREFIX') and 'PIRATES_MAC_RENDERER=metal' not in os.environ.get('CMAKE_ARGS', ''):
