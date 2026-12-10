@@ -1,0 +1,45 @@
+# The strategic sea map and the pause menu's pages at sea (quickstart, /seed=1; HOME_DIR with WindowWidth = 1280 and
+# WindowHeight = 720). The pages are opened with the F keys (F1 status, F2 fleet, F3 captain, F4 log, F5 quests, F6 map,
+# F7 top ten, F8 pedia) and one F key switches page inside the open menu; Escape leaves it.
+# 20 s: Play; the town menu of St. Eustatius is up from about 30 s with Sail away highlighted, so Enter at 38 s sails.
+# a0 42 s: the sea, the "form a landing party" prompt over St. Kitts; Enter at 44 s answers it (No, sail away).
+# a1 45.5 s: the sea in the map view (the HUD, the compass, the fleet icons, the ships' names).
+# Then the pages, each shot 3 s after its key: p6a 48 s F6 the world map (cities, flags, "You are here"), p6b 51 s after
+#   two zoom-ins (Page Up) and a scroll left, p4 55 s F4 the captain's log, p1 59 s F1 status, p2 63 s F2 fleet, p3 67 s F3 captain,
+#   p5 71 s F5 quests (a wooden board, "none"), p7 75 s F7 top ten, p8 79 s F8 the pedia (the alphabet and the entries;
+#   a click on an entry did not open its article in a scripted run, so there is none here).
+# 85 s Escape closes the menu: z0 89 s and z1 92 s are the sea or St. Eustatius's town menu again (the ship is heading
+# for it, the fade between them is in z0).
+9000 key enter
+12000 key enter
+15000 key enter
+19000 key down
+20000 key enter
+38000 key enter
+42000 shot build/det/@T@_a0.bmp
+44000 key enter
+45500 shot build/det/@T@_a1.bmp
+46000 key f6
+48000 shot build/det/@T@_p6a.bmp
+49000 key pageup
+49500 key pageup
+50000 key left
+51000 shot build/det/@T@_p6b.bmp
+52000 key f4
+55000 shot build/det/@T@_p4.bmp
+56000 key f1
+59000 shot build/det/@T@_p1.bmp
+60000 key f2
+63000 shot build/det/@T@_p2.bmp
+64000 key f3
+67000 shot build/det/@T@_p3.bmp
+68000 key f5
+71000 shot build/det/@T@_p5.bmp
+72000 key f7
+75000 shot build/det/@T@_p7.bmp
+76000 key f8
+79000 shot build/det/@T@_p8.bmp
+85000 key escape
+89000 shot build/det/@T@_z0.bmp
+92000 shot build/det/@T@_z1.bmp
+94000 quit
