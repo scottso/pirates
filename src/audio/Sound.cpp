@@ -829,6 +829,13 @@ void Sound2D::UpdateDelay() {
         } else {
             m_params.nextPlayTime = m_params.endTime;
         }
+#ifdef PIRATES_MODERN
+        // Miles 9.x's AIL_set_sample_file runs AIL_init_sample (full volume, centred); 6.6's kept the voice's
+        // settings. The sound's own before Play below, as Sound3D::UpdateDelay.
+        SetPitch(m_params.settings.pitch);
+        SetPan(m_params.settings.pan);
+        UpdateVolume();
+#endif
         m_params.endTime = 0.0f;
     }
     if (m_params.nextPlayTime != 0.0f && GetAudioSystem().GetTime() > m_params.nextPlayTime) {

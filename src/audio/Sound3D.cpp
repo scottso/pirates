@@ -450,6 +450,18 @@ void Sound3D::UpdateDelay(float elapsed) {
         } else {
             m_params.nextPlayTime = m_params.endTime;
         }
+#ifdef PIRATES_MODERN
+        // Miles 9.x's AIL_set_sample_file runs AIL_init_sample: the new voice is 2D, at full volume, with no distances.
+        // 6.6's kept the voice's settings. Played below before this frame's FollowNode / UpdateVolume, it popped a
+        // distant sound (a fort's cannon, a port's ambience) at full volume for a mixer fragment. Its own settings
+        // first, as Open does.
+        SetPitch(m_params.settings.pitch);
+        SetPosition3D(m_params.settings.position);
+        SetDistances(m_params.settings.minDistance, m_params.settings.maxDistance);
+        SetCone(m_params.settings.coneInner, m_params.settings.coneOuter, m_params.settings.coneOuterVolume);
+        SetOrientation(m_params.settings.front, m_params.settings.up);
+        UpdateVolume();
+#endif
         m_params.endTime = 0.0f;
     }
     if (m_params.nextPlayTime != 0.0f && GetAudioSystem().GetTime() > m_params.nextPlayTime) {

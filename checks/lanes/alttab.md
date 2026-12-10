@@ -73,12 +73,12 @@ Also, beyond the list:
   ShowFrame now pokes the engine (a ClearBuffer, which runs LostDeviceRestore) when TestCooperativeLevel fails, and
   skips frames until the device is back.
 
-## DXVK (pinned 3.1.1 by packaging)
+## DXVK (pinned 3.2.1 by packaging)
 
 - `dxvk.conf`: nothing needs setting for this game. The device asks for vsync (PRESENT_INTERVAL_ONE) already, so no
   frame cap is needed. Useful for testing only: `dxvk.hud = fps,frametimes`. Keep `d3d9.countLosableResources` at
   its default (true) so a leaked default-pool object still makes SetResolution's Reset fail loudly.
-- *Verify 1*: `d3d9.deviceLossOnFocusLoss` exists in 3.1.1 and defaults to false (TestCooperativeLevel stays D3D_OK
+- *Verify 1*: `d3d9.deviceLossOnFocusLoss` exists in 3.2.1 and defaults to false (TestCooperativeLevel stays D3D_OK
   on alt-tab). If it defaults to true, set it false in the shipped `dxvk.conf`.
 - *Verify 2*: whether DXVK applies `SetGammaRamp` on a windowed swap chain. It does not matter any more (SetGamma
   skips it outside exclusive mode), but if it does work, the slider could be enabled in borderless later.

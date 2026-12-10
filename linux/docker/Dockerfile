@@ -23,7 +23,7 @@ RUN git clone --depth 1 -b release-3.4.22 https://github.com/libsdl-org/SDL /tmp
     && cmake --build /tmp/SDL/b && cmake --install /tmp/SDL/b && rm -rf /tmp/SDL
 
 # DXVK, native: Direct3D 9 on Vulkan as libdxvk_d3d9.so, with its Windows-type headers.
-RUN git clone --depth 1 -b v3.1.1 --recurse-submodules --shallow-submodules https://github.com/doitsujin/dxvk /tmp/dxvk \
+RUN git clone --depth 1 -b v3.2.1 --recurse-submodules --shallow-submodules https://github.com/doitsujin/dxvk /tmp/dxvk \
     && cd /tmp/dxvk && meson setup b --buildtype=release --prefix=$PREFIX --libdir=lib \
        -Dnative_sdl3=enabled -Dnative_sdl2=disabled -Dnative_glfw=disabled -Denable_d3d8=false -Denable_d3d10=false -Denable_d3d11=false -Denable_dxgi=false \
     && ninja -C b install && rm -rf /tmp/dxvk

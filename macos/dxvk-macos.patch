@@ -90,7 +90,7 @@ index 53d23a6..387ff4c 100644
    d3d9_link_depends += files('d3d9.sym')
  endif
 diff --git a/src/d3d9/shaders/d3d9_fixed_function_frag.glsl b/src/d3d9/shaders/d3d9_fixed_function_frag.glsl
-index 182c665..5f311d2 100644
+index f91a4fb..04a2fec 100644
 --- a/src/d3d9/shaders/d3d9_fixed_function_frag.glsl
 +++ b/src/d3d9/shaders/d3d9_fixed_function_frag.glsl
 @@ -1,3 +1,4 @@
@@ -128,7 +128,7 @@ index 182c665..5f311d2 100644
          case TEXTURE_TYPE_3D:
              texVal = texture(sampler3D(t3d[stage], sampler_heap[loadSamplerHeapIndex(stage)]), texcoord.xyz);
 diff --git a/src/dxvk/dxvk_context.cpp b/src/dxvk/dxvk_context.cpp
-index 7c6a4c8..91db033 100644
+index 28741ea..55fb798 100644
 --- a/src/dxvk/dxvk_context.cpp
 +++ b/src/dxvk/dxvk_context.cpp
 @@ -8,6 +8,13 @@
@@ -145,7 +145,7 @@ index 7c6a4c8..91db033 100644
  namespace dxvk {
    
    DxvkContext::DxvkContext(const Rc<DxvkDevice>& device)
-@@ -7133,7 +7140,7 @@ namespace dxvk {
+@@ -7110,7 +7117,7 @@ namespace dxvk {
  
                trackUniformBufferBinding<TrackBindings>(binding, slice);
              } else {
@@ -154,7 +154,7 @@ index 7c6a4c8..91db033 100644
                descriptorInfo.buffer.offset = 0;
                descriptorInfo.buffer.range = VK_WHOLE_SIZE;
              }
-@@ -7230,7 +7237,7 @@ namespace dxvk {
+@@ -7207,7 +7214,7 @@ namespace dxvk {
  
                    trackBufferViewBinding<TrackBindings, false>(binding, *res.bufferView);
                  } else {
@@ -163,7 +163,7 @@ index 7c6a4c8..91db033 100644
                    descriptorInfo.buffer.offset = 0;
                    descriptorInfo.buffer.range = VK_WHOLE_SIZE;
                  }
-@@ -7248,7 +7255,7 @@ namespace dxvk {
+@@ -7225,7 +7232,7 @@ namespace dxvk {
  
                    trackBufferViewBinding<TrackBindings, true>(binding, *res.bufferView);
                  } else {
@@ -172,7 +172,7 @@ index 7c6a4c8..91db033 100644
                    descriptorInfo.buffer.offset = 0;
                    descriptorInfo.buffer.range = VK_WHOLE_SIZE;
                  }
-@@ -7821,11 +7828,31 @@ namespace dxvk {
+@@ -7802,11 +7809,31 @@ namespace dxvk {
        m_cmd->track(m_state.vi.indexBuffer.buffer(), DxvkAccess::Read);
      } else {
        // Bind null index buffer to read all zeroes, not too useful but well-defined
@@ -205,7 +205,7 @@ index 7c6a4c8..91db033 100644
    void DxvkContext::updateVertexBufferBindings() {
      m_flags.clr(DxvkContextFlag::GpDirtyVertexBuffers);
  
-@@ -7866,7 +7893,7 @@ namespace dxvk {
+@@ -7847,7 +7874,7 @@ namespace dxvk {
  
          m_cmd->track(m_state.vi.vertexBuffers[binding].buffer(), DxvkAccess::Read);
        } else {
@@ -215,10 +215,10 @@ index 7c6a4c8..91db033 100644
          lengths[i] = 0;
          strides[i] = 0;
 diff --git a/src/dxvk/dxvk_context.h b/src/dxvk/dxvk_context.h
-index 2d73c55..c930460 100644
+index df247b9..2409af3 100644
 --- a/src/dxvk/dxvk_context.h
 +++ b/src/dxvk/dxvk_context.h
-@@ -1407,6 +1407,12 @@ namespace dxvk {
+@@ -1381,6 +1381,12 @@ namespace dxvk {
  
      DxvkImplicitResolveTracker  m_implicitResolves;
  
@@ -232,10 +232,10 @@ index 2d73c55..c930460 100644
              Rc<DxvkImageView>     dstView,
        const VkOffset3D*           dstOffsets,
 diff --git a/src/dxvk/dxvk_device_info.cpp b/src/dxvk/dxvk_device_info.cpp
-index 63d89d9..55e6552 100644
+index 0720e78..5c9f1c7 100644
 --- a/src/dxvk/dxvk_device_info.cpp
 +++ b/src/dxvk/dxvk_device_info.cpp
-@@ -831,7 +831,7 @@ namespace dxvk {
+@@ -876,7 +876,7 @@ namespace dxvk {
        ENABLE_FEATURE(core.features, fillModeNonSolid, true),
        ENABLE_FEATURE(core.features, fragmentStoresAndAtomics, true),
        ENABLE_FEATURE(core.features, fullDrawIndexUint32, true),
@@ -244,7 +244,7 @@ index 63d89d9..55e6552 100644
        ENABLE_FEATURE(core.features, imageCubeArray, true),
        ENABLE_FEATURE(core.features, independentBlend, true),
        ENABLE_FEATURE(core.features, largePoints, false),
-@@ -844,7 +844,7 @@ namespace dxvk {
+@@ -889,7 +889,7 @@ namespace dxvk {
        ENABLE_FEATURE(core.features, sampleRateShading, true),
        ENABLE_FEATURE(core.features, samplerAnisotropy, true),
        ENABLE_FEATURE(core.features, shaderClipDistance, true),
@@ -253,7 +253,7 @@ index 63d89d9..55e6552 100644
        ENABLE_FEATURE(core.features, shaderFloat64, false),
        ENABLE_FEATURE(core.features, shaderImageGatherExtended, true),
        ENABLE_FEATURE(core.features, shaderInt16, true),
-@@ -929,7 +929,7 @@ namespace dxvk {
+@@ -974,7 +974,7 @@ namespace dxvk {
        ENABLE_EXT_FEATURE(extCustomBorderColor, customBorderColorWithoutFormat, false),
  
        /* Depth clip matches D3D semantics where depth clamp does not */
@@ -262,8 +262,8 @@ index 63d89d9..55e6552 100644
  
        /* Controls depth bias behaviour with emulated depth formats */
        ENABLE_EXT_FEATURE(extDepthBiasControl, depthBiasControl, false),
-@@ -985,9 +985,9 @@ namespace dxvk {
-       ENABLE_EXT_FEATURE(extPageableDeviceLocalMemory, pageableDeviceLocalMemory, false),
+@@ -1035,9 +1035,9 @@ namespace dxvk {
+       ENABLE_EXT_FEATURE(extPresentTiming, presentAtRelativeTime, false),
  
        /* Robustness, all features effectively required for correctness */
 -      ENABLE_EXT_FEATURE(extRobustness2, robustBufferAccess2, true),
@@ -275,7 +275,7 @@ index 63d89d9..55e6552 100644
        /* Sample locations, used to "disable" MSAA rendering */
        ENABLE_EXT(extSampleLocations, false),
 diff --git a/src/dxvk/dxvk_instance.cpp b/src/dxvk/dxvk_instance.cpp
-index a120a21..e3ec16a 100644
+index fc646eb..84c9c37 100644
 --- a/src/dxvk/dxvk_instance.cpp
 +++ b/src/dxvk/dxvk_instance.cpp
 @@ -249,6 +249,8 @@ namespace dxvk {
@@ -287,28 +287,28 @@ index a120a21..e3ec16a 100644
        info.pApplicationInfo         = &appInfo;
        info.enabledLayerCount        = layerNames.size();
        info.ppEnabledLayerNames      = layerNames.data();
-@@ -373,6 +375,7 @@ namespace dxvk {
-       &extensions.extDebugUtils,
+@@ -374,6 +376,7 @@ namespace dxvk {
        &extensions.extSurfaceMaintenance1,
+       &extensions.extSwapchainColorSpace,
        &extensions.khrGetSurfaceCapabilities2,
 +      &extensions.khrPortabilityEnumeration,
        &extensions.khrSurface,
        &extensions.khrSurfaceMaintenance1,
      }};
 diff --git a/src/dxvk/dxvk_instance.h b/src/dxvk/dxvk_instance.h
-index 1b0263e..258aa08 100644
+index 37d7d2d..01e438e 100644
 --- a/src/dxvk/dxvk_instance.h
 +++ b/src/dxvk/dxvk_instance.h
-@@ -29,6 +29,7 @@ namespace dxvk {
-     VkExtensionProperties extDebugUtils               = vk::makeExtension(VK_EXT_DEBUG_UTILS_EXTENSION_NAME);
+@@ -30,6 +30,7 @@ namespace dxvk {
      VkExtensionProperties extSurfaceMaintenance1      = vk::makeExtension(VK_EXT_SURFACE_MAINTENANCE_1_EXTENSION_NAME);
+     VkExtensionProperties extSwapchainColorSpace      = vk::makeExtension(VK_EXT_SWAPCHAIN_COLOR_SPACE_EXTENSION_NAME);
      VkExtensionProperties khrGetSurfaceCapabilities2  = vk::makeExtension(VK_KHR_GET_SURFACE_CAPABILITIES_2_EXTENSION_NAME);
 +    VkExtensionProperties khrPortabilityEnumeration   = vk::makeExtension(VK_KHR_PORTABILITY_ENUMERATION_EXTENSION_NAME);
      VkExtensionProperties khrSurface                  = vk::makeExtension(VK_KHR_SURFACE_EXTENSION_NAME);
      VkExtensionProperties khrSurfaceMaintenance1      = vk::makeExtension(VK_KHR_SURFACE_MAINTENANCE_1_EXTENSION_NAME);
    };
 diff --git a/src/dxvk/dxvk_queue.cpp b/src/dxvk/dxvk_queue.cpp
-index e705ed9..045e284 100644
+index dbbdbec..8eb144e 100644
 --- a/src/dxvk/dxvk_queue.cpp
 +++ b/src/dxvk/dxvk_queue.cpp
 @@ -1,7 +1,42 @@
@@ -354,18 +354,18 @@ index e705ed9..045e284 100644
    
    DxvkSubmissionQueue::DxvkSubmissionQueue(DxvkDevice* device, const DxvkQueueCallback& callback)
    : m_device        (device),
-@@ -212,6 +247,10 @@ namespace dxvk {
+@@ -187,6 +222,10 @@ namespace dxvk {
  
-           if (m_lastError != VK_ERROR_DEVICE_LOST)
+           if (status != VK_ERROR_DEVICE_LOST)
              m_device->waitForIdle();
 +#ifdef __APPLE__
 +          else
-+            dxvkExitOnDeviceLoss(entry.result);
++            dxvkExitOnDeviceLoss(status);
 +#endif
          }
  
          m_submitQueue.pop();
-@@ -279,6 +318,10 @@ namespace dxvk {
+@@ -256,6 +295,10 @@ namespace dxvk {
  
            if (status != VK_ERROR_DEVICE_LOST)
              m_device->waitForIdle();
@@ -377,7 +377,7 @@ index e705ed9..045e284 100644
        } else if (entry.present.presenter != nullptr) {
          // Signal the frame and then immediately destroy the reference.
 diff --git a/src/dxvk/dxvk_shader_cache.cpp b/src/dxvk/dxvk_shader_cache.cpp
-index 0bec839..85eaebf 100644
+index 7d5ff3c..0cf40ad 100644
 --- a/src/dxvk/dxvk_shader_cache.cpp
 +++ b/src/dxvk/dxvk_shader_cache.cpp
 @@ -5,6 +5,15 @@
@@ -396,7 +396,7 @@ index 0bec839..85eaebf 100644
  namespace dxvk {
  
    DxvkShaderCache::Instance DxvkShaderCache::s_instance;
-@@ -186,7 +195,7 @@ namespace dxvk {
+@@ -187,7 +196,7 @@ namespace dxvk {
  
      LutHeader header = { };
      header.magic = { 'D', 'X', 'V', 'K' };
@@ -405,7 +405,7 @@ index 0bec839..85eaebf 100644
  
      if (!writeHeader(m_lutFile, header)) {
        Logger::warn(str::format("Failed to write cache header: ", path + m_filePaths.lutFile));
-@@ -209,9 +218,9 @@ namespace dxvk {
+@@ -210,9 +219,9 @@ namespace dxvk {
        return false;
      }
  
@@ -418,10 +418,10 @@ index 0bec839..85eaebf 100644
      }
  
 diff --git a/src/dxvk/dxvk_swapchain_blitter.cpp b/src/dxvk/dxvk_swapchain_blitter.cpp
-index 1bcdafa..5ef3e08 100644
+index 9de9003..5c24b72 100644
 --- a/src/dxvk/dxvk_swapchain_blitter.cpp
 +++ b/src/dxvk/dxvk_swapchain_blitter.cpp
-@@ -805,6 +805,9 @@ namespace dxvk {
+@@ -801,6 +801,9 @@ namespace dxvk {
  
      VkPipelineInputAssemblyStateCreateInfo iaState = { VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO };
      iaState.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP;
@@ -432,10 +432,10 @@ index 1bcdafa..5ef3e08 100644
      VkPipelineColorBlendAttachmentState cbAttachment = { };
      cbAttachment.blendEnable = VK_TRUE;
 diff --git a/src/dxvk/hud/dxvk_hud_item.cpp b/src/dxvk/hud/dxvk_hud_item.cpp
-index 39098ab..da56796 100644
+index 6243cbf..8d1ea9f 100644
 --- a/src/dxvk/hud/dxvk_hud_item.cpp
 +++ b/src/dxvk/hud/dxvk_hud_item.cpp
-@@ -506,6 +506,9 @@ namespace dxvk::hud {
+@@ -523,6 +523,9 @@ namespace dxvk::hud {
  
      VkPipelineInputAssemblyStateCreateInfo iaState = { VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO };
      iaState.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP;
@@ -445,7 +445,7 @@ index 39098ab..da56796 100644
  
      VkPipelineColorBlendAttachmentState cbAttachment = { };
      cbAttachment.blendEnable = VK_TRUE;
-@@ -1133,6 +1136,9 @@ namespace dxvk::hud {
+@@ -1162,6 +1165,9 @@ namespace dxvk::hud {
  
      VkPipelineInputAssemblyStateCreateInfo iaState = { VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO };
      iaState.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP;
@@ -455,50 +455,8 @@ index 39098ab..da56796 100644
  
      VkPipelineColorBlendAttachmentState cbAttachment = { };
      cbAttachment.blendEnable = VK_TRUE;
-diff --git a/src/util/util_env.cpp b/src/util/util_env.cpp
-index 556327c..b49c29e 100644
---- a/src/util/util_env.cpp
-+++ b/src/util/util_env.cpp
-@@ -3,7 +3,11 @@
- #include <filesystem>
- #include <numeric>
- 
--#ifdef __linux__
-+#ifdef __APPLE__
-+#include <mach-o/dyld.h>
-+#include <unistd.h>
-+#include <limits.h>
-+#elif defined(__linux__)
- #include <unistd.h>
- #include <limits.h>
- #elif defined(__FreeBSD__)
-@@ -102,6 +106,12 @@ namespace dxvk::env {
-     size_t count = readlink("/proc/self/exe", exePath.data(), exePath.size());
- 
-     return std::string(exePath.begin(), exePath.begin() + count);
-+#elif defined(__APPLE__)
-+    std::array<char, PATH_MAX> exePath = {};
-+    uint32_t size = uint32_t(exePath.size());
-+    if (_NSGetExecutablePath(exePath.data(), &size) != 0)
-+      return "";
-+    return std::string(exePath.data());
- #elif defined(__FreeBSD__)
-     int mib[4] = {CTL_KERN, KERN_PROC, KERN_PROC_PATHNAME, getpid()};
-     char exePath[PATH_MAX] = {};
-@@ -136,7 +146,11 @@ namespace dxvk::env {
- #else
-     std::array<char, 16> posixName = {};
-     dxvk::str::strlcpy(posixName.data(), name.c_str(), 16);
-+#ifdef __APPLE__
-+    ::pthread_setname_np(posixName.data());
-+#else
-     ::pthread_setname_np(pthread_self(), posixName.data());
-+#endif
- #endif
-   }
- 
 diff --git a/src/util/util_math.h b/src/util/util_math.h
-index 9276d93..781ff5e 100644
+index 902eae0..373eaae 100644
 --- a/src/util/util_math.h
 +++ b/src/util/util_math.h
 @@ -1,5 +1,7 @@
@@ -522,7 +480,7 @@ index b706dca..7a4b4a1 100644
  #include <windows.h>
  #include <dlfcn.h>
 diff --git a/src/vulkan/vulkan_loader.cpp b/src/vulkan/vulkan_loader.cpp
-index f9d1e98..18a8861 100644
+index a9d8ffb..18a8861 100644
 --- a/src/vulkan/vulkan_loader.cpp
 +++ b/src/vulkan/vulkan_loader.cpp
 @@ -1,3 +1,5 @@
@@ -531,7 +489,7 @@ index f9d1e98..18a8861 100644
  #include <tuple>
  
  #include "vulkan_loader.h"
-@@ -7,20 +9,45 @@
+@@ -7,23 +9,45 @@
  #include "../util/util_string.h"
  #include "../util/util_win32_compat.h"
  
@@ -544,23 +502,23 @@ index f9d1e98..18a8861 100644
  namespace dxvk::vk {
  
    static std::pair<HMODULE, PFN_vkGetInstanceProcAddr> loadVulkanLibrary() {
--    static const std::array<const char*, 2> dllNames = {{
+-    static const std::array dllNames = {
 +    static const std::array<const char*, DXVK_VK_LIB_COUNT> dllNames = {{
  #ifdef _WIN32
        "winevulkan.dll",
        "vulkan-1.dll",
-+#elif defined(__APPLE__)
-+      "libvulkan.1.dylib",
-+      "libvulkan.dylib",
+ #elif defined(__APPLE__)
+       "libvulkan.1.dylib",
+       "libvulkan.dylib",
 +      "/opt/homebrew/lib/libvulkan.1.dylib",
 +      "/usr/local/lib/libvulkan.1.dylib",
  #else
        "libvulkan.so",
        "libvulkan.so.1",
  #endif
-     }};
- 
--    for (auto dllName : dllNames) {
+-    };
++    }};
++
 +#ifdef __APPLE__
 +    // The library SDL was told to use (SDL_VULKAN_LIBRARY, set by the game for the .app's MoltenVK, or by run.sh for the
 +    // dev loader), so that the window's Vulkan and ours are one library; the names below are the fallbacks.
@@ -575,7 +533,8 @@ index f9d1e98..18a8861 100644
 +    for (auto dllName : candidates) {
 +      if (!dllName)
 +        continue;
-+
+ 
+-    for (auto dllName : dllNames) {
        HMODULE library = LoadLibraryA(dllName);
  
        if (!library)

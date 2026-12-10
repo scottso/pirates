@@ -30,6 +30,7 @@
 #include "quest/VillainQuests.h"
 #include "render/CameraOrbit.h"
 #include "render/FrameRender.h"
+#include "render/GameCamera.h"
 #include "render/HudDraw.h"
 #include "render/HudPanel.h"
 #include "render/InterfaceTexture.h"
@@ -228,7 +229,7 @@ static void PlaceOverviewCamera()
     }
     distance += g_zoomLevel * 50;
     OrbitCameraF(SceneXF((enemy.xPos + player.xPos) / 2), SceneYF((enemy.yPos + player.yPos) / 2), 0.0f, 0,
-                 ANGLE_DEGREES(30), (float)distance, 0, ANGLE_DEGREES(35));
+                 ANGLE_DEGREES(30), (float)distance, 0, GameplayFov(ANGLE_DEGREES(35)));
 }
 
 static void FollowCameraAnchor()
@@ -744,7 +745,7 @@ int DoShipBattleCore(int forReal)
                              g_battleShips[0].heading,
                              SafeGetAxisAlignedDistance(WrapToInt(battleClock * ANGLE_DEGREES(5)), ANGLE_DEGREES(5)) / 2
                                  + ANGLE_DEGREES(10),
-                             500.0f, 0, ANGLE_DEGREES(50));
+                             500.0f, 0, GameplayFov(ANGLE_DEGREES(50)));
                 SetCameraAnchor(CA_Player);
 #else
                 OrbitCamera(SceneX(g_battleShips[0].xPos), SceneY(g_battleShips[0].yPos), 50, g_battleShips[0].heading,
@@ -768,7 +769,8 @@ int DoShipBattleCore(int forReal)
 #ifdef PIRATES_MODERN
                     OrbitCameraF(SceneXF(g_battleShips[BATTLE_SIDE_SLOTS].xPos),
                                  SceneYF(g_battleShips[BATTLE_SIDE_SLOTS].yPos), 20.0f,
-                                 heading + ANGLE_HALF_TURN + ANGLE_DEGREES(30), pitch, 600.0f, 0, ANGLE_DEGREES(70));
+                                 heading + ANGLE_HALF_TURN + ANGLE_DEGREES(30), pitch, 600.0f, 0,
+                                 GameplayFov(ANGLE_DEGREES(70)));
                     SetCameraAnchor(CA_Enemy);
 #else
                     OrbitCamera(SceneX(g_battleShips[BATTLE_SIDE_SLOTS].xPos),
@@ -810,7 +812,8 @@ int DoShipBattleCore(int forReal)
                                              distance * sin((double)(int)(g_chaseCameraHeading + ANGLE_QUARTER_TURN) *
                                                             toRadians)),
                                      (float)((g_zoomLevel * 3 + 75) * 4), g_chaseCameraHeading,
-                                     (int)((g_zoomLevel / 5 + 10) * ANGLE_UNITS_PER_DEGREE), 0, ANGLE_DEGREES(70));
+                                     (int)((g_zoomLevel / 5 + 10) * ANGLE_UNITS_PER_DEGREE), 0,
+                                     GameplayFov(ANGLE_DEGREES(70)));
                         SetCameraAnchor(CA_Player);
 #else
                         PlaceCamera(SceneX(g_battleShips[0].xPos) -

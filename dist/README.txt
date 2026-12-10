@@ -85,6 +85,10 @@ Settings and saves
   Config.ini) and "Frame Rate Limit" (Unlimited, 30, 60, 90, 120, 144, 165 or 240; or FrameRateLimit = N in the
   [Modern] group, 0 for unlimited, 10 to 1000). Ships, fighters and the clock move at the original's speed at any
   of them.
+- Field of view: Options, Video Settings, "Field of View" (or FieldOfView = N in the [Modern] group of Config.ini,
+  35 to 70). The number is the sailing camera's horizontal field of view in degrees, measured on a 4:3 screen; 41 is
+  the original's. Sea battles, land battles and sneaking into towns widen in the same proportion; the spyglass, the
+  duel and the dance keep the original's.
 - The lines other ships hail you with at sea can stay up longer: Options, "Ship Hails" (Normal is the original's
   time; or ShipHailTime = 100 to 400 in the [Modern] group of Config.ini, in percent of it).
 - In a window (Display Mode "Window", or WindowMode = 0), drag the window's edges or maximise it: the game takes

@@ -30,6 +30,7 @@
 #endif
 #include "render/FrameRender.h"
 #include "render/FramePacing.h"
+#include "render/GameCamera.h"
 #include "render/HudDraw.h"
 #include "render/HudPanel.h"
 #include "render/InterfaceTexture.h"
@@ -249,6 +250,9 @@ FxDragWidget* AddOptionSlider(const char* name, const char* model, int row, floa
         s_deadZoneStep = (int)(GetGamepadDeadZone() / s_deadZoneStepSize + 0.5f);
         slider->SetStepX(s_deadZoneStep);
         break;
+    case OPT_FieldOfView:
+        slider->SetStepX(g_fieldOfView - FIELD_OF_VIEW_MIN);
+        break;
 #endif
     }
     ShowOptionWidget(slider);
@@ -440,6 +444,9 @@ void SetOptionLabel(int row)
         break;
     case OPT_FrameRateLimit:
         g_textFormatter.SetText("Frame Rate Limit");
+        break;
+    case OPT_FieldOfView:
+        g_textFormatter.SetText("Field of View");
         break;
 #else
     case OPT_TrilinearFiltering:
@@ -742,6 +749,10 @@ void DrawOptionValue(int row, NiPointer<FxWidget>* widgets, int x, int y)
         String text;
         text.Format("%.2f", GetGamepadDeadZone());
         DrawHudText(NULL, text.m_chars, x + 198, y + 4, 85, 0xffffffff, HUD_ALIGN_LEFT, -1, 0);
+    } else if (row == OPT_FieldOfView) {
+        String text;
+        text.Format(g_fieldOfView == FIELD_OF_VIEW_ORIGINAL ? "%d (Original)" : "%d", g_fieldOfView);
+        DrawHudText(NULL, text.m_chars, x + 198, y + 4, 85, 0xffffffff, HUD_ALIGN_LEFT, -1, 0);
     } else if (row == OPT_DeadZoneShape || row == OPT_Vibration || row == OPT_NintendoLayout
                || row == OPT_DuelChordTime || row == OPT_DanceTiming || row == OPT_DuelTiming) {
         String text;
@@ -932,6 +943,10 @@ void ShowOptionRows(int first, int last, int centreX, NiPointer<FxWidget>* widge
             widgets[row] = AddOptionSlider("DeadZoneSlider", "ScrollThumb.kfm", OPT_DeadZone, x, y, 118.75f,
                                            (int)(GAMEPAD_DEAD_ZONE_MAX / s_deadZoneStepSize + 0.5f));
             break;
+        case OPT_FieldOfView:
+            widgets[row] = AddOptionSlider("FieldOfViewSlider", "ScrollThumb.kfm", OPT_FieldOfView, x, y, 118.75f,
+                                           FIELD_OF_VIEW_MAX - FIELD_OF_VIEW_MIN);
+            break;
 #if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
         case OPT_SteamKeyboard:
             widgets[row] = AddOptionCheckBox("SteamKeyboardCheckbox", "CheckBox24_24.kfm", OPT_SteamKeyboard,
@@ -1100,6 +1115,13 @@ void ApplyOptionRows(int first, int last, NiPointer<FxWidget>* widgets)
             }
             break;
         }
+        case OPT_FieldOfView:
+            // At once: the next frame's PlaceCamera sees the changed fov (render/GameCamera.h's GameplayFov).
+            if (g_fieldOfView != FIELD_OF_VIEW_MIN + slider->GetStepX()) {
+                g_fieldOfView = FIELD_OF_VIEW_MIN + slider->GetStepX();
+                PlayMenuSound(MNS_MouseOver);
+            }
+            break;
 #if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
         case OPT_SteamKeyboard:
             checkBox->SetChecked(g_bSteamKeyboard);

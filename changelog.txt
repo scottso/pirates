@@ -1,5 +1,27 @@
 Sid Meier's Pirates! rebuild: everything that differs from the original game (newest first).
 
+== 1.2.2 (2026-12-10) ==
+
+Fixes (always on)
+- Fixed sound effects that repeat on a timer (a port's ambience, a fort's cannon fire) popping at full volume for an instant each time, whatever the Sound FX volume. (game)
+
+== 1.2.1 (2026-12-10) ==
+
+Features
+- Added a Field of View slider in Options, Video Settings, for sailing, sea battles, land battles and sneaking into towns: 41 is the original's, up to 70 for a wider view. Also `FieldOfView` in `Config.ini`'s `[Modern]` group. (game, feature)
+
+Fixes (always on)
+- Fixed the game refusing to start when `Config.ini` held an impossible window size: it now starts at your desktop's size. If the graphics device still can't be made, the error names the size it tried and where `Config.ini` is. (game)
+
+== 1.2 (2026-12-09) ==
+
+Features
+- Updated DXVK to 3.2.1, which fixes the colours of the intro and cutscene videos and a hang on RTX 50-series cards. (game, feature)
+
+Fixes (always on)
+- Fixed the sea reflecting only the sky at Water Detail 2 and 3. Ships, ports and clouds show in the water again. (game)
+- Fixed textures at sea and in land battles turning blocky up close, depending on where you'd been before. (game)
+
 == 1.1 (2026-12-08) ==
 
 Features

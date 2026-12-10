@@ -91,7 +91,7 @@ DXVK's documentation and general knowledge, not tested on this game.** The items
   in the game folder, where a 64-bit `d3d9.dll` would stop the 32-bit original. On x64 the static import is now
   `d3d9x64.dll` (an import library from `third_party/d3d9x64/d3d9x64.def`, in place of `d3d9.lib`), and DXVK ships under
   that name. So the system copy is never used by our exe, and deleting the DLL is no longer a fallback: the exe does
-  not start without it. Nothing in DXVK 3.1.1 is keyed on its own file name (config by exe name, `dxvk.conf` from the
+  not start without it. Nothing in DXVK 3.2.1 is keyed on its own file name (config by exe name, `dxvk.conf` from the
   current directory, log `<exe>_d3d9.log`). Two side effects, both from D3DX's DLLs looking for `d3d9.dll` by name:
   D3DX9_43 calls `DebugSetMute` only if a `d3d9.dll` is already loaded (GetModuleHandle first), and D3DCompiler_43
   loads one (GetModuleHandle, then LoadLibrary) to validate shaders it compiles, so the system d3d9.dll can come

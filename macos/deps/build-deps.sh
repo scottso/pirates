@@ -10,7 +10,7 @@
 #
 # DXVK is NOT in third_party: it is the one library we patch, so it is built at build time from the pinned commit +
 # macos/dxvk-macos.patch into build/macos-deps/dxvk (the cache; `build-deps.sh dxvk`, run by build.py --mac), keyed by a
-# hash of the pinned commit, the patch, the recipe (build_dxvk below) and the SDL3 commit. v3.1.1, d3d9 only, built
+# hash of the pinned commit, the patch, the recipe (build_dxvk below) and the SDL3 commit. v3.2.1, d3d9 only, built
 # against third_party/macos-arm64/SDL3. Needs git, meson, ninja, glslang (Homebrew) and network on the first build.
 #
 # Layout: one directory per library with the usual include/ + lib/ (+ lib/pkgconfig with a relocatable prefix), so a
@@ -52,7 +52,7 @@ export CMAKE_IGNORE_PREFIX_PATH="/opt/homebrew;/usr/local"
 SDL_TAG=release-3.4.22;         SDL_SHA=4efb4a0d95e8187a77f2574d197e6843e483c5bf
 FFMPEG_TAG=n7.1.1;              FFMPEG_SHA=db69d06eeeab4f46da15030a80d539efb4503ca8
 VKD3D_TAG=vkd3d-2.2;            VKD3D_SHA=ba11b4a87a784f1f7fc0f1ec24e7cd2f9152582e
-DXVK_TAG=v3.1.1;                DXVK_SHA=b1a1c99ab52b687cf950d62c88bc2fa316b41663
+DXVK_TAG=v3.2.1;                DXVK_SHA=83247ae03db742faee609d31619a86dcdbfe0a3e
 VKLOADER_TAG=vulkan-sdk-1.4.363.0; VKLOADER_SHA=fa218055ff4948b159f31d43f800c808a13d51df
 VKHEADERS_SHA=6802bb4733b63ed5efd3adb308a6c885ef180ea1
 SPIRVHEADERS_SHA=496543121ce6419f23d6fa5d7194ba66c36212d2   # same sdk tag

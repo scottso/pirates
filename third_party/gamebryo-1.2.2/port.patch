@@ -2787,6 +2787,81 @@
          const char* pcOriginalName, char* pcTrueName);
  
      static void SetD3DRenderer(NiD3DRenderer* pkD3DRenderer);
+--- a/ToolLibs/D3DShaderLibs/NiD3DXEffectShaderLib/NiD3DXEffectShader.cpp
++++ b/ToolLibs/D3DShaderLibs/NiD3DXEffectShaderLib/NiD3DXEffectShader.cpp
+@@ -182,26 +182,10 @@
+     const NiDynamicEffectState* pkEffects, const NiTransform& kWorld, 
+     const NiBound& kWorldBound)
+ {
+-    // Ensure texture coordinate and texture transform flags are clear
+-    if (m_uiCurrentPass == 0)
+-    {
+-        for (unsigned int i = 0; i < NiD3DPass::ms_uiMaxTextureBlendStages;
+-            i++)
+-        {
+-            m_pkD3DRenderState->SetTextureStageState(i, 
+-                D3DTSS_TEXCOORDINDEX, i);
+-            m_pkD3DRenderState->SetTextureStageState(i, 
+-                D3DTSS_TEXTURETRANSFORMFLAGS, D3DTTFF_DISABLE);
+-        }
+-    }
+-
+-#if defined(_DX9)
+-    NiD3DXEffectStateManager* pkStateManager = 
+-        NiD3DXEffectStateManager::GetInstance(m_pkD3DRenderer);
+-    
+-    pkStateManager->ResetLastTextureStage();
+-#endif  //#if defined(_DX9)
+-            
++    // Pirates: as the image (0x1E73B0, 1.1.2's logic with BeginPass): no reset of the stages' TEXCOORDINDEX /
++    // TEXTURETRANSFORMFLAGS before the pass, and (below) no clearing of the samplers the pass does not use. Effects
++    // see the stage and sampler state the previous draws left, as in the original.
++
+     // Handle SDK difference between Summer 2003 and Summer 2004 updates
+ #if (D3DX_VERSION >= 0x0902 && D3DX_SDK_VERSION >= 22)
+ 
+@@ -226,15 +210,6 @@
+             " - %s - ID3DXEffect::Pass failed\n", m_pszName);
+     }
+ #endif // #if (D3DX_VERSION >= 0x0902 && D3DX_SDK_VERSION >= 22)
+-
+-#if defined(_DX9)
+-    // Clear out textures from unused samplers
+-    for (int i = pkStateManager->GetLastTextureStage() + 1; 
+-        i < (int)NiD3DPass::ms_uiMaxSamplers; i++)
+-    {
+-        m_pkD3DRenderState->SetTexture(i, NULL);
+-    }
+-#endif  //#if defined(_DX9)
+ 
+     if (m_uiCurrentPass == 0)
+     {
+--- a/ToolLibs/D3DShaderLibs/NiD3DXEffectShaderLib/NiD3DXEffectStateManager.cpp
++++ b/ToolLibs/D3DShaderLibs/NiD3DXEffectShaderLib/NiD3DXEffectStateManager.cpp
+@@ -176,20 +176,10 @@
+ HRESULT NiD3DXEffectStateManager::SetVertexShader(
+     LPDIRECT3DVERTEXSHADER9 pkShader)
+ {
++    // Pirates: as 1.1.2 and the image (gog file offset 0x1E7730): the shader only. 1.2.2 also reset every stage's
++    // TEXCOORDINDEX and TEXTURETRANSFORMFLAGS here, which, during an effect's BeginPass, undid the stage states the
++    // pass had set before its VertexShader state (the water effect's stage 1 PROJECTED: no reflections).
+     m_pkRenderStateManager->SetVertexShader(pkShader);
+-
+-    if (pkShader)
+-    {
+-        // Set TSS states as required for the programmable pipeline
+-        for (unsigned int i = 0; i < NiD3DPass::ms_uiMaxTextureBlendStages; 
+-            i++)
+-        {
+-            m_pkRenderStateManager->SetTextureStageState(i, 
+-                D3DTSS_TEXCOORDINDEX, i);
+-            m_pkRenderStateManager->SetTextureStageState(i, 
+-                D3DTSS_TEXTURETRANSFORMFLAGS, D3DTTFF_DISABLE);
+-        }
+-    }
+ 
+     return S_OK;
+ }
 --- a/ToolLibs/D3DShaderLibs/NiD3DXEffectShaderLib/NiD3DXEffectTechnique.cpp
 +++ b/ToolLibs/D3DShaderLibs/NiD3DXEffectShaderLib/NiD3DXEffectTechnique.cpp
 @@ -176,6 +176,22 @@

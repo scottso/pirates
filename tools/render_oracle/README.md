@@ -236,17 +236,18 @@ Rerun the view's captures and diff to update a row. "Open" = still in the stream
 | sailing_town | NSB programs missing: terrain cells etc. on the fixed-function pipe | shader pairs FF; 16+12 vs 3+3 created | closed (port.patch ResolveShaderFileName) |
 | sailing_town | one assembled pair never created: vs 45a01e73 + ps 53c7c076 (two scrolling textures x vertex colour, fog) | shader sets (NOTES) | open |
 | tavern, shipwright, townmenu | stage 0 MAG/MIN LINEAR -> POINT on almost every draw | samp 0.MAGFILTER / MINFILTER | closed (both LINEAR) |
-| sailing_town, landbattle, dance, developer menus | stage 0 POINT in the original, LINEAR in ours; the original's POINT is a state-cache desync and path-dependent (open_sea after a town visit is LINEAR) | `filters.py`; PNG pairs + 2x crops in traces/landbattle, traces/sailing_town (also 1600x1200) | decision (the user picks the look) |
-| landbattle | samplers 2, 3 ADDRESSU/V CLAMP -> WRAP (16 draws) | samp 2/3 | open |
-| dance | stage 0 and 1 ADDRESSU/V CLAMP -> WRAP (259 / 41 draws); stage 1 TEXTURETRANSFORMFLAGS PROJECTED -> DISABLE (39) | samp 0/1, tss 1 | open |
-| every view (interface) | interface sheets MIPFILTER LINEAR -> NONE | samp 0.MIPFILTER | open |
+| sailing_town, landbattle, dance, developer menus | stage 0 POINT in the original, LINEAR in ours; the original's POINT is a state-cache desync and path-dependent (open_sea after a town visit is LINEAR) | `filters.py`; PNG pairs + 2x crops in traces/landbattle, traces/sailing_town (also 1600x1200) | decided: LINEAR (user, 2026-12-09; engine_changes §14) |
+| landbattle | samplers 2, 3 ADDRESSU/V CLAMP -> WRAP (16 draws) | samp 2/3 | known b (the original's D3DX state-block leftovers, engine_changes §14) |
+| dance | stage 0 and 1 ADDRESSU/V CLAMP -> WRAP (259 / 41 draws); stage 1 TEXTURETRANSFORMFLAGS PROJECTED -> DISABLE (39) | samp 0/1, tss 1 | known b (the original's D3DX state-block leftovers, engine_changes §14) |
+| every view (interface) | interface sheets MIPFILTER LINEAR -> NONE | samp 0.MIPFILTER | not a difference: every texture involved has one level (1.2.2's ModifyFilterMode; NOTES 2026-11-13, render lane fourth round) |
 | tavern | multi-textured characters: stage 1 and stages 2..3 textures swapped | tex 1 / 2 / 3 | closed |
-| tavern | ~96 crowd draws bind 512x512 DXT1 variants where the original binds 256x256 DXT1; 6 small sprites (candles / glows) not drawn | tex 0; original-only | open |
+| tavern | ~96 crowd draws bind 512x512 DXT1 variants where the original binds 256x256 DXT1; 6 small sprites (candles / glows) not drawn | tex 0; original-only | known h: PIRATES_BUGFIX CREW_SECOND_TEXTURE (the original's "crew_N_dds" misspelling); the sprites are random emission (NOTES 2026-11-13) |
+| sailing_town | water (OceanWaterEMBM_ps11.fx): stage 1 TEXTURETRANSFORMFLAGS PROJECTED -> DISABLE, no reflections | tss 1 | closed: 1.2.2's effect state manager reset the stages (engine_changes §20, 2026-12-09) |
 | governor | stage 3 TEXTURETRANSFORMFLAGS PROJECTED -> DISABLE | tss 3 | closed in the latest build (still in dance, stage 1) |
 | governor | stage 0 COLORARG2 / ALPHAARG2 DIFFUSE -> CURRENT (70), stage 1 ALPHAARG1 TEXTURE -> CURRENT (118) | tss 0/1 args | open (new in the latest build) |
 | governor | one character (7 parts: the player, player_head_yng.dds + pc_rank_*) missing from the two 512x512 RT passes | original-only draws | not a difference: the player's walk-in cue runs on timeGetTime (now pinned); he was off-screen on ours |
-| sneak_warm | stencil shadow volumes (two-pass INCRSAT / DECRSAT, colour writes off) not drawn on ours | original-only untextured XYZ\|TEX1 pairs | open (render lane) |
-| sneak_warm | bump-mapped sidewalk (ts_s_sdewlk_d.dds + _norm, vs#70b22adb \| ps#399c6bfb, BINORMAL/TANGENT decl) not drawn on ours | original-only draws | open (render lane) |
+| sneak_warm | stencil shadow volumes (two-pass INCRSAT / DECRSAT, colour writes off) not drawn on ours | original-only untextured XYZ\|TEX1 pairs | closed: a row of cells beyond the screen edge, the look cell off by one (67139f7); sneak_warm 410 / 410 |
+| sneak_warm | bump-mapped sidewalk (ts_s_sdewlk_d.dds + _norm, vs#70b22adb \| ps#399c6bfb, BINORMAL/TANGENT decl) not drawn on ours | original-only draws | closed: as the shadow volumes (67139f7) |
 | duel, tavern (any scene with particle emitters) | the CRT rand stream parts after the first emissions: same particle counts and emit times, but 1.1.2's emitters draw more rand() values per particle than 1.2.2's (tavern frame 2: 158 vs 146 calls for 22 particles); the duel brawl's casualties follow (crew at 200: O 50/43, U 50/45) | `<side>_state.tsv` randState, `--particles`, `--trace-rand` | closed: 1.1.2's draw sequence ported and the clock rounded as the original's; the duel is identical for its 514 frames, crews included |
 | shipwright (all town scenes) | transition overlay fade | ours-only screen-copy quads | not a difference (time-based; identical under the pinned clock) |
 | shipwright, landbattle | far billboards from the 512x512 DXT5 atlas #6730e0f8 (uv outside the cell, WRAP) | ours-only draws (2 per pass) | open |

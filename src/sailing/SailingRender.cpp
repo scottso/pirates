@@ -25,6 +25,7 @@
 #include "game/ShipSpawn.h"
 #include "quest/Missions.h"
 #include "render/CameraOrbit.h"
+#include "render/GameCamera.h"
 #include "render/HudDraw.h"
 #include "render/SceneLighting.h"
 #include "render/SceneModel.h"
@@ -292,7 +293,7 @@ void SailingRender(int x, int y, void (*placeCamera)(), bool updateSounds)
             distanceExact = 500;
         }
         PlaceCameraF((float)exactX, (float)(exactY - distanceExact * 128 / 40), (float)(distanceExact * 80 / 40), 0,
-                     ANGLE_DEGREES(30), 0, ANGLE_DEGREES(50));
+                     ANGLE_DEGREES(30), 0, GameplayFov(ANGLE_DEGREES(50)));
 #else
         PlaceCamera(g_cameraTargetX, g_cameraTargetY - distance * 128 / 40, distance * 80 / 40, 0, ANGLE_DEGREES(30), 0,
                      ANGLE_DEGREES(50));

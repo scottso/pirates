@@ -15,6 +15,24 @@ static const float s_gameCameraFar = 10000.0f;
 // The z of a view direction that has none, for the sea point.
 #define LEVEL_VIEW_DIRECTION_Z 0.005f
 
+#ifdef PIRATES_MODERN
+int g_fieldOfView = FIELD_OF_VIEW_ORIGINAL;
+
+int ToFieldOfView(int degrees) {
+    return degrees < FIELD_OF_VIEW_MIN ? FIELD_OF_VIEW_MIN : degrees > FIELD_OF_VIEW_MAX ? FIELD_OF_VIEW_MAX : degrees;
+}
+
+int GameplayFov(int fov) {
+    if (g_fieldOfView == FIELD_OF_VIEW_ORIGINAL) {
+        return fov;
+    }
+    double scale = tan(g_fieldOfView * 0.5 * CAMERA_DEG_TO_RAD) / tan(FIELD_OF_VIEW_ORIGINAL * 0.5 * CAMERA_DEG_TO_RAD);
+    double half = (double)(unsigned int)fov * (3.14159265358979323846 / 4294967296.0);
+    double widened = 2.0 * atan(scale * tan(half));
+    return (int)(unsigned int)(widened * (4294967296.0 / (2.0 * 3.14159265358979323846)));
+}
+#endif
+
 GameCamera::GameCamera(float fieldOfView) {
     m_pendingYaw = 0.0f;
     m_yawSpeed = 0.0f;

@@ -21,13 +21,13 @@ python build.py [-b] [-d] [--no-pdb]     # since 2026-11-13: as2's shape; -b bui
   generated from the manifest).
 - `tools/package/fetch_dxvk.py --latest` re-pins: `tools/package/dxvk.lock.toml` (tag, tarball and DLL sha256; the
   tarball is checked against GitHub's asset digest). Without `--latest` it fetches the pinned version and checks
-  both hashes. Pinned: **DXVK 3.1.1**, d3d9.dll sha256 `c126316f…6632780`.
+  both hashes. Pinned: **DXVK 3.2.1**, d3d9.dll sha256 `4dfa7553…9bedb3db`.
 
 ## The archive (flat, into the game's root)
 
 ```
 pirates64.exe                 the game
-d3d9x64.dll                   DXVK 3.1.1 x64 d3d9.dll, renamed (the exe's static Direct3D 9 import)
+d3d9x64.dll                   DXVK 3.2.1 x64 d3d9.dll, renamed (the exe's static Direct3D 9 import)
 D3DX9_43.dll                  D3DX June 2010 x64
 D3DCompiler_43.dll            loaded by name by D3DX (HLSL for the .fx effects)
 mss64.dll, mss64midi.dll      Miles 9.3 x64
@@ -75,7 +75,9 @@ fails on one). 21 files, 37 MB, 6.3 MB packed (with the placeholder exe and its 
    shortcut then points at our config). **Mutex**: kept, same name as the original's: the two share saves and the
    flat layout stops the original anyway. **Benchmark**: unchanged; it runs only when the config has no
    WindowWidth, i.e. never when seeded from the original's, and it only ever writes our file.
-5. **DXVK**: 3.1.1, the current release. **3.x needs a Vulkan 1.4 driver** (2.x: 1.3). DXVK loads vulkan-1.dll at
+5. **DXVK**: 3.2.1, the current release (bumped from 3.1.1 on 2026-12-09: 3.2 fixes broken D3D9 video colour-space
+   conversion that gave Bink videos wrong colours, dxvk#6007; 3.2.1 disables descriptor heaps on Blackwell / RTX 50
+   to avoid a driver GPU hang, dxvk#6067). **3.x needs a Vulkan 1.4 driver** (2.x: 1.3). DXVK loads vulkan-1.dll at
    run time, so without Vulkan the game's own "Unable to initialize DirectX" box comes up; under PIRATES_MODERN its
    text now says to update the driver (no fallback: the import is DXVK). `dxvk.conf`: an optional manifest entry
    (`dist/dxvk.conf`), packaged when it exists.
@@ -97,7 +99,7 @@ fails on one). 21 files, 37 MB, 6.3 MB packed (with the placeholder exe and its 
   `Direct3DCreate9` call, the generated lib plus d3dx9 / dxguid / dinput8 / winmm / version): dumpbin /imports lists
   `d3d9x64.dll` / `Direct3DCreate9` and no `d3d9.dll`. package.py fails if pirates64.exe imports `d3d9.dll` and
   warns if it does not import `d3d9x64.dll` (it warns now: the placeholder exe imports neither).
-- DXVK and its file name (v3.1.1 source): nothing is keyed on the DLL's name. App profiles match the exe name,
+- DXVK and its file name (checked against v3.1.1 source; unchanged design in 3.2.1): nothing is keyed on the DLL's name. App profiles match the exe name,
   `dxvk.conf` is read from the current directory (`$DXVK_CONFIG_FILE` overrides), the log is
   `<exe>_d3d9.log` (`pirates64_d3d9.log` in the game folder unless `DXVK_LOG_PATH=none`; in the readme's uninstall
   list). Its export table names itself `D3D9.DLL`; the loader binds by our import's file name and the export names.

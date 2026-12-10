@@ -258,6 +258,9 @@ static const char* const CONFIG_TEXTURE_FILTERING = "TextureFiltering";
 // FrameRateLimit is the most frames a second (0 none). A file without them gets vertical sync and no limit.
 static const char* const CONFIG_VSYNC = "VSync";
 static const char* const CONFIG_FRAME_RATE_LIMIT = "FrameRateLimit";
+// The gameplay cameras' field of view, in [Modern]: render/GameCamera.h's g_fieldOfView, degrees (41 the original's,
+// 35 to 70). A file without it gets the original's.
+static const char* const CONFIG_FIELD_OF_VIEW = "FieldOfView";
 // How long each line of a ship's hail at sea is shown, in [Modern]: sailing/SailingRender.h's g_shipHailPercent
 // (100 the original's time, up to 400).
 static const char* const CONFIG_SHIP_HAIL_TIME = "ShipHailTime";
@@ -306,6 +309,41 @@ static bool s_bConfigInGameFolder;
 static bool s_bConfigCreated;  // no config of ours existed: written in full once the engine is up
 static int s_registerSaveFiles;
 static int s_createShortcuts;
+
+// The sizes a back buffer can have: the smallest the game lays out, the largest DXVK's swapchain takes.
+static const int MIN_WINDOW_WIDTH = 640;
+static const int MIN_WINDOW_HEIGHT = 480;
+static const int MAX_BACK_BUFFER_SIZE = 16384;
+
+// The desktop's size on the monitor the game runs on (Config.ini's Monitor): its registered mode, whatever the display
+// is at now. *width and *height stay as they are when it cannot be read or is smaller than 640 x 480.
+static void GetDesktopSize(int* width, int* height) {
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
+    int desktopWidth;
+    int desktopHeight;
+    int desktopRate;
+    if (SdlGetDesktopMode(GetGameMonitor(), &desktopWidth, &desktopHeight, &desktopRate) &&
+        desktopWidth >= MIN_WINDOW_WIDTH && desktopHeight >= MIN_WINDOW_HEIGHT) {
+        *width = desktopWidth;
+        *height = desktopHeight;
+    }
+#else
+    MONITORINFOEXA monitor;
+    monitor.cbSize = sizeof(monitor);
+    if (!GetMonitorInfoA(GetGameMonitor(), &monitor)) {
+        monitor.szDevice[0] = '\0';
+    }
+    DEVMODEA desktop;
+    memset(&desktop, 0, sizeof(desktop));
+    desktop.dmSize = sizeof(desktop);
+    if (EnumDisplaySettingsA(monitor.szDevice[0] != '\0' ? monitor.szDevice : NULL, ENUM_REGISTRY_SETTINGS,
+                             &desktop) &&
+        desktop.dmPelsWidth >= (DWORD)MIN_WINDOW_WIDTH && desktop.dmPelsHeight >= (DWORD)MIN_WINDOW_HEIGHT) {
+        *width = (int)desktop.dmPelsWidth;
+        *height = (int)desktop.dmPelsHeight;
+    }
+#endif
+}
 
 // Picks the config file, once, while the current directory is the exe's folder. A new one is seeded from the
 // original's My Games\<folder>\Config.ini when that exists.
@@ -502,34 +540,21 @@ void LoadConfigFile(const char* fileName) {
 #ifdef PIRATES_MODERN
         // Widescreen: the first run takes the desktop's size (the registered mode of the monitor the game runs on,
         // Config.ini's Monitor, whatever the display is at now); vanilla takes 800 x 600.
-#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
-        int desktopWidth;
-        int desktopHeight;
-        int desktopRate;
-        if (SdlGetDesktopMode(GetGameMonitor(), &desktopWidth, &desktopHeight, &desktopRate) &&
-            desktopWidth >= 640 && desktopHeight >= 480) {
-            g_windowWidth = desktopWidth;
-            g_windowHeight = desktopHeight;
-        }
-#else
-        MONITORINFOEXA monitor;
-        monitor.cbSize = sizeof(monitor);
-        if (!GetMonitorInfoA(GetGameMonitor(), &monitor)) {
-            monitor.szDevice[0] = '\0';
-        }
-        DEVMODEA desktop;
-        memset(&desktop, 0, sizeof(desktop));
-        desktop.dmSize = sizeof(desktop);
-        if (EnumDisplaySettingsA(monitor.szDevice[0] != '\0' ? monitor.szDevice : NULL, ENUM_REGISTRY_SETTINGS,
-                                 &desktop) &&
-            desktop.dmPelsWidth >= 640
-            && desktop.dmPelsHeight >= 480) {
-            g_windowWidth = desktop.dmPelsWidth;
-            g_windowHeight = desktop.dmPelsHeight;
-        }
-#endif
+        GetDesktopSize(&g_windowWidth, &g_windowHeight);
 #endif
     }
+#ifdef PIRATES_MODERN
+    // A size no back buffer can have (a hand edit, or a file written wrong: pirates64 #2 saw 930981460 x -2013197312):
+    // the desktop's, as a first run, instead of failing to make the device. Vanilla passes it on.
+    else if (g_windowWidth < MIN_WINDOW_WIDTH || g_windowHeight < MIN_WINDOW_HEIGHT ||
+             g_windowWidth > MAX_BACK_BUFFER_SIZE || g_windowHeight > MAX_BACK_BUFFER_SIZE) {
+        OutputMainRemarksF(RL_Warning, "Config: WindowWidth / WindowHeight %d x %d is not a usable size; using the "
+                           "desktop's", g_windowWidth, g_windowHeight);
+        g_windowWidth = DEFAULT_WINDOW_WIDTH;
+        g_windowHeight = DEFAULT_WINDOW_HEIGHT;
+        GetDesktopSize(&g_windowWidth, &g_windowHeight);
+    }
+#endif
 #if defined(PIRATES_MACOS)
     // A windowed size larger than the monitor's work area (in pixels) cannot be a window the player chose: older
     // builds saved the borderless back buffer's size (the whole drawable times RenderScale) here. Back to the default.
@@ -856,6 +881,11 @@ static void LoadModernOptions(IniFile* ini, const String& path) {
     } else {
         missing = true;
     }
+    if (ini->GetInt(CONFIG_FIELD_OF_VIEW, &value)) {
+        g_fieldOfView = ToFieldOfView(value);
+    } else {
+        missing = true;
+    }
     if (ini->GetInt(CONFIG_SHIP_HAIL_TIME, &value)) {
         g_shipHailPercent = value < SHIP_HAIL_PERCENT_DEFAULT ? SHIP_HAIL_PERCENT_DEFAULT
                             : value > SHIP_HAIL_PERCENT_MAX ? SHIP_HAIL_PERCENT_MAX : value;
@@ -969,6 +999,7 @@ static void WriteModernOptions(IniFile* ini) {
     WriteConfigInt(ini, CONFIG_TEXTURE_FILTERING, g_textureFiltering);
     WriteConfigBool(ini, CONFIG_VSYNC, g_bVsync);
     WriteConfigInt(ini, CONFIG_FRAME_RATE_LIMIT, g_frameRateLimit);
+    WriteConfigInt(ini, CONFIG_FIELD_OF_VIEW, g_fieldOfView);
     WriteConfigInt(ini, CONFIG_SHIP_HAIL_TIME, g_shipHailPercent);
     WriteConfigBool(ini, CONFIG_GAMEPAD, g_bGamepadEnabled);
     WriteConfigBool(ini, CONFIG_VIBRATION, g_bGamepadVibration);
@@ -1126,14 +1157,19 @@ bool InitEngine(HWND hWnd, int width, int height, bool fullscreen, bool lockable
             caption = g_strBuffer;
 #ifdef PIRATES_MODERN
             // Direct3D 9 is DXVK (d3d9x64.dll beside the exe), which needs Vulkan; there is no fallback to Windows' own.
-            g_textFormatter.SetText(
-                "Unable to initialize DirectX.\n\nThis version draws through DXVK (d3d9x64.dll), which needs a "
-                "graphics card and driver with Vulkan 1.4 support. Update the graphics driver and try again.");
+            // The size comes first: DXVK also fails on a size the display cannot take, with Vulkan working.
+            // Formatted here, not by g_textFormatter: the config's path is the player's and may hold its '@' tokens.
+            text.Format("Unable to initialize DirectX at %d x %d.\n\nIf that size is wrong for your screen, change "
+                        "WindowWidth and WindowHeight in\n%s\n(or delete that file to start from your desktop's "
+                        "size) and try again.\n\nOtherwise: this version draws through DXVK (d3d9x64.dll), which "
+                        "needs a graphics card and driver with Vulkan 1.4 support. Update the graphics driver and "
+                        "try again.",
+                        width, height, s_configPath.m_chars);
 #else
             g_textFormatter.SetText(
                 "Unable to initialize DirectX.\n\nView the readme file for possible solutions to this error.");
-#endif
             text = g_strBuffer;
+#endif
 #if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
             SdlMessageBox(text.m_chars, caption.m_chars, MB_OK);
 #else

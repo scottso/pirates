@@ -359,8 +359,8 @@ cache and the next LINEAR request is real. Oracle: the original is POINT in sail
 LINEAR in tavern, shipwright, town menu. Ours: `NiD3DRenderState::ReapplyCachedStates()` (new) sends the cached
 render, stage and sampler states to the device after effect creation (NiD3DXEffectFactory) and validation
 (NiD3DXEffectTechnique, which also validates without the state manager): LINEAR everywhere, what the game asks for.
-**Open decision for the user**: keep LINEAR (a visual fix, then under PIRATES_BUGFIX with a changelog line) or
-reproduce the original's accidental POINT.
+**Decided (user, 2026-12-09): keep LINEAR**, not the original's accidental POINT ("Whatever we can, we should filter
+properly"). The engine is built only for the modern build, so no PIRATES_BUGFIX guard; changelog line in 1.2.
 Proven 2026-11-13 (NOTES, render lane third round): the same leftovers are the original's CLAMP addressing on samplers
 0..3, stage 1 PROJECTED (dance) and FOGENABLE TRUE with black table fog (sneak menu). With
 `ms_bResyncAfterD3DX = false` (test runs: `PIRATES_D3DX_RESYNC=0` under /headlesstest) and §15, five views match the
@@ -470,6 +470,20 @@ waits capped it. Now a window keeps `D3DPRESENT_INTERVAL_ONE` when asked for it 
 IMMEDIATE there, as D3D9 allows only those two windowed). `NiDX9Renderer::SetPresentationInterval(e)` resets the
 device with another interval as `Recreate(uiWidth, uiHeight)` does with another size (and puts the old one back if the
 reset fails). port.patch: NiDX9Renderer.h, NiDX9Renderer.cpp.
+
+## 20. Effect passes keep the stage and sampler state they find (render oracle; ported 2026-12-09)
+
+1.2.2 added three state writes to the D3DX effect path that 1.1.2 and the image do not have:
+`NiD3DXEffectStateManager::SetVertexShader` reset every stage's TEXCOORDINDEX to its index and
+TEXTURETRANSFORMFLAGS to DISABLE whenever a pass set a vertex shader; `NiD3DXEffectShader::SetupShaderPrograms` did
+the same before pass 0 and, after BeginPass, set a NULL texture on every sampler above the last one the pass bound.
+The image's SetVertexShader (gog file offset 0x1E7730) is byte for byte the 1.1.2 SDK library's: it forwards the
+shader and nothing else; its SetupShaderPrograms (0x1E73B0) is BeginPass and then the FVF / declaration. The
+reset undid the states a pass sets before its VertexShader state: the water effect (`OceanWaterEMBM_ps11.fx`) asks
+for stage 1 PROJECTED and got DISABLE, so the reflection lookup missed the reflection target and the water showed
+only sky at Water Detail 2 and 3 (ships, ports and clouds not reflected; player report, 2026-12-09). Also the
+oracle's dance row (stage 1 PROJECTED -> DISABLE). The three writes are removed. port.patch:
+NiD3DXEffectStateManager.cpp, NiD3DXEffectShader.cpp. The CommitChanges after BeginPass stays (no state of its own).
 
 ## 9. NiFile: the game's files by default (2026-11-13, build lane; missed by the first inventory)
 

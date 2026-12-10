@@ -19,6 +19,7 @@
 #include "quest/TreasureMaps.h"
 #include "render/CameraOrbit.h"
 #include "render/FrameRender.h"
+#include "render/GameCamera.h"
 #include "render/HudDraw.h"
 #include "render/HudPanel.h"
 #include "render/SceneLighting.h"
@@ -634,10 +635,16 @@ void DrawLandBattle()
         reach /= 2;
         scale *= 2;
     }
+#ifdef PIRATES_MODERN
+    // The Field of View setting (render/GameCamera.h).
+    int fov = GameplayFov(ANGLE_EIGHTH_TURN);
+#else
+    int fov = ANGLE_EIGHTH_TURN;
+#endif
     PlaceCamera(g_landCameraX - GetAxisAlignedDistance(ANGLE_QUARTER_TURN - 1, reach) * scale,
                  g_landCameraY - SafeGetAxisAlignedDistance(ANGLE_HALF_TURN, back),
                  SafeGetAxisAlignedDistance(ANGLE_DEGREES(30), half) + eyeHeight, ANGLE_QUARTER_TURN,
-                 ANGLE_DEGREES(30), 0, ANGLE_EIGHTH_TURN);
+                 ANGLE_DEGREES(30), 0, fov);
     SetTimeOfDay(g_timeOfDay);
     DrawLandGamepadArrow();
     if (g_gameFlags & GF_Paused) {

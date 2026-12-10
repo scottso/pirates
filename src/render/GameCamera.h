@@ -67,4 +67,21 @@ void GetCameraProjectionMatrix(NiCamera* camera, D3DXMATRIX* projection);
 // Whether the bound is not wholly outside any of the camera's six culling planes.
 bool IsBoundVisible(NiCamera* camera, const NiBound& bound);
 
+#ifdef PIRATES_MODERN
+// The Field of View setting (Config.ini [Modern] FieldOfView, Options > Video Settings), in degrees: the sailing
+// camera's horizontal field of view at 4:3 (wider screens see more at the sides, render/Widescreen.h). The original's
+// is 40.9 (a 50 degree diagonal), shown as FIELD_OF_VIEW_ORIGINAL. The other gameplay cameras widen in the same
+// proportion: each one's tan(fov / 2) is scaled by tan(setting / 2) / tan(FIELD_OF_VIEW_ORIGINAL / 2), so their
+// differences (the sneak's views, the sea battle's close-up) stay.
+const int FIELD_OF_VIEW_ORIGINAL = 41;
+const int FIELD_OF_VIEW_MIN = 35;
+const int FIELD_OF_VIEW_MAX = 70;
+extern int g_fieldOfView;
+// The value clamped to [FIELD_OF_VIEW_MIN, FIELD_OF_VIEW_MAX].
+int ToFieldOfView(int degrees);
+// A gameplay camera's field of view (heading units, as PlaceCamera takes it) under the setting: sailing, the sea
+// battle, the land battle and the sneak. Not the spyglass, the duel, the dance, cutscenes or the interface's models.
+int GameplayFov(int fov);
+#endif
+
 #endif

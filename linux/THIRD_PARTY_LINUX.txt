@@ -1,7 +1,7 @@
 Third-party components in the Linux build
 =========================================
 
-DXVK 3.1.1, built natively (lib/libdxvk_d3d9.so.0: Direct3D 9 on Vulkan)
+DXVK 3.2.1, built natively (lib/libdxvk_d3d9.so.0: Direct3D 9 on Vulkan)
     https://github.com/doitsujin/dxvk            zlib/libpng licence
 
 SDL 3.4.22 (lib/libSDL3.so.0: the window, input, sound output, controllers)

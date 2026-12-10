@@ -769,6 +769,10 @@ static __forceinline void PlaceSneakCamera(int lookX, int lookY, int mode)
             }
         }
     }
+#ifdef PIRATES_MODERN
+    // The Field of View setting (render/GameCamera.h).
+    fov = GameplayFov(fov);
+#endif
     PlaceCamera(cameraX, cameraY, cameraZ, heading, pitch, 0, fov);
 }
 
