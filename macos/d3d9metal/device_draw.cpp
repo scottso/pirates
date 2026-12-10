@@ -466,7 +466,13 @@ HRESULT D3D9Device::Clear(DWORD rectCount, const D3DRECT* rects, DWORD flags, D3
         }
     }
     // One rectangle covering the target is a plain clear.
-    bool full = list.size() == 4 && list[0] <= 0 && list[1] <= 0 && list[2] >= (int32_t)target.Width &&
+    // A depth surface larger than the target (Direct3D allows it) is cleared only where the target is: that is a quad.
+    bool depthLarger = false;
+    if (m_depthTarget != nullptr && (flags & (D3DCLEAR_ZBUFFER | D3DCLEAR_STENCIL))) {
+        const D3DSURFACE_DESC& depthDesc = AsSurface(m_depthTarget)->Desc();
+        depthLarger = depthDesc.Width > target.Width || depthDesc.Height > target.Height;
+    }
+    bool full = !depthLarger && list.size() == 4 && list[0] <= 0 && list[1] <= 0 && list[2] >= (int32_t)target.Width &&
                 list[3] >= (int32_t)target.Height;
     unsigned mtlFlags = ((flags & D3DCLEAR_TARGET) ? mtl::kClearTarget : 0) | ((flags & D3DCLEAR_ZBUFFER) ? mtl::kClearZ : 0) |
                         ((flags & D3DCLEAR_STENCIL) ? mtl::kClearStencil : 0);

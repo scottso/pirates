@@ -51,6 +51,20 @@ DepthStencilKey MakeDepthStencilKey(const DepthStencilState& state, uint8_t dept
     memset(&key, 0, sizeof(key));
     key.state = state;
     key.depthFormat = depthFormat;
+    // Fields GetDepthStencil does not read for this state are cleared, so equal states share one key.
+    DepthStencilState& k = key.state;
+    if (!k.depthEnable) {
+        k.depthWrite = 0;
+        k.depthFunc = 0;
+    }
+    if (!k.stencilEnable) {
+        k.stencilFunc = k.stencilFail = k.stencilZFail = k.stencilPass = 0;
+        k.stencilMask = k.stencilWriteMask = 0;
+        k.twoSided = 0;
+    }
+    if (!k.twoSided) {
+        k.ccwFunc = k.ccwFail = k.ccwZFail = k.ccwPass = 0;
+    }
     return key;
 }
 

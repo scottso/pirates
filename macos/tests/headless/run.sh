@@ -1,18 +1,20 @@
 #!/bin/sh
 # Deterministic scripted scene: macos/tests/headless/run.sh <scene> <tag> [build dir] [seed]
-#   scene: sneak | landbattle | dance | shipbattle (scene.txt here, /mode= as below)
+#   scene: sneak | landbattle | landbattlefight (starts the battle after the troop placement) | shipwright (town, then the shipwright: the world glow) | dance | shipbattle (scene.txt here, /mode= as below)
 #   tag:   goes in the shots' names: build/det/<tag>_<shot>.bmp (game folder = repo root)
 #   HOME_DIR: the HOME the game reads Config.ini from (default build/det/home, made here with AudioSystem = 0 from
 #   CONFIG_SRC, default build/macos/gp/home_nomusic's Config.ini if there is one).
+#   AL=1 in the environment: AdvancedLighting on (own HOME, build/det/home_al).
 #   build: build/macos (DXVK, default) or build/macos-metal;  seed: /seed= (default 1; empty string = none)
 # Compare two runs with bmpdiff (cmake --build build/macos-metal --target bmpdiff).
 ROOT="$(cd "$(dirname "$0")/../../.." && pwd)"
 SCENE=$1; TAG=$2; BUILD=${3:-build/macos}; SEED=${4:-1}
-case $SCENE in sneak) MODE=sneak;; landbattle) MODE=landbattle;; dance) MODE=dance;; shipbattle) MODE=shipbattle;; *) echo "unknown scene" >&2; exit 2;; esac
+case $SCENE in sneak) MODE=sneak;; landbattle|landbattlefight) MODE=landbattle;; dance) MODE=dance;; shipwright) MODE=quickstart;; shipbattle) MODE=shipbattle;; *) echo "unknown scene" >&2; exit 2;; esac
 mkdir -p "$ROOT/build/det"
 # A HOME whose Config.ini has AudioSystem = 0: the dance's beats follow the music's playback position (real time) unless
 # the game has no sound (it then counts them on the game's clock), and the audio thread is another thing that races.
-HOME_DIR=${HOME_DIR:-$ROOT/build/det/home}
+# AL=1: a HOME whose Config.ini has AdvancedLighting = 1 (the world glow: 256x256 render textures, blur StretchRects)
+if [ "$AL" = 1 ]; then HOME_DIR=${HOME_DIR:-$ROOT/build/det/home_al}; else HOME_DIR=${HOME_DIR:-$ROOT/build/det/home}; fi
 CFG="$HOME_DIR/Library/Application Support/pirates64"
 if [ ! -f "$CFG/Config.ini" ]; then
   mkdir -p "$CFG"
@@ -24,6 +26,7 @@ if [ ! -f "$CFG/Config.ini" ]; then
   fi
 fi
 sed "s/@T@/$TAG/g" "$ROOT/macos/tests/headless/$SCENE.txt" > "$ROOT/build/det/$TAG-$SCENE.txt"
+if [ "$AL" = 1 ]; then sed -i.bak 's/^AdvancedLighting = .*/AdvancedLighting = 1/' "$CFG/Config.ini"; rm -f "$CFG/Config.ini.bak"; fi
 cd "$ROOT"
 HOME=$HOME_DIR SDL_AUDIO_DRIVER=dummy BUILD_DIR=$BUILD timeout 300 macos/run.sh /headlesstest /script=build/det/$TAG-$SCENE.txt /mode=$MODE ${SEED:+/seed=$SEED} > build/det/$TAG-$SCENE.log 2>&1
 RC=$?

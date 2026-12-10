@@ -222,6 +222,20 @@ void Draw(Device* d, const DrawCall& c) {
     id<MTLRenderCommandEncoder> e = EnsurePass(d, color, depth);
     d->drawnInPass = true;
     d->stats.draws++;
+    if (Trace()) {
+        const DepthStencilState& s = c.depthStencil;
+        if (s.stencilEnable) {
+            TraceEvent("stencil draw: func %u fail %u zfail %u pass %u ref %u mask %02x wmask %02x, cull %u, ztest %u zwrite %u, "
+                       "colour mask %x, target %ux%u, depth %s",
+                       s.stencilFunc, s.stencilFail, s.stencilZFail, s.stencilPass, c.stencilRef, s.stencilMask,
+                       s.stencilWriteMask, c.cull, s.depthEnable, s.depthEnable ? s.depthWrite : 0, c.blend.writeMask,
+                       color->width, color->height, depth == nullptr ? "none" : depth->hasStencil ? "D24S8" : "no stencil");
+        }
+        if (depth != nullptr && (depth->width != color->width || depth->height != color->height)) {
+            TraceEvent("pass size mismatch: colour %ux%u depth %ux%u", color->width, color->height, depth->width,
+                       depth->height);
+        }
+    }
     uint64_t frame = d->frames.Index();
 
     [e setRenderPipelineState:pipeline];

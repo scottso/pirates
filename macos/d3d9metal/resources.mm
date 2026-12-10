@@ -104,7 +104,8 @@ Texture* TextureCreate(Device* d, const TextureDesc& desc) {
         return nullptr;
     }
     if (Trace() && desc.renderTarget &&
-        (desc.format == PixFmt::B5G6R5 || (desc.width == 512 && desc.height == 512))) {
+        (desc.format == PixFmt::B5G6R5 || (desc.width == 512 && desc.height == 512) ||
+         (desc.width == 256 && desc.height == 256))) {
         TraceEvent("render target %ux%u levels %u chosen PixFmt %d, MTLPixelFormat %d%s", desc.width, desc.height, desc.levels,
                    (int)desc.format, (int)made.pixelFormat, desc.format == PixFmt::B5G6R5 ? " (B5G6R5)" : "");
     }
@@ -120,6 +121,13 @@ Texture* TextureCreate(Device* d, const TextureDesc& desc) {
     t->isDepth = desc.format == PixFmt::Depth32Stencil8 || desc.format == PixFmt::Depth16;
     t->hasStencil = desc.format == PixFmt::Depth32Stencil8;
     t->hasAlpha = desc.swizzle != Swizzle::AlphaOne;
+    if (desc.renderTarget && !t->isDepth) {
+        // A new render target's contents are undefined in Direct3D, and the game reads texels it never wrote (the
+        // glow blur's StretchRect of the 255 x 255 rectangle samples the 256th column). Starting from zero is what
+        // DXVK on MoltenVK gives; the clear becomes the first pass's load action.
+        t->clearColor = true;
+        t->color = MTLClearColorMake(0.0, 0.0, 0.0, 0.0);
+    }
     return t;
 }
 

@@ -1,0 +1,18 @@
+9000 key enter
+12000 key enter
+18000 key down
+20000 key enter
+30000 shot build/det/@T@_pre.bmp
+38000 key down
+39000 key enter
+52000 shot build/det/@T@_tw0.bmp
+54000 key down
+55000 key down
+56000 key down
+57000 key down
+58000 key down
+60000 key enter
+72000 shot build/det/@T@_sw1.bmp
+76000 shot build/det/@T@_sw2.bmp
+80000 shot build/det/@T@_sw3.bmp
+84000 quit
