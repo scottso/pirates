@@ -656,6 +656,13 @@ void Sound3D::UpdateVelocity(float elapsed) {
     if (!HasFlags(SPF_Position)) {
         return;
     }
+#ifdef PIRATES_BUGFIX
+    // Two updates within one millisecond: the original divided by zero, a NaN velocity for a still sound and an
+    // infinite one for a moving one, which Miles' Doppler turns into four times the pitch. The last velocity stands.
+    if (elapsed <= 0.0f) {
+        return;
+    }
+#endif
     Sound3DSettings& settings = m_params.settings;
     NiPoint3 moved = settings.position - settings.lastPosition;
     float perMillisecond = 1.0f / (elapsed * 1000.0f);

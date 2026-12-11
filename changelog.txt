@@ -1,5 +1,12 @@
 Sid Meier's Pirates! rebuild: everything that differs from the original game (newest first).
 
+== 1.2.4 (2026-12-10) ==
+
+Fixes (always on)
+- Sounds start as soon after the game plays them as they did before 1.2.3: the longer mix-ahead did not fix the crackles it was meant for, so it is undone.
+- Fixed the game's sound clock going wrong when Windows has been running for days (Fast Startup keeps that time across shutdowns): after about a week, sounds that move, fade or repeat were updated with times that jumped back and forth. A bug in the original game too. (game)
+- Fixed a sound attached to a moving ship jumping to four times its pitch for an instant now and then. (game)
+
 == 1.2.3 (2026-12-10) ==
 
 Fixes (always on)

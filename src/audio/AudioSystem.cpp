@@ -20,7 +20,11 @@ void AudioSettings::Reset() {
     m_unused0B = true;
     m_unused0C = true;
     m_unused0D = true;
+#ifdef PIRATES_BUGFIX
+    m_clock = 0;
+#else
     m_clock = 0.0f;
+#endif
     m_time = 0.0f;
     m_unused09 = false;
     m_unused0A = false;
@@ -162,7 +166,11 @@ bool AudioSystem::Init(const AudioSettings* settings) {
     ResetMusic();
     m_settings.m_time = 0.0f;
     m_initialised = true;
+#ifdef PIRATES_BUGFIX
+    m_settings.m_clock = timeGetTime();
+#else
     m_settings.m_clock = timeGetTime() * 0.001f;
+#endif
     AudioReport("Successfully initialized audio system.");
     return true;
 }
@@ -206,8 +214,18 @@ void AudioSystem::Update() {
     if (!CheckInitialised()) {
         return;
     }
+#ifdef PIRATES_BUGFIX
+    // The original kept the clock as float seconds of timeGetTime, the time since Windows started. A float has 24 bits:
+    // after about 8 days that is 31 ms steps, after 24 days 125 ms, so elapsed came out 0 or negative on a third of
+    // the updates (the sounds' moves and velocities, every fade). Fast startup keeps Windows' uptime across shutdowns.
+    // Whole milliseconds since the last update instead; the unsigned difference also survives timeGetTime's wrap.
+    DWORD now = timeGetTime();
+    float elapsed = (now - m_settings.m_clock) * 0.001f;
+    m_settings.m_clock = now;
+#else
     float elapsed = (float)(timeGetTime() * 0.001 - m_settings.m_clock);
     m_settings.m_clock += elapsed;
+#endif
     if (!m_settings.m_paused) {
         m_settings.m_time += elapsed;
     }

@@ -26,7 +26,11 @@ struct AudioSettings {
 
     void Reset();
 
+#ifdef PIRATES_BUGFIX
+    DWORD m_clock;  // timeGetTime at the last update
+#else
     float m_clock;  // seconds of timeGetTime at the last update
+#endif
     float m_time;   // seconds the system has run unpaused (AudioSystem::GetTime)
     bool m_use3D;   // a 3D provider and a listener
     bool m_unused09;

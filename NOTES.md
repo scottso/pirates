@@ -4241,7 +4241,7 @@ The user: ship "clean" keypad faces and draw the bound keys where the digits wer
 - Data: every step animation is 2.000 s (3/4) or 2.700 s (4/4) (Player_Character*.kf text keys), so `timeMs` is the
   bar on that length. The 12 tracks' cue spacing is 356 to 536 ms. Flourish windows in music ms: after the downbeat
   146-161 (Apprentice, 3/4) down to 63-90 (Swashbuckler); before it 73-80 down to 11-15. The music position is
-  read by the audio thread every ~31 ms and is the mixed position: 6.6 mixes ~95 ms ahead, ours 6 x 11.6 ms (12 since 1.2.3, 2026-12-10: crackles).
+  read by the audio thread every ~31 ms and is the mixed position: 6.6 mixes ~95 ms ahead, ours 6 x 11.6 ms (12 in 1.2.3 only, reverted: it did not fix the crackles).
 - Modern: the dance reads `GetReportedPositionNowMs` (audio/AudioSystem.h), the last position plus the time since
   it was read, held after 50 ms. Gameplay fixes: `FIX_DanceHeardBeat` (judge at `AIL_digital_latency` +
   `[Modern] DanceAudioOffset` later), `FIX_DanceLateFlourish` (the late window wants `nextStep`, not the ending
