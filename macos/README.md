@@ -7,6 +7,36 @@ Mac-only pieces of the native macOS (arm64) build; plan: `docs/features/macos_po
 - Meson options used (as the Linux Dockerfile's DXVK block, plus a Homebrew prefix): `meson setup b --buildtype=release --prefix=<prefix> --libdir=lib -Dnative_sdl3=enabled -Dnative_sdl2=disabled -Dnative_glfw=disabled -Denable_d3d8=false -Denable_d3d9=true -Denable_d3d10=false -Denable_d3d11=false -Denable_dxgi=false`, then `ninja -C b install`. The spike used the Homebrew prefix `/opt/homebrew`, with SDL3, MoltenVK 1.4.2 and vulkan-loader 1.4.363 from Homebrew.
 - `deps/build-deps.sh` builds the prebuilt libraries (SDL3, FFmpeg, vkd3d-shader, MoltenVK, Vulkan loader) into `third_party/macos-arm64/`. DXVK is not among them: `build.py --mac` runs `deps/build-deps.sh dxvk`, which builds it from the pinned commit + this patch into `build/macos-deps/dxvk`, rebuilding only when the patch, the pin, the recipe or SDL3 changes (first build needs network, git, meson, ninja, glslang).
 
+## Build and run
+
+Needs an Apple Silicon Mac, Xcode with its Metal toolchain (`xcodebuild -downloadComponent MetalToolchain`), Homebrew `bison`, and the game's assets from your own install (a folder with `Assets/Pak0.FPK`).
+
+```sh
+python3 build.py --mac                                   # DXVK renderer (default for now) -> build/macos/pirates64
+BUILD_DIR=build/macos-metal CMAKE_ARGS=-DPIRATES_MAC_RENDERER=metal python3 build.py --mac   # Metal renderer -> build/macos-metal/pirates64
+macos/run.sh                                             # run the DXVK build; BUILD_DIR=build/macos-metal macos/run.sh for Metal
+```
+
+`macos/run.sh [options]` is the development launcher (not an app bundle): it sets the renderer's environment, enters the game folder and runs `pirates64` with your options. Game folder: `PIRATES_GAME_DIR`, else the current directory if it has `Assets/Pak0.FPK` (`run.sh` defaults it to the repository root), else `GameFolder` in the config, else a folder picker. Settings and saves are in `~/Library/Application Support/pirates64/` (`Config.ini`, `KeyMap.ini`, saves). `SDL_AUDIO_DRIVER=dummy` mutes a run. `PIRATES64_DEBUG=1` prints the launcher's debug output.
+
+### Command-line options
+
+Options are `/name` or `/name=value` (a slash, not a dash), as in the original.
+
+| Option | Effect |
+|---|---|
+| `/SAFEMODE` | Resets the window size to the default (800x600) and rewrites `Config.ini` with it |
+| `/R<n>` | Remark (log) output at level `n` (0-3) for every group, to the log; `/R<n>:<group>` for one group |
+| `/FXSLOAD="<file>"` | Loads that save game at start |
+| `/Si<name>` / `/So<name>` | Plays back / records an input log (three-character option, then the file name, in the user folder) |
+| `/BREAK=<n>` | Read and ignored |
+| `/headlesstest` | Test runs: windowed, hidden window, no single-instance check, no cursor clipping. Used by `macos/tests/headless/run.sh` |
+| `/script=<file>` | With `/headlesstest`: a script of timed actions (`<ms> key|hold|click|move|wheel|char|pad|stick|trigger|shot <file>|cmd <text>|quit`; see the headers of `macos/tests/headless/*.txt`). A relative path is the launch folder's |
+| `/mode=<name>` | With `/headlesstest`: takes a main menu entry at once: `duel`, `sneak`, `shipbattle`, `dance`, `landbattle`, `quickstart`, `pedia` |
+| `/seed=<n>` | With `/headlesstest`: a simulated clock and the game's RNG seeded from `n`, so runs repeat |
+
+Environment (also see "Renderer option"): `PIRATES_GAME_DIR`, `PIRATES64_DOCUMENTS` (the folder for saves and config, instead of the user folder), `SDL_AUDIO_DRIVER`, `PIRATES64_DEBUG`, `DXVK_LOG_PATH` and `DXVK_SHADER_CACHE_PATH` (DXVK build), the `PIRATES_D3D9METAL_*` variables (Metal build, below). Window size, full screen mode, render scale and the rest are in `Config.ini` and the Options screen. Scripted scene runs: `macos/tests/headless/run.sh <scene> <tag> [build dir] [seed]`.
+
 ## Building
 
 `python build.py --mac` prepares the engine working copy `build/gamebryo/src` (port.py prepare, the Linux patch, the macOS patch) and records a hash of its inputs (those patches and the two scripts) in `build/gamebryo/src.stamp`; when the hash differs, or there is no stamp, it prints a `working copy is stale` line and re-prepares (any hand edits in `src` are lost; save them first with `enginepatch.py save-mac`). Extra arguments go to the build tool; `CMAKE_ARGS` adds cmake options, `-DPIRATES_MAC_DEPS=<dir>` moves the third-party prefix). `macos/CMakeLists.txt` is the Linux build's (`linux/CMakeLists.txt`) with Apple clang, arm64, deployment target 12.0 and `PIRATES_MACOS`; both include `linux/common.cmake` and build `linux/winshim`, `d3dx`, `miles` and `bink` as they are (their CMake files branch on `APPLE` where ld64 differs). `compat/pirates_macos.h` is the force-included prefix header (it includes `linux/compat/pirates_linux.h`). Prerequisites: Homebrew `bison`, `macos/deps/wine-headers.sh`, the libraries under `third_party/macos-arm64/<SDL3|ffmpeg|vkd3d-shader|moltenvk|vulkan-loader>/{include,lib}`, and meson, ninja and glslang for DXVK (built into `build/macos-deps/dxvk`; `-DDXVK_PREFIX=<dir>` through `CMAKE_ARGS` overrides) (a missing one is taken from Homebrew's prefix for headers and dylibs).

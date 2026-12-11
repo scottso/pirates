@@ -217,7 +217,7 @@ User: "Then merge, ok?" (scottso's native macOS arm64 build, PR #3), with its ch
 User, 2026-12-09: a native Metal renderer. Decided:
 
 - **Our own D3D9 subset on Metal** (`macos/d3d9metal`, `libd3d9metal.dylib`, only `Direct3DCreate9` exported), not `NiMetalRenderer`: the engine, the NSB and `.fx` libraries, Wine D3DX and every game call site stay unchanged; Windows and Linux are untouched. This supersedes the 2026-12-08 `NiMetalRenderer` note.
-- **DXVK stays a build option** (`PIRATES_MAC_RENDERER=dxvk|metal`, default `dxvk`) until Metal has parity; then the default flips and DXVK, MoltenVK and the Vulkan loader are removed from the Mac build (M6).
+- **DXVK stays a build option** (`PIRATES_MAC_RENDERER=dxvk|metal`, default `dxvk`) until Metal has parity; then, per 2026-12-10 below, the order is: M5, a Metal-only upstream PR from `macos-metal-pr`, M6 (default flips on `macos-metal`, DXVK selectable), M7, M8 (DXVK removed from `macos-metal`).
 - **Nothing shader-related is checked in.** The backend's own shaders are `.metal` source compiled to a `.metallib` at build time (builders need the Metal toolchain; configure fails with the download command); the game's shaders are translated from the player's install at load time, compiled at run time and cached as generated MSL under `~/Library/Caches/pirates64/d3d9metal/`.
 - **Objective-C++ with ARC** for the Metal side (no metal-cpp dependency; ARC for the retain/release the lifetime model depends on); the Direct3D side is plain C++ with Wine's headers, in separate files, because Objective-C's `BOOL` collides with Wine's.
 - **Fixed function is a precompiled uber-shader** in the metallib, specialised with Metal function constants, ported from DXVK's fixed-function shaders with attribution (zlib).
@@ -236,3 +236,7 @@ DXVK on macOS draws far sea at the top of the duel view where Metal draws sky (M
 ## 2026-12-10: fast-math on for translated pixel shaders (macOS Metal)
 
 User: turn fast-math on for the translated pixel shaders, vertex shaders stay off. Interim: the pixel shaders' run-time fog, alpha-test and projection tests are slow without it (ship battle 5K, mean GPU ms 1.13 -> 0.74; 0.58 with the tests removed); the specialised shaders of M7 (GPU optimization, the plan's last phase) replace it. Details: `macos_port.md`, "Pixel shader fast-math".
+
+## 2026-12-10: M5 closed, phases reordered (macOS Metal)
+
+User: "frame time at or below DXVK's" and the picture check (all scenes, with and without fast-math and against DXVK) move from M5 to M7 (GPU optimization); the picture is accepted as close enough for now. After M5 comes a Metal-only upstream PR from a separate branch, `macos-metal-pr`, with DXVK removed from the Mac build there; then on `macos-metal` M6 makes Metal the default and keeps DXVK selectable, M7 is GPU optimization, M8 (the very last) removes DXVK from `macos-metal`. Until then `macos-metal` keeps DXVK for development comparisons only.
