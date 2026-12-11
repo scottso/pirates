@@ -42,7 +42,8 @@ struct Texture {
 };
 
 struct Shader {
-    id<MTLLibrary> library = nil;
+    id<MTLLibrary> library = nil;    // set by the compile handler: read only after Finish
+    dispatch_group_t compiled = nil; // left when the library is built (newLibraryWithSource runs in the background)
     std::string entry;
     id<MTLFunction> function = nil;  // a vertex shader's; a pixel shader's are specialised per draw state
     std::unordered_map<uint32_t, id<MTLFunction>> specialised;  // by PixelSpec
@@ -186,6 +187,8 @@ void FlushPendingClear(Device* d, Texture* texture);
 void ForgetTexture(Device* d, Texture* texture);
 
 // shader.mm
+// The vertex shader's function, made at first use (waits for the library).
+id<MTLFunction> VertexFunction(Device* d, Shader* shader);
 // The pixel shader's function for a draw state (PixelSpec), built at first use.
 id<MTLFunction> PixelFunction(Device* d, Shader* shader, uint32_t spec);
 

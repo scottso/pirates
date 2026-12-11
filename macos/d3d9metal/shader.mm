@@ -237,36 +237,59 @@ bool ShaderCreate(Device* d, const uint32_t* tokens, size_t count, Sm1Result* re
         if (result->stage == Sm1Stage::Pixel) {
             compile.preprocessorMacros = @{@"SM1_SPECIALISED" : @1};
         }
-        NSError* nsError = nil;
-        id<MTLLibrary> library = [d->device newLibraryWithSource:[NSString stringWithUTF8String:result->msl.c_str()]
-                                                         options:compile
-                                                           error:&nsError];
-        if (library == nil) {
-            *error = std::string("MSL compile: ") + nsError.localizedDescription.UTF8String;
-            return false;
-        }
         std::unique_ptr<Shader> made(new Shader());
-        made->library = library;
         made->entry = result->entry;
         made->coordMask = result->coordMask;
-        if (result->stage == Sm1Stage::Vertex) {
-            made->function = [library newFunctionWithName:[NSString stringWithUTF8String:result->entry.c_str()]];
-        }
-        // A pixel shader's functions are made per draw state (PixelFunction); only the entry point is checked here
-        if (result->stage == Sm1Stage::Vertex ? made->function == nil
-                                              : ![library.functionNames containsObject:[NSString stringWithUTF8String:result->entry.c_str()]]) {
-            *error = "MSL entry point " + result->entry + " missing";
-            return false;
-        }
+        // The compile (Apple's compiler, 8-13 ms each) runs in the background; the first draw that needs the shader
+        // waits for it (Finish). The handler touches only this shader and the log.
+        Shader* raw = made.get();
+        made->compiled = dispatch_group_create();
+        dispatch_group_enter(made->compiled);
+        dispatch_group_t group = made->compiled;
+        [d->device newLibraryWithSource:[NSString stringWithUTF8String:result->msl.c_str()]
+                                options:compile
+                      completionHandler:^(id<MTLLibrary> library, NSError* nsError) {
+                          if (library == nil) {
+                              Log("MSL compile: %s", nsError.localizedDescription.UTF8String);
+                          }
+                          raw->library = library;
+                          dispatch_group_leave(group);
+                      }];
         made->id = g_nextId++;
         *shader = made.release();
     }
-    d->stats.shaderCompileSeconds += Now() - translated;
     d->stats.shadersCreated++;
     return true;
 }
 
+// Waits for the shader's library (once); false when it did not build.
+static bool Finish(Device* d, Shader* shader) {
+    if (shader->compiled != nil) {
+        double begin = Now();
+        dispatch_group_wait(shader->compiled, DISPATCH_TIME_FOREVER);
+        shader->compiled = nil;
+        if (d != nullptr) {
+            d->stats.shaderCompileSeconds += Now() - begin;
+        }
+        if (shader->library != nil && ![shader->library.functionNames containsObject:[NSString stringWithUTF8String:shader->entry.c_str()]]) {
+            Log("MSL entry point %s missing", shader->entry.c_str());
+            shader->library = nil;
+        }
+    }
+    return shader->library != nil;
+}
+
+id<MTLFunction> VertexFunction(Device* d, Shader* shader) {
+    if (shader->function == nil && Finish(d, shader)) {
+        shader->function = [shader->library newFunctionWithName:[NSString stringWithUTF8String:shader->entry.c_str()]];
+    }
+    return shader->function;
+}
+
 id<MTLFunction> PixelFunction(Device* d, Shader* shader, uint32_t spec) {
+    if (!Finish(d, shader)) {
+        return nil;
+    }
     auto found = shader->specialised.find(spec);
     if (found != shader->specialised.end()) {
         return found->second;
@@ -286,6 +309,9 @@ id<MTLFunction> PixelFunction(Device* d, Shader* shader, uint32_t spec) {
 }
 
 void ShaderDestroy(Device*, Shader* shader) {
+    if (shader != nullptr) {
+        Finish(nullptr, shader);   // the handler holds a pointer to it
+    }
     delete shader;
 }
 

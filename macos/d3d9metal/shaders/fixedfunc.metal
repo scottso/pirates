@@ -254,15 +254,17 @@ static inline Lit computeLighting(thread const VertexIn& v, float4 viewPos, floa
     if (bits(VS_FLAGS, 8, 1) == 0) {
         return result;
     }
-    const uint lightCount = bits(VS_FLAGS, 20, 4);
     const bool localViewer = bits(VS_FLAGS, 10, 1) != 0;
     const float power = c.materialEmissive.w;
     float4 diffuseValue = float4(0.0);
     float4 specularValue = float4(0.0);
     float4 ambientValue = float4(0.0);
-    for (uint i = 0; i < lightCount; i++) {
+    for (uint i = 0; i < FF_LIGHTS; i++) {
         constant FFLight& light = c.lights[i];
         const uint type = uint(light.params0.x);
+        if (type == 0u) {
+            break;  // the enabled lights fill the slots from 0; a zero type ends the list
+        }
         const float range = light.params0.y;
         const float falloff = light.params0.z;
         const float theta = light.params0.w;

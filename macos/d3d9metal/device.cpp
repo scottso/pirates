@@ -140,7 +140,7 @@ D3D9Device::~D3D9Device() {
     m_link->metal = nullptr;
     if (m_metal != nullptr) {
         mtl::Stats stats = mtl::GetStats(m_metal);
-        Log("shaders: %llu created, translate %.3f s (%llu cache hits, %llu written), compile %.3f s",
+        Log("shaders: %llu created, translate %.3f s (%llu cache hits, %llu written), waited for compiles %.3f s",
             (unsigned long long)stats.shadersCreated, stats.shaderTranslateSeconds,
             (unsigned long long)stats.shaderCacheHits, (unsigned long long)stats.shaderCacheWrites,
             stats.shaderCompileSeconds);

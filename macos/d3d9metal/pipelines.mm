@@ -197,7 +197,7 @@ id<MTLRenderPipelineState> GetPipeline(Device* d, const DrawCall& draw, Texture*
     if (found != d->pipelines.end()) {
         return found->second;
     }
-    id<MTLFunction> vertex = draw.vs != nullptr ? draw.vs->function
+    id<MTLFunction> vertex = draw.vs != nullptr ? VertexFunction(d, draw.vs)
         : SpecialisedFunction(d, "ffVertex", draw.key.vs, 0, FF_VS_WORDS, d->vertexFunctions);
     id<MTLFunction> fragment = draw.ps != nullptr ? PixelFunction(d, draw.ps, key.pixelSpec)
         : SpecialisedFunction(d, "ffFragment", draw.key.ps, FF_VS_WORDS, FF_PS_WORDS, d->fragmentFunctions);

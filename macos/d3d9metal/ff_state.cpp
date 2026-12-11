@@ -96,18 +96,6 @@ bool InvertMatrix(const D3DMATRIX& in, D3DMATRIX* out) {
     return true;
 }
 
-unsigned EnabledLightCount(const DeviceState& state) {
-    unsigned count = 0;
-    for (const auto& lightAt : state.lights) {
-        const LightEntry& entry = lightAt.second;
-        // Lights with a type Direct3D does not know are enabled but have no effect.
-        if (entry.enabled && entry.light.Type >= D3DLIGHT_POINT && entry.light.Type <= D3DLIGHT_DIRECTIONAL) {
-            if (++count == FF_LIGHTS) break;
-        }
-    }
-    return count;
-}
-
 uint64_t HashKey(const FFKey& key, bool vertexSide) {
     uint64_t hash = 1469598103934665603ull ^ (vertexSide ? 1 : 2);
     unsigned count = vertexSide ? FF_VS_WORDS : FF_PS_WORDS;
@@ -177,7 +165,6 @@ void BuildFFKey(const DeviceState& state, const VertexFlags& vertex, unsigned te
         flags |= source(rs[D3DRS_AMBIENTMATERIALSOURCE]) << 14;
         flags |= source(rs[D3DRS_SPECULARMATERIALSOURCE]) << 16;
         flags |= source(rs[D3DRS_EMISSIVEMATERIALSOURCE]) << 18;
-        flags |= EnabledLightCount(state) << 20;
     }
     if (!posT) {
         // Vertex blending (DXVK UpdateFixedFunctionVS): weights need a vertex that has them; D3DVBF_0WEIGHTS only works

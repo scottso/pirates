@@ -140,7 +140,7 @@ int main() {
         CHECK(SameKey(a.key, b.key), "light parameters changed the key");
         CHECK(memcmp(&a.constants, &b.constants, sizeof(FFConstants)) != 0, "light parameters did not reach the constants");
     }
-    // The light count is the key; the type is not (a dynamic loop on a constant).
+    // The light count and types are data, not key: the shader stops at the first slot with type 0.
     {
         DeviceState t = s;
         Light(&t, 0, D3DLIGHT_POINT, true);
@@ -151,19 +151,29 @@ int main() {
         Light(&u, 1, D3DLIGHT_DIRECTIONAL, true);
         Light(&u, 5, D3DLIGHT_DIRECTIONAL, true);
         Built other = Build(u, kLitVertex);
-        CHECK(!SameKey(base.key, one.key), "one light did not change the key");
-        CHECK(!SameKey(one.key, two.key), "two lights did not change the key");
+        CHECK(SameKey(base.key, one.key), "one light changed the key");
+        CHECK(SameKey(one.key, two.key), "two lights changed the key");
         CHECK(SameKey(two.key, other.key), "light types or slots changed the key");
-        CHECK((two.key.vs[0] >> 20 & 15) == 2, "light count is %u", two.key.vs[0] >> 20 & 15);
-        // A disabled light, and a light of an unknown type, are not counted.
+        CHECK(one.constants.lights[0].params0.v[0] == (float)D3DLIGHT_POINT && one.constants.lights[1].params0.v[0] == 0.0f,
+              "one light: the list does not end after slot 0");
+        CHECK(two.constants.lights[0].params0.v[0] != 0.0f && two.constants.lights[1].params0.v[0] != 0.0f &&
+                  two.constants.lights[2].params0.v[0] == 0.0f,
+              "two lights: slots 0 and 1 are not the only ones set");
+        // A disabled light, and a light of an unknown type, are not in the list.
         DeviceState v = s;
         Light(&v, 0, D3DLIGHT_POINT, false);
         Light(&v, 1, (D3DLIGHTTYPE)9, true);
-        CHECK(SameKey(Build(v, kLitVertex).key, base.key), "disabled or unknown lights changed the key");
+        Built none = Build(v, kLitVertex);
+        CHECK(SameKey(none.key, base.key), "disabled or unknown lights changed the key");
+        CHECK(none.constants.lights[0].params0.v[0] == 0.0f, "a disabled or unknown light is in the list");
         // At most eight.
         DeviceState w = s;
         for (unsigned i = 0; i < 12; i++) Light(&w, i, D3DLIGHT_POINT, true);
-        CHECK((Build(w, kLitVertex).key.vs[0] >> 20 & 15) == FF_LIGHTS, "more than eight lights");
+        Built many = Build(w, kLitVertex);
+        CHECK(SameKey(many.key, base.key), "twelve lights changed the key");
+        unsigned filled = 0;
+        for (unsigned i = 0; i < FF_LIGHTS; i++) filled += many.constants.lights[i].params0.v[0] != 0.0f;
+        CHECK(filled == FF_LIGHTS, "twelve lights fill %u slots", filled);
     }
     // Lighting off, or pre-transformed vertices, leave the light state out of the key.
     {
@@ -291,9 +301,9 @@ int main() {
             }
         }
         std::printf("  %u states, %zu distinct keys\n", states, keys.size());
-        // Lit formats (3 of them, one with blending): 6 light counts x 3 fog x 2 alpha test x 3 ops = 108 each; the
-        // pre-transformed one has no lights: 18. The colour constants, alpha reference and fog range add nothing.
-        CHECK(keys.size() == 3 * 108 + 18, "%zu keys", keys.size());
+        // 4 formats x 3 fog x 2 alpha test x 3 ops = 72. The light count, colour constants, alpha reference and fog
+        // range add nothing.
+        CHECK(keys.size() == 4 * 18, "%zu keys", keys.size());
     }
     std::printf("ffkeycheck: %d checks, %d failures\n", g_checks, g_failures);
     return g_failures == 0 ? 0 : 1;

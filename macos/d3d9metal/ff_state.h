@@ -12,8 +12,6 @@ namespace d3d9metal {
 D3DMATRIX MultiplyMatrices(const D3DMATRIX& a, const D3DMATRIX& b);
 // The general 4x4 inverse; false (and the identity) for a singular matrix.
 bool InvertMatrix(const D3DMATRIX& in, D3DMATRIX* out);
-// How many enabled lights the shader gets (valid types only, at most FF_LIGHTS).
-unsigned EnabledLightCount(const DeviceState& state);
 
 struct FFBuild {
     unsigned activeStages;       // stages that run (the chain ends at the first disabled one)

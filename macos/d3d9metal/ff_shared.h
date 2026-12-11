@@ -13,7 +13,7 @@
 //          (D3DFOG_*), 6 range fog, 7 vertex has a fog coordinate, 8 lighting, 9 normalize normals, 10 local viewer,
 //          11 specular enabled, 12-13 diffuse / 14-15 ambient / 16-17 specular / 18-19 emissive material source
 //          (0 material, 1 vertex colour 0, 2 vertex colour 1; already resolved against COLORVERTEX and the vertex
-//          format), 20-23 enabled light count (0-8), 24 vertex blend, 25-26 vertex blend weights (0-3), 27 indexed
+//          format), 20-23 unused (the light count is data: see lights[]), 24 vertex blend, 25-26 vertex blend weights (0-3), 27 indexed
 //          vertex blend
 //   vs[1..8] per texture stage: bits 0-2 texcoord index, 3-5 TCI (0 pass-through, 1 camera normal, 2 camera position,
 //          3 reflection vector, 4 sphere map), 6-8 transform count (D3DTTFF_COUNTn), 9 projected
@@ -79,7 +79,7 @@ struct FFConstants {
     ffvec4 materialSpecular;
     ffvec4 materialEmissive;       // w: specular power
     ffvec4 globalAmbient;
-    FFLight lights[FF_LIGHTS];
+    FFLight lights[FF_LIGHTS];     // enabled lights from slot 0, types 1-3; params0.x == 0 ends the list (not part of the key)
 };
 
 #ifndef __METAL_VERSION__

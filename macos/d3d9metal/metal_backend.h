@@ -83,8 +83,9 @@ const void* BufferData(const Buffer* buffer);
 // ---- Shaders ---------------------------------------------------------------------------------------------------
 
 // Translates a vs_1_x / ps_1_x token stream, compiles it (MSL 2.4, no fast math) and keeps the generated source in the
-// runtime cache (~/Library/Caches/pirates64/d3d9metal/, PIRATES_D3D9METAL_CACHE=0 turns the cache off). On success
-// *result describes what the function needs and *shader is the compiled function; false with *error otherwise.
+// runtime cache (~/Library/Caches/pirates64/d3d9metal/, PIRATES_D3D9METAL_CACHE=0 turns the cache off). The library is
+// compiled in the background; a translation error returns false with *error, a compile error shows at the first draw
+// that uses the shader (the draw is skipped).
 bool ShaderCreate(Device* device, const uint32_t* tokens, size_t count, Sm1Result* result, Shader** shader,
                   std::string* error);
 void ShaderDestroy(Device* device, Shader* shader);
