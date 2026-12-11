@@ -97,6 +97,7 @@ Device* Create(void* sdlWindow, int width, int height, unsigned presentInterval,
         SetError(error, errorSize, "d3d9metal.metallib not found (build it with the Metal toolchain; PIRATES_D3D9METAL_LIB)");
         return nullptr;
     }
+    Prewarm(d.get());
     d->view = SDL_Metal_CreateView(d->window);
     if (d->view == nullptr) {
         SetError(error, errorSize, SDL_GetError());

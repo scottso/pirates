@@ -189,7 +189,126 @@ void SetFormats(MTLRenderPipelineDescriptor* descriptor, Texture* color, Texture
     }
 }
 
+// PIRATES_D3D9METAL_KEYS=<file>: appends the row (prewarm.inc's format) of each new fixed-function pipeline, to record the
+// list below. Row: 10 vertex words, 17 pixel words, element count, 4 numbers per element, 8 strides, then colour format,
+// depth format, blend enable, srcColor, dstColor, opColor, srcAlpha, dstAlpha, opAlpha, write mask, target has alpha (hex).
+void RecordKey(const FFKey& key, const VertexLayout& layout, const PsoKey& pso) {
+    static FILE* file = getenv("PIRATES_D3D9METAL_KEYS") != nullptr ? fopen(getenv("PIRATES_D3D9METAL_KEYS"), "a") : nullptr;
+    if (file == nullptr) {
+        return;
+    }
+    for (uint32_t w : key.vs) fprintf(file, "%x ", w);
+    for (uint32_t w : key.ps) fprintf(file, "%x ", w);
+    fprintf(file, "%x ", layout.count);
+    for (unsigned i = 0; i < layout.count; i++) {
+        const VertexElement& e = layout.elements[i];
+        fprintf(file, "%x %x %x %x ", (unsigned)e.attr, (unsigned)e.stream, (unsigned)e.offset, (unsigned)e.format);
+    }
+    for (uint32_t s : layout.strides) fprintf(file, "%x ", s);
+    for (unsigned v : {pso.colorFormat, pso.depthFormat, pso.blendEnable, pso.srcColor, pso.dstColor, pso.opColor, pso.srcAlpha,
+                       pso.dstAlpha, pso.opAlpha, pso.writeMask, pso.targetHasAlpha}) {
+        fprintf(file, "%x ", v);
+    }
+    fprintf(file, "\n");
+    fflush(file);
+}
+
+MTLRenderPipelineDescriptor* FixedPipelineDescriptor(id<MTLFunction> vertex, id<MTLFunction> fragment, const VertexLayout& layout,
+                                                     Texture* color, Texture* depth, const PsoKey& key) {
+    MTLRenderPipelineDescriptor* descriptor = [MTLRenderPipelineDescriptor new];
+    descriptor.vertexFunction = vertex;
+    descriptor.fragmentFunction = fragment;
+    descriptor.vertexDescriptor = MakeVertexDescriptor(layout);
+    SetFormats(descriptor, color, depth);
+    SetBlend(descriptor.colorAttachments[0], key);
+    return descriptor;
+}
+
 }  // namespace
+
+static const char kPrewarmRows[] =
+#include "prewarm.inc"
+    ;
+
+// The first run on a machine pays Apple's compile for every new fixed-function state in the middle of a frame (about
+// 4 + 2 ms of specialisation and 5 to 12 ms for the pipeline, several per transition). One background thread builds the
+// pipelines the game is known to use from kPrewarmRows, so that its compiler cache has them, and drops them: the draw
+// path still makes its own, from the cache, in about 0.1 ms. Nothing is handed over, so drawing cannot change. A row that
+// no longer matches only wastes background work. Captures the device and library, never the Device.
+void Prewarm(Device* d) {
+    if (getenv("PIRATES_D3D9METAL_NOPREWARM") != nullptr) {
+        return;
+    }
+    id<MTLDevice> device = d->device;
+    id<MTLLibrary> library = d->library;
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        @autoreleasepool {
+            std::unordered_map<std::string, id<MTLFunction>> functions;
+            auto specialised = [&](const char* name, const uint32_t* words, unsigned first, unsigned count) {
+                std::string tag(name);
+                tag.append((const char*)words, count * sizeof(uint32_t));
+                id<MTLFunction> function = functions[tag];
+                if (function == nil) {
+                    MTLFunctionConstantValues* values = [MTLFunctionConstantValues new];
+                    for (unsigned i = 0; i < count; i++) {
+                        [values setConstantValue:&words[i] type:MTLDataTypeUInt atIndex:first + i];
+                    }
+                    function = [library newFunctionWithName:[NSString stringWithUTF8String:name] constantValues:values error:nil];
+                    functions[tag] = function;
+                }
+                return function;
+            };
+            const char* cursor = kPrewarmRows;
+            while (*cursor != 0) {
+                @autoreleasepool {
+                    char* end = nullptr;
+                    auto read = [&]() {
+                        uint32_t v = (uint32_t)strtoul(cursor, &end, 16);
+                        cursor = end;
+                        return v;
+                    };
+                    FFKey key;
+                    VertexLayout layout;
+                    PsoKey pso;
+                    memset(&layout, 0, sizeof(layout));
+                    memset(&pso, 0, sizeof(pso));
+                    for (uint32_t& w : key.vs) w = read();
+                    for (uint32_t& w : key.ps) w = read();
+                    layout.count = read();
+                    if (layout.count > AttrCount) {
+                        break;
+                    }
+                    for (unsigned i = 0; i < layout.count; i++) {
+                        VertexElement& e = layout.elements[i];
+                        e.attr = read();
+                        e.stream = read();
+                        e.offset = read();
+                        e.format = (VtxFmt)read();
+                    }
+                    for (uint32_t& s : layout.strides) s = read();
+                    for (uint8_t* v : {&pso.colorFormat, &pso.depthFormat, &pso.blendEnable, &pso.srcColor, &pso.dstColor, &pso.opColor,
+                                       &pso.srcAlpha, &pso.dstAlpha, &pso.opAlpha, &pso.writeMask, &pso.targetHasAlpha}) {
+                        *v = (uint8_t)read();
+                    }
+                    while (*cursor == '\n' || *cursor == ' ') cursor++;
+                    id<MTLFunction> vertex = specialised("ffVertex", key.vs, 0, FF_VS_WORDS);
+                    id<MTLFunction> fragment = specialised("ffFragment", key.ps, FF_VS_WORDS, FF_PS_WORDS);
+                    if (vertex == nil || fragment == nil) {
+                        continue;
+                    }
+                    Texture color;
+                    Texture depth;
+                    color.format = (PixFmt)pso.colorFormat;
+                    depth.format = (PixFmt)pso.depthFormat;
+                    depth.hasStencil = depth.format == PixFmt::Depth32Stencil8;
+                    MTLRenderPipelineDescriptor* descriptor = FixedPipelineDescriptor(vertex, fragment, layout, &color,
+                                                                                      pso.depthFormat != 0 ? &depth : nullptr, pso);
+                    [device newRenderPipelineStateWithDescriptor:descriptor error:nil];
+                }
+            }
+        }
+    });
+}
 
 id<MTLRenderPipelineState> GetPipeline(Device* d, const DrawCall& draw, Texture* color, Texture* depth) {
     PsoKey key = MakePsoKey(draw, color->hasAlpha, (uint8_t)color->format, depth != nullptr ? (uint8_t)depth->format : 0);
@@ -201,14 +320,12 @@ id<MTLRenderPipelineState> GetPipeline(Device* d, const DrawCall& draw, Texture*
         : SpecialisedFunction(d, "ffVertex", draw.key.vs, 0, FF_VS_WORDS, d->vertexFunctions);
     id<MTLFunction> fragment = draw.ps != nullptr ? PixelFunction(d, draw.ps, key.pixelSpec)
         : SpecialisedFunction(d, "ffFragment", draw.key.ps, FF_VS_WORDS, FF_PS_WORDS, d->fragmentFunctions);
+    if (draw.vs == nullptr && draw.ps == nullptr) {
+        RecordKey(draw.key, draw.layout, key);
+    }
     id<MTLRenderPipelineState> state = nil;
     if (vertex != nil && fragment != nil) {
-        MTLRenderPipelineDescriptor* descriptor = [MTLRenderPipelineDescriptor new];
-        descriptor.vertexFunction = vertex;
-        descriptor.fragmentFunction = fragment;
-        descriptor.vertexDescriptor = MakeVertexDescriptor(draw.layout);
-        SetFormats(descriptor, color, depth);
-        SetBlend(descriptor.colorAttachments[0], key);
+        MTLRenderPipelineDescriptor* descriptor = FixedPipelineDescriptor(vertex, fragment, draw.layout, color, depth, key);
         NSError* error = nil;
         CFAbsoluteTime begin = CFAbsoluteTimeGetCurrent();
         state = [d->device newRenderPipelineStateWithDescriptor:descriptor error:&error];

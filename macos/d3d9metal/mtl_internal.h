@@ -194,6 +194,8 @@ id<MTLFunction> PixelFunction(Device* d, Shader* shader, uint32_t spec);
 
 // pipelines.mm
 id<MTLRenderPipelineState> GetPipeline(Device* d, const DrawCall& draw, Texture* color, Texture* depth);
+// Builds the fixed-function pipelines in prewarm.inc on a background thread, for Apple's compiler cache.
+void Prewarm(Device* d);
 id<MTLRenderPipelineState> GetUtilityPipeline(Device* d, int kind, Texture* color, Texture* depth, uint8_t writeMask);
 id<MTLDepthStencilState> GetDepthStencil(Device* d, const DepthStencilState& state, Texture* depth);
 id<MTLSamplerState> GetSampler(Device* d, const SamplerDesc& desc);
