@@ -35,7 +35,7 @@ Options are `/name` or `/name=value` (a slash, not a dash), as in the original.
 | `/mode=<name>` | With `/headlesstest`: takes a main menu entry at once: `duel`, `sneak`, `shipbattle`, `dance`, `landbattle`, `quickstart`, `pedia` |
 | `/seed=<n>` | With `/headlesstest`: a simulated clock and the game's RNG seeded from `n`, so runs repeat |
 
-Environment (also see "Renderer option"): `PIRATES_GAME_DIR`, `PIRATES64_DOCUMENTS` (the folder for saves and config, instead of the user folder), `SDL_AUDIO_DRIVER`, `PIRATES64_DEBUG`, `DXVK_LOG_PATH` and `DXVK_SHADER_CACHE_PATH` (DXVK build), the `PIRATES_D3D9METAL_*` variables (Metal build, below). Window size, full screen mode, render scale and the rest are in `Config.ini` and the Options screen. Scripted scene runs: `macos/tests/headless/run.sh <scene> <tag> [build dir] [seed]`.
+Environment (also see "Renderer option"): `PIRATES_GAME_DIR`, `PIRATES64_DOCUMENTS` (moves the saves folder; the config goes in its parent), `SDL_AUDIO_DRIVER`, `PIRATES64_DEBUG`, `DXVK_LOG_PATH` and `DXVK_SHADER_CACHE_PATH` (DXVK build), the `PIRATES_D3D9METAL_*` variables (Metal build, below). Window size, full screen mode, render scale and the rest are in `Config.ini` and the Options screen. Scripted scene runs: `macos/tests/headless/run.sh <scene> <tag> [build dir] [seed]`.
 
 ## Building
 
