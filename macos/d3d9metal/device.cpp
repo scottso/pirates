@@ -144,9 +144,10 @@ D3D9Device::~D3D9Device() {
             (unsigned long long)stats.shadersCreated, stats.shaderTranslateSeconds,
             (unsigned long long)stats.shaderCacheHits, (unsigned long long)stats.shaderCacheWrites,
             stats.shaderCompileSeconds);
-        Log("pipelines: %.3f s creating; %llu created (%llu alive), %llu vertex and %llu fragment function specialisations, %llu draws, %llu passes",
+        Log("pipelines: %.3f s creating; %llu created (%llu alive), %llu vertex and %llu fragment function specialisations, %llu translated pixel shader variants, %llu draws, %llu passes",
             stats.psoCreateSeconds, (unsigned long long)stats.psoCreated, (unsigned long long)stats.pipelineCount,
             (unsigned long long)stats.vertexFunctions, (unsigned long long)stats.fragmentFunctions,
+            (unsigned long long)stats.pixelVariants,
             (unsigned long long)stats.draws, (unsigned long long)stats.passes);
     }
     mtl::Destroy(m_metal);

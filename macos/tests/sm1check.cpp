@@ -172,6 +172,7 @@ static const char* kPassThroughPs = "ps_1_1\nmov r0, v0\n";
 
 struct Compiled {
     std::string msl, entry;
+    uint32_t coordMask = 0;
     bool ok = false;
 };
 
@@ -192,6 +193,7 @@ static Compiled Prepare(const char* source, const Sm1Options& options = Sm1Optio
     }
     c.msl = r.msl;
     c.entry = r.entry;
+    c.coordMask = r.coordMask;
     c.ok = true;
     return c;
 }
@@ -231,6 +233,7 @@ static void RunPsCase(const Compiled& vs, const PsCase& c) {
     SetDefaults(d);
     d.vsSource = vs.msl, d.vsEntry = vs.entry, d.psSource = ps.msl, d.psEntry = ps.entry;
     if (c.setup) c.setup(d);
+    d.psSpec = Sm1PixelSpec(d.psExtra, ps.coordMask);
     float out[4];
     bool discarded = false;
     std::string error;
@@ -238,6 +241,17 @@ static void RunPsCase(const Compiled& vs, const PsCase& c) {
     if (!MtlDrawPixel(d, out, &discarded, &error)) {
         ++g_failures;
         std::printf("  FAIL: %s: %s\n", c.name, error.c_str());
+        return;
+    }
+    // The shader built without the function constant (the draw state tested at run time) gives the same pixel, bit for bit
+    float generic[4];
+    bool genericDiscarded = false;
+    d.specialised = false;
+    ++g_checks;
+    if (!MtlDrawPixel(d, generic, &genericDiscarded, &error) || genericDiscarded != discarded ||
+        (!discarded && std::memcmp(out, generic, sizeof(out)) != 0)) {
+        ++g_failures;
+        std::printf("  FAIL: %s: the specialised shader (spec %04x) and the generic one differ: %s\n", c.name, d.psSpec, error.c_str());
         return;
     }
     if (discarded != c.discarded) {
@@ -337,6 +351,70 @@ static void TestPixelShaders() {
             c.setup = [](MtlDraw& d) { Set(d.psExtra.fogColor, 1, 0, 0, 0); Set(d.psExtra.fogParams, -1, 1, 0, 4); d.psExtra.misc[3] = 1; };
     for (const PsCase& c : cases) RunPsCase(vs, c);
     std::printf("  %zu cases\n", cases.size());
+}
+
+// The draw state as the function constant: every state of fog, alpha test and projection gives the generic shader's pixel
+// bit for bit, and states that cannot matter share a value
+static void TestPixelSpec() {
+    std::printf("== 2a. pixel shader specialisation (function constant)\n");
+    Compiled vs = Prepare(kPassThroughVs);
+    Compiled ps = Prepare("ps_1_1\ntex t0\nmul r0, t0, v0\n");
+    if (!vs.ok || !ps.ok) return;
+    CHECK(ps.coordMask == 1, "tex t0 reads t0's coordinates only (mask %u)", ps.coordMask);
+    Sm1PsExtra e;
+    std::memset(&e, 0, sizeof(e));
+    CHECK(Sm1PixelSpec(e, 0xff) == 0, "no state is spec 0");
+    e.misc[0] = 8;
+    CHECK(Sm1PixelSpec(e, 0xff) == 0, "alpha test ALWAYS is no test");
+    e.misc[0] = 5, e.misc[1] = 17;
+    CHECK(Sm1PixelSpec(e, 0xff) == 5u << 8, "alpha function is in bits 8-11, the reference is not in it");
+    e.misc[1] = 99;
+    CHECK(Sm1PixelSpec(e, 0xff) == 5u << 8, "alpha reference changes nothing");
+    std::memset(&e, 0, sizeof(e));
+    e.misc[2] = 0xff;
+    CHECK(Sm1PixelSpec(e, 0x3) == 3, "projected stages the shader reads: 0xff & 0x3 = 3");
+    CHECK(Sm1PixelSpec(e, 0) == 0, "no stage read: projection does not matter");
+    e.fogParams[3] = 1, e.misc[3] = 1;
+    CHECK(Sm1PixelSpec(e, 0) == 1u << 12, "vertex fog takes no depth (z flag dropped)");
+    e.fogParams[3] = 3, e.misc[3] = 0;
+    CHECK(Sm1PixelSpec(e, 0) == 3u << 12, "exp2 fog by w");
+    e.misc[3] = 1;
+    CHECK(Sm1PixelSpec(e, 0) == (3u << 12 | 1u << 15), "exp2 fog by z");
+    e.fogParams[3] = 0;
+    CHECK(Sm1PixelSpec(e, 0) == 0, "no fog: depth rule dropped");
+    int cases = 0;
+    for (uint32_t fog = 0; fog <= 4; ++fog) {
+        for (uint32_t fogZ = 0; fogZ <= 1; ++fogZ) {
+            for (uint32_t alpha = 0; alpha <= 8; ++alpha) {
+                for (uint32_t proj = 0; proj <= 1; ++proj) {
+                    if (alpha % 3 != 0 && (fog != 0 || proj != 0)) continue;   // thin the matrix: alpha functions on their own
+                    MtlDraw d;
+                    SetDefaults(d);
+                    d.vsSource = vs.msl, d.vsEntry = vs.entry, d.psSource = ps.msl, d.psEntry = ps.entry;
+                    d.textures.push_back(Tex(0, 2, 1, {.5f, .25f, .75f, .5f, .1f, .2f, .3f, .9f}));   // texel 0 alpha * v0 alpha (.8) = 102 / 255
+                    Set(d.vsConst[0], 0.5f, 0.25f, 0.5f, 2.0f);   // t0: x .5 picks texel 1, projected (x / w = .25) texel 0
+                    d.psExtra.misc[0] = alpha, d.psExtra.misc[1] = 100 + alpha * 3 % 7;
+                    d.psExtra.misc[2] = proj, d.psExtra.misc[3] = fogZ;
+                    Set(d.psExtra.fogColor, 1, 0.5f, 0, 0);
+                    Set(d.psExtra.fogParams, -1, 3, 0.4f, (float)fog);
+                    float out[4], generic[4];
+                    bool discarded = false, genericDiscarded = false;
+                    std::string error;
+                    d.psSpec = Sm1PixelSpec(d.psExtra, ps.coordMask);
+                    bool a = MtlDrawPixel(d, out, &discarded, &error);
+                    d.specialised = false;
+                    bool b = MtlDrawPixel(d, generic, &genericDiscarded, &error);
+                    ++g_checks, ++cases;
+                    if (!a || !b || discarded != genericDiscarded || (!discarded && std::memcmp(out, generic, sizeof(out)) != 0)) {
+                        ++g_failures;
+                        std::printf("  FAIL: fog %u z %u alpha %u projected %u (spec %04x): specialised and generic differ: %s\n", fog,
+                                    fogZ, alpha, proj, d.psSpec, error.c_str());
+                    }
+                }
+            }
+        }
+    }
+    std::printf("  %d states, specialised against generic\n", cases);
 }
 
 struct VsCase {
@@ -456,13 +534,57 @@ static std::vector<fs::path> FindFiles(const fs::path& dir, const char* ext1, co
     return files;
 }
 
-static int g_gamePass = 0, g_gameFail = 0, g_gameSkip = 0;
+static int g_gamePass = 0, g_gameFail = 0, g_gameSkip = 0, g_gameStates = 0;
+
+// One of the game's pixel shaders drawn in a spread of fog, alpha test and projection states, as the device builds it
+// (function constant) and without: the same pixel bit for bit. The inputs are fixed pseudo-random values.
+static bool GamePixelStates(const std::string& name, const Sm1Result& r, std::string* error) {
+    static Compiled vs = Prepare(kPassThroughVs);
+    if (!vs.ok) return false;
+    struct State { uint32_t fog, fogZ, alpha, proj; };
+    static const State states[] = {{0, 0, 0, 0}, {0, 0, 0, 0xff}, {1, 0, 0, 0}, {2, 0, 0, 0}, {2, 1, 0, 0}, {3, 1, 0, 0}, {3, 0, 0, 0xff},
+                                   {4, 0, 0, 0}, {4, 1, 0, 0xff}, {0, 0, 1, 0}, {0, 0, 2, 0}, {0, 0, 3, 0}, {0, 0, 4, 0}, {0, 0, 5, 0},
+                                   {0, 0, 6, 0}, {0, 0, 7, 0}, {0, 0, 8, 0}, {3, 1, 7, 0xff}};
+    uint32_t seed = 12345;
+    auto rnd = [&]() { seed = seed * 1664525u + 1013904223u; return (float)(seed >> 8) / 16777216.0f; };
+    for (const State& s : states) {
+        MtlDraw d;
+        SetDefaults(d);
+        d.vsSource = vs.msl, d.vsEntry = vs.entry, d.psSource = r.msl, d.psEntry = r.entry;
+        for (int i = 0; i < 8; ++i) Set(d.vsConst[i < 4 ? i : 8 + i], rnd(), rnd(), rnd(), 0.5f + rnd());
+        for (int i = 0; i < 8; ++i) Set(d.psConst[i], rnd(), rnd(), rnd(), rnd());
+        for (int i = 0; i < 8; ++i) Set(d.psExtra.bumpMat[i], rnd() - .5f, rnd() - .5f, rnd() - .5f, rnd() - .5f);
+        for (int i = 0; i < 8; ++i) d.psExtra.bumpLum[i][0] = rnd() * 2, d.psExtra.bumpLum[i][1] = rnd() - .5f;
+        for (int stage = 0; stage < 8; ++stage) {
+            if (r.samplerMask >> stage & 1) d.textures.push_back(Tex(stage, 2, 2, {rnd(), rnd(), rnd(), rnd(), rnd(), rnd(), rnd(), rnd(),
+                                                                              rnd(), rnd(), rnd(), rnd(), rnd(), rnd(), rnd(), rnd()}));
+        }
+        d.psExtra.misc[0] = s.alpha, d.psExtra.misc[1] = 100, d.psExtra.misc[2] = s.proj, d.psExtra.misc[3] = s.fogZ;
+        Set(d.psExtra.fogColor, 0.8f, 0.3f, 0.1f, 0);
+        Set(d.psExtra.fogParams, -1, 3, 0.3f, (float)s.fog);
+        d.psSpec = Sm1PixelSpec(d.psExtra, r.coordMask);
+        float out[4], generic[4];
+        bool discarded = false, genericDiscarded = false;
+        if (!MtlDrawPixel(d, out, &discarded, error)) return false;
+        d.specialised = false;
+        if (!MtlDrawPixel(d, generic, &genericDiscarded, error)) return false;
+        ++g_gameStates;
+        if (discarded != genericDiscarded || (!discarded && std::memcmp(out, generic, sizeof(out)) != 0)) {
+            *error = "specialised and generic differ (fog " + std::to_string(s.fog) + " z " + std::to_string(s.fogZ) + " alpha " +
+                     std::to_string(s.alpha) + " projected " + std::to_string(s.proj) + ")";
+            return false;
+        }
+    }
+    (void)name;
+    return true;
+}
 
 static void GameResult(const std::string& name, const std::vector<uint32_t>& tokens) {
     std::string error;
     Sm1Result r;
     bool ok = Translate(tokens, Sm1Options(), &r, &error);
     if (ok) ok = MtlCompile(r.msl, r.stage == Sm1Stage::Pixel, &error);
+    if (ok && r.stage == Sm1Stage::Pixel) ok = GamePixelStates(name, r, &error);
     if (ok) {
         ++g_gamePass;
         std::printf("  ok   %s (%s_%d_%d)\n", name.c_str(), r.stage == Sm1Stage::Vertex ? "vs" : "ps", r.major, r.minor);
@@ -573,8 +695,8 @@ static void TestGameShaders(const fs::path& root) {
             GameResult(label, tokens);
         }
     }
-    std::printf("  game shaders: %d translated and compiled, %d failed, %d include files skipped\n", g_gamePass,
-                g_gameFail, g_gameSkip);
+    std::printf("  game shaders: %d translated and compiled, %d failed, %d include files skipped; pixel shaders: %d states drawn specialised and generic\n",
+                g_gamePass, g_gameFail, g_gameSkip, g_gameStates);
 }
 
 static void Test565() {
@@ -594,6 +716,7 @@ int main(int argc, char** argv) {
     TestSnippets("pixel", kPsSnippets, sizeof kPsSnippets / sizeof *kPsSnippets);
     TestReflection();
     TestPixelShaders();
+    TestPixelSpec();
     TestVertexShaders();
     if (argc > 1) TestGameShaders(fs::absolute(argv[1]));
     else std::printf("== 3. the game's shaders: no game folder given, skipped\n");

@@ -14,7 +14,8 @@ struct PsoKey {
     uint8_t colorFormat, depthFormat;  // PixFmt
     uint8_t blendEnable, srcColor, dstColor, opColor, srcAlpha, dstAlpha, opAlpha, writeMask;
     uint8_t targetHasAlpha, kind;      // kind: 0 fixed function, 1 clear quad, 2 blit quad
-    uint8_t pad[6];
+    uint16_t pixelSpec;                // Sm1PixelSpec, a translated pixel shader's (0 for fixed function)
+    uint8_t pad[10];
     bool operator==(const PsoKey& other) const { return memcmp(this, &other, sizeof(*this)) == 0; }
 };
 struct PsoKeyHash {

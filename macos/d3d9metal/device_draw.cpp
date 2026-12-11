@@ -292,6 +292,7 @@ bool D3D9Device::BuildDraw(mtl::DrawCall* c, D3DPRIMITIVETYPE type, UINT primiti
         c->psId = mtl::ShaderId(c->ps);
         c->psConstants = &m_state.pixelConstants[0][0];
         FillPixelExtra(m_state, vertexShader != nullptr, flags.positionT, &c->psExtra);
+        c->psSpec = Sm1PixelSpec(c->psExtra, mtl::ShaderCoordMask(c->ps));
         if (Trace()) {
             const DWORD* trs = m_state.renderStates;
             TraceEvent("draw with ps %016llx", (unsigned long long)pixelShader->Hash());

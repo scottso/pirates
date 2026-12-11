@@ -29,6 +29,7 @@ PsoKey MakePsoKey(const DrawCall& draw, bool targetHasAlpha, uint8_t colorFormat
     // A translated stage is its shader's id (high bit set); the fixed-function stage the hash of its key words.
     key.vsId = draw.vsId != 0 ? (draw.vsId | (1ull << 63)) : HashBytes(draw.key.vs, sizeof(draw.key.vs));
     key.psId = draw.psId != 0 ? (draw.psId | (1ull << 63)) : HashBytes(draw.key.ps, sizeof(draw.key.ps));
+    key.pixelSpec = draw.psId != 0 ? (uint16_t)draw.psSpec : 0;
     key.layoutHash = draw.layout.hash;
     key.colorFormat = colorFormat;
     key.depthFormat = depthFormat;

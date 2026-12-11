@@ -6,8 +6,9 @@
 
 #include "../d3d9metal/sm1_translate.h"
 
-// Compiles MSL source with newLibraryWithSource (fast math as the device: on for pixel shaders only). False with the compiler's message.
-bool MtlCompile(const std::string& source, bool fastMath, std::string* error);
+// Compiles MSL source with newLibraryWithSource as the device does (no fast math; a pixel shader with SM1_SPECIALISED
+// defined, its draw state a function constant). False with the compiler's message.
+bool MtlCompile(const std::string& source, bool pixelSpecialised, std::string* error);
 
 struct MtlTexture {
     int stage = 0, width = 1, height = 1;
@@ -20,6 +21,8 @@ struct MtlDraw {
     float psConst[8][4] = {};
     Sm1VsExtra vsExtra = {};
     Sm1PsExtra psExtra = {};
+    bool specialised = true;            // the pixel shader as the device builds it: SM1_SPECIALISED and function constant psSpec
+    uint32_t psSpec = 0;                // Sm1PixelSpec(psExtra, the shader's coordMask)
     std::vector<MtlTexture> textures;   // 2D, RGBA32Float, nearest, clamp to edge
 };
 

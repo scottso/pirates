@@ -9,6 +9,7 @@
 
 #include <atomic>
 #include <memory>
+#include <string>
 #include <unordered_map>
 #include <vector>
 
@@ -42,7 +43,10 @@ struct Texture {
 
 struct Shader {
     id<MTLLibrary> library = nil;
-    id<MTLFunction> function = nil;
+    std::string entry;
+    id<MTLFunction> function = nil;  // a vertex shader's; a pixel shader's are specialised per draw state
+    std::unordered_map<uint32_t, id<MTLFunction>> specialised;  // by PixelSpec
+    uint32_t coordMask = 0;  // a pixel shader's Sm1Result::coordMask
     uint64_t id = 0;
 };
 
@@ -180,6 +184,10 @@ id<MTLRenderCommandEncoder> EnsurePass(Device* d, Texture* color, Texture* depth
 // A pending clear on a texture that is about to be read or presented becomes a (cleared, empty) pass.
 void FlushPendingClear(Device* d, Texture* texture);
 void ForgetTexture(Device* d, Texture* texture);
+
+// shader.mm
+// The pixel shader's function for a draw state (PixelSpec), built at first use.
+id<MTLFunction> PixelFunction(Device* d, Shader* shader, uint32_t spec);
 
 // pipelines.mm
 id<MTLRenderPipelineState> GetPipeline(Device* d, const DrawCall& draw, Texture* color, Texture* depth);

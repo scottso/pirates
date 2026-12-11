@@ -12,7 +12,7 @@ static id<MTLDevice> Device() {
     return device;
 }
 
-static id<MTLLibrary> MakeLibrary(const std::string& source, bool fastMath, std::string* error) {
+static id<MTLLibrary> MakeLibrary(const std::string& source, bool specialised, std::string* error) {
     id<MTLDevice> device = Device();
     if (!device) {
         if (error) *error = "no Metal device";
@@ -21,8 +21,9 @@ static id<MTLLibrary> MakeLibrary(const std::string& source, bool fastMath, std:
     MTLCompileOptions* options = [MTLCompileOptions new];
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wdeprecated-declarations"
-    options.fastMathEnabled = fastMath ? YES : NO;   // as the game: on for pixel shaders only
+    options.fastMathEnabled = NO;   // as the game: off for both stages
 #pragma clang diagnostic pop
+    if (specialised) options.preprocessorMacros = @{@"SM1_SPECIALISED" : @1};
     options.languageVersion = MTLLanguageVersion2_4;
     NSError* nsError = nil;
     id<MTLLibrary> library = [device newLibraryWithSource:[NSString stringWithUTF8String:source.c_str()]
@@ -32,9 +33,9 @@ static id<MTLLibrary> MakeLibrary(const std::string& source, bool fastMath, std:
     return library;
 }
 
-bool MtlCompile(const std::string& source, bool fastMath, std::string* error) {
+bool MtlCompile(const std::string& source, bool specialised, std::string* error) {
     @autoreleasepool {
-        return MakeLibrary(source, fastMath, error) != nil;
+        return MakeLibrary(source, specialised, error) != nil;
     }
 }
 
@@ -43,10 +44,20 @@ bool MtlDrawPixel(const MtlDraw& draw, float out[4], bool* discarded, std::strin
         id<MTLDevice> device = Device();
         id<MTLLibrary> vsLib = MakeLibrary(draw.vsSource, false, error);
         if (!vsLib) return false;
-        id<MTLLibrary> psLib = MakeLibrary(draw.psSource, true, error);
+        id<MTLLibrary> psLib = MakeLibrary(draw.psSource, draw.specialised, error);
         if (!psLib) return false;
         id<MTLFunction> vsFn = [vsLib newFunctionWithName:[NSString stringWithUTF8String:draw.vsEntry.c_str()]];
-        id<MTLFunction> psFn = [psLib newFunctionWithName:[NSString stringWithUTF8String:draw.psEntry.c_str()]];
+        id<MTLFunction> psFn = nil;
+        if (draw.specialised) {
+            MTLFunctionConstantValues* values = [MTLFunctionConstantValues new];
+            uint32_t spec = draw.psSpec;
+            [values setConstantValue:&spec type:MTLDataTypeUInt atIndex:0];
+            NSError* fnError = nil;
+            psFn = [psLib newFunctionWithName:[NSString stringWithUTF8String:draw.psEntry.c_str()] constantValues:values error:&fnError];
+            if (!psFn && error) *error = std::string("specialised function: ") + [[fnError localizedDescription] UTF8String];
+        } else {
+            psFn = [psLib newFunctionWithName:[NSString stringWithUTF8String:draw.psEntry.c_str()]];
+        }
         if (!vsFn || !psFn) {
             if (error) *error = "entry point not found";
             return false;

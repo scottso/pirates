@@ -132,6 +132,21 @@ const char* kInterfaceMsl =
     "    float4 t4 [[user(t4)]]; float4 t5 [[user(t5)]]; float4 t6 [[user(t6)]]; float4 t7 [[user(t7)]];\n"
     "    float fog [[user(fog)]];\n"
     "};\n"
+    // What a pixel shader reads of its per-draw block that decides which code runs. A build for one draw state
+    // (SM1_SPECIALISED, the device's) has it as a function constant: with it in the block, every pixel paid for the
+    // fog, the alpha test (and its discard) and the projected divides of states it does not use.
+    "#ifdef SM1_SPECIALISED\n"
+    "constant uint kSm1Spec [[function_constant(0)]];\n"
+    "#define SM1_PROJECTED (kSm1Spec & 0xffu)\n"
+    "#define SM1_ALPHAFUNC ((kSm1Spec >> 8) & 0xfu)\n"
+    "#define SM1_FOGMODE ((kSm1Spec >> 12) & 7u)\n"
+    "#define SM1_FOGZ ((kSm1Spec >> 15) & 1u)\n"
+    "#else\n"
+    "#define SM1_PROJECTED ex.misc.z\n"
+    "#define SM1_ALPHAFUNC ex.misc.x\n"
+    "#define SM1_FOGMODE uint(ex.fogParams.w)\n"
+    "#define SM1_FOGZ ex.misc.w\n"
+    "#endif\n"
     "inline float sm1_rcp(float x) { return min(1.0f / x, FLT_MAX); }\n"
     "inline float sm1_rsq(float x) { return min(rsqrt(fabs(x)), FLT_MAX); }\n"
     "inline float sm1_exp(float x) { return min(exp2(x), FLT_MAX); }\n"
@@ -357,7 +372,7 @@ std::string Translator::Sample(int stage, const std::string& coord) {
     // coord: a float4 expression of the stage's (unprojected) coordinates
     res->samplerMask |= 1u << stage;
     res->coordMask |= 1u << stage;
-    std::string c = "(((ex.misc.z >> " + Num(stage) + "u) & 1u) != 0u ? " + coord + " / " + coord + ".w : " + coord + ")";
+    std::string c = "(((SM1_PROJECTED >> " + Num(stage) + "u) & 1u) != 0u ? " + coord + " / " + coord + ".w : " + coord + ")";
     std::string at = opt.samplerType[stage] == Sm1SamplerType::Tex2D ? c + ".xy" : c + ".xyz";
     return "tex" + Num(stage) + ".sample(smp" + Num(stage) + ", " + at + ")";
 }
@@ -431,7 +446,7 @@ bool Translator::Compute(const Inst& in, const std::vector<std::string>& s, std:
         res->bumpMask |= 1u << n;
         res->samplerMask |= 1u << n;
         res->coordMask |= 1u << n;
-        std::string proj = "(((ex.misc.z >> " + Num(n) + "u) & 1u) != 0u ? " + coord + " / " + coord + ".w : " + coord + ")";
+        std::string proj = "(((SM1_PROJECTED >> " + Num(n) + "u) & 1u) != 0u ? " + coord + " / " + coord + ".w : " + coord + ")";
         *pre += "float4 bc = " + proj + ";\n";
         *pre += "bc.xy = sm1_bump(bc.xy, ex.bumpMat[" + Num(n) + "], " + s[0] + ".xy);\n";
         std::string at = opt.samplerType[n] == Sm1SamplerType::Tex2D ? "bc.xy" : "bc.xyz";
@@ -592,16 +607,16 @@ std::string Translator::Finish() {
         for (int i = 0; i <= maxTex; ++i) o << "float4 t" << i << " = in.t" << i << ";\n";
         o << body;
         o << "float4 outc = clamp(r0, 0.0f, 1.0f);\n"
-             "uint af = ex.misc.x;\n"
+             "uint af = SM1_ALPHAFUNC;\n"
              "if (af != 0u && af != 8u) {\n"
              "    float a = rint(outc.a * 255.0f), ref = float(ex.misc.y);\n"
              "    bool pass = af == 1u ? false : af == 2u ? a < ref : af == 3u ? a == ref : af == 4u ? a <= ref :\n"
              "                af == 5u ? a > ref : af == 6u ? a != ref : a >= ref;\n"
              "    if (!pass) discard_fragment();\n"
              "}\n"
-             "uint fm = uint(ex.fogParams.w);\n"
+             "uint fm = SM1_FOGMODE;\n"
              "if (fm != 0u) {\n"
-             "    float z = ex.misc.w != 0u ? in.pos.z : 1.0f / in.pos.w, f;\n"
+             "    float z = SM1_FOGZ != 0u ? in.pos.z : 1.0f / in.pos.w, f;\n"
              "    if (fm == 1u) f = in.fog;\n"
              "    else if (fm == 2u) f = exp(-ex.fogParams.z * z);\n"
              "    else if (fm == 3u) f = exp(-(ex.fogParams.z * z) * (ex.fogParams.z * z));\n"
@@ -647,6 +662,15 @@ bool Translator::Run(const uint32_t* t, size_t n) {
 }  // namespace
 
 const char* Sm1InterfaceMsl() { return kInterfaceMsl; }
+
+uint32_t Sm1PixelSpec(const Sm1PsExtra& extra, uint32_t coordMask) {
+    uint32_t alpha = extra.misc[0];
+    alpha = alpha == 8 ? 0 : alpha > 8 ? 7 : alpha;   // the shader's test treats any function above 8 as GREATEREQUAL
+    uint32_t mode = (uint32_t)extra.fogParams[3];
+    mode = mode > 4 ? 0 : mode;
+    uint32_t fogZ = mode >= 2 && (extra.misc[3] & 1) != 0 ? 1u : 0u;   // vertex fog (1) takes no depth
+    return (extra.misc[2] & coordMask & 0xffu) | alpha << 8 | mode << 12 | fogZ << 15;
+}
 
 bool Sm1Translate(const uint32_t* tokens, size_t count, const Sm1Options& options, Sm1Result* out, std::string* error) {
     *out = Sm1Result();

@@ -89,6 +89,8 @@ bool ShaderCreate(Device* device, const uint32_t* tokens, size_t count, Sm1Resul
                   std::string* error);
 void ShaderDestroy(Device* device, Shader* shader);
 uint64_t ShaderId(const Shader* shader);
+// The pixel shader's Sm1Result::coordMask (which stages' coordinates it reads: the only projected stages that matter).
+uint32_t ShaderCoordMask(const Shader* shader);
 
 // ---- Drawing ---------------------------------------------------------------------------------------------------
 
@@ -169,6 +171,7 @@ struct DrawCall {
     FFConstants constants;
     Shader* vs;              // translated shaders: null means the fixed-function stage, which reads buffer(18)
     Shader* ps;
+    uint32_t psSpec;         // Sm1PixelSpec of the translated pixel shader for this draw state (part of the pipeline key)
     uint64_t vsId, psId;     // the shaders' ids (ShaderId), 0 for the fixed-function stage
     const float* vsConstants;  // float4[256] and float4[8]; valid during the Draw call
     const float* psConstants;
@@ -213,6 +216,7 @@ struct Stats {
     uint64_t draws, drawsSkippedNoPso, passes, psoCreated, textureUploads, textureRenames, bufferRenames, clearQuads;
     uint64_t vertexFunctions, fragmentFunctions, pipelineCount;  // specialised functions and pipelines alive
     uint64_t shadersCreated, shaderCacheHits, shaderCacheWrites;
+    uint64_t pixelVariants;   // translated pixel shader functions made, one per shader and draw state (Sm1PixelSpec)
     double shaderTranslateSeconds, shaderCompileSeconds, psoCreateSeconds;
 };
 Stats GetStats(const Device* device);

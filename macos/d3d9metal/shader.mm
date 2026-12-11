@@ -232,10 +232,11 @@ bool ShaderCreate(Device* d, const uint32_t* tokens, size_t count, Sm1Result* re
         compile.languageVersion = MTLLanguageVersion2_4;
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wdeprecated-declarations"
-        // Interim: fast-math on for pixel shaders only (the run-time fog, alpha-test and projection tests are slow
-        // without it); vertex shaders stay exact. The specialised shaders of M7 (GPU optimization) replace this.
-        compile.fastMathEnabled = (result->stage == Sm1Stage::Pixel) ? YES : NO;
+        compile.fastMathEnabled = NO;   // the arithmetic is part of matching Direct3D
 #pragma clang diagnostic pop
+        if (result->stage == Sm1Stage::Pixel) {
+            compile.preprocessorMacros = @{@"SM1_SPECIALISED" : @1};
+        }
         NSError* nsError = nil;
         id<MTLLibrary> library = [d->device newLibraryWithSource:[NSString stringWithUTF8String:result->msl.c_str()]
                                                          options:compile
@@ -244,24 +245,52 @@ bool ShaderCreate(Device* d, const uint32_t* tokens, size_t count, Sm1Result* re
             *error = std::string("MSL compile: ") + nsError.localizedDescription.UTF8String;
             return false;
         }
-        id<MTLFunction> function = [library newFunctionWithName:[NSString stringWithUTF8String:result->entry.c_str()]];
-        if (function == nil) {
+        std::unique_ptr<Shader> made(new Shader());
+        made->library = library;
+        made->entry = result->entry;
+        made->coordMask = result->coordMask;
+        if (result->stage == Sm1Stage::Vertex) {
+            made->function = [library newFunctionWithName:[NSString stringWithUTF8String:result->entry.c_str()]];
+        }
+        // A pixel shader's functions are made per draw state (PixelFunction); only the entry point is checked here
+        if (result->stage == Sm1Stage::Vertex ? made->function == nil
+                                              : ![library.functionNames containsObject:[NSString stringWithUTF8String:result->entry.c_str()]]) {
             *error = "MSL entry point " + result->entry + " missing";
             return false;
         }
-        Shader* made = new Shader();
-        made->library = library;
-        made->function = function;
         made->id = g_nextId++;
-        *shader = made;
+        *shader = made.release();
     }
     d->stats.shaderCompileSeconds += Now() - translated;
     d->stats.shadersCreated++;
     return true;
 }
 
+id<MTLFunction> PixelFunction(Device* d, Shader* shader, uint32_t spec) {
+    auto found = shader->specialised.find(spec);
+    if (found != shader->specialised.end()) {
+        return found->second;
+    }
+    MTLFunctionConstantValues* values = [MTLFunctionConstantValues new];
+    [values setConstantValue:&spec type:MTLDataTypeUInt atIndex:0];
+    NSError* error = nil;
+    id<MTLFunction> function = [shader->library newFunctionWithName:[NSString stringWithUTF8String:shader->entry.c_str()]
+                                                     constantValues:values
+                                                              error:&error];
+    if (function == nil) {
+        Log("pixel shader (spec %04x): %s", spec, error.localizedDescription.UTF8String);
+    }
+    shader->specialised[spec] = function;
+    d->stats.pixelVariants++;
+    return function;
+}
+
 void ShaderDestroy(Device*, Shader* shader) {
     delete shader;
+}
+
+uint32_t ShaderCoordMask(const Shader* shader) {
+    return shader != nullptr ? shader->coordMask : 0;
 }
 
 uint64_t ShaderId(const Shader* shader) {
