@@ -25,6 +25,7 @@ manifest.toml; 7-Zip in C:/Program Files/7-Zip). Nothing of the game's own files
 """
 import argparse
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -82,8 +83,9 @@ def build(configuration, platform, matching=False, compile_only=False, verbose=F
 def mac(args, verbose=False):
     """The native macOS build (macos/CMakeLists.txt), as linux/build.sh does the Linux one: the engine working copy
     (port.py prepare, the Linux patch, the macOS patch) when it is missing or its input stamp differs, cmake once, then the build tool. CMAKE_ARGS adds
-    cmake options, e.g. -DPIRATES_MAC_DEPS=<dir>. CMAKE_ARGS="-DPIRATES_MAC_RENDERER=metal" builds Direct3D 9 on Metal
-    (macos/d3d9metal) instead of DXVK; use a build directory of its own for it (BUILD_DIR=build/macos-metal)."""
+    cmake options, e.g. -DPIRATES_MAC_DEPS=<dir>. Direct3D 9 is Metal (macos/d3d9metal) unless CMAKE_ARGS has
+    -DPIRATES_MAC_RENDERER=dxvk (DXVK, for development comparisons); the renderer is cmake cache state of the build
+    directory, so give DXVK a directory of its own (BUILD_DIR=build/macos-dxvk)."""
     import shutil
     # the working copy is a function of these files; a stamp of their hash says which state it was made from
     import hashlib
@@ -110,14 +112,32 @@ def mac(args, verbose=False):
                 sys.exit('engine: %s failed' % script)
         stamp.write_text(h.hexdigest() + '\n')
         shutil.rmtree(old, ignore_errors=True)
-    # DXVK (patched, so not checked in): built into build/macos-deps/dxvk, a no-op when its hash stamp is current
-    # (not for -DPIRATES_MAC_RENDERER=metal, which is macos/d3d9metal and needs no DXVK)
-    if not os.environ.get('CMAKE_ARGS', '').count('DXVK_PREFIX') and 'PIRATES_MAC_RENDERER=metal' not in os.environ.get('CMAKE_ARGS', ''):
+    out = ROOT / os.environ.get('BUILD_DIR', 'build/macos')
+    # The renderer: PIRATES_MAC_RENDERER is a cmake cache variable, so a directory configured earlier keeps its own
+    # (cmake is not run again for it, and a -D here would not change it): an explicit request that differs is an error,
+    # no request builds what the directory has, with a note when that is not the default
+    cargs = os.environ.get('CMAKE_ARGS', '')
+    m = re.search(r'-DPIRATES_MAC_RENDERER(?::\w+)?=(\w+)', cargs)
+    asked = m.group(1) if m else None
+    cache = out / 'CMakeCache.txt'
+    have_r = None
+    if cache.is_file():
+        m = re.search(r'^PIRATES_MAC_RENDERER:\w+=(\w+)', cache.read_text(errors='replace'), re.M)
+        have_r = m.group(1) if m else None
+    if have_r and asked and asked != have_r:
+        sys.exit('%s is configured for the %s renderer, not %s (a cmake cache variable): use another BUILD_DIR '
+                 '(build/macos-dxvk, build/macos-metal) or delete %s' % (out, have_r, asked, cache))
+    renderer = have_r or asked or 'metal'
+    if have_r and have_r != 'metal':
+        print('note: %s is configured for the %s renderer (the default is metal); '
+              'another BUILD_DIR builds the default' % (out, have_r))
+    # DXVK (patched, so not checked in): built into build/macos-deps/dxvk, a no-op when its hash stamp is current;
+    # only for the dxvk renderer (the default, Metal, is macos/d3d9metal and needs no DXVK)
+    if renderer == 'dxvk' and 'DXVK_PREFIX' not in cargs:
         if subprocess.run(['bash', str(ROOT / 'macos/deps/build-deps.sh'), 'dxvk'], cwd=ROOT).returncode:
             sys.exit('dxvk: build failed (needs git, meson, ninja, glslang; network the first time)')
-    out = ROOT / os.environ.get('BUILD_DIR', 'build/macos')
     ninja = shutil.which('ninja')
-    if not (out / ('build.ninja' if ninja else 'Makefile')).exists():
+    if not cache.is_file() or not (out / ('build.ninja' if ninja else 'Makefile')).exists():
         cmd = ['cmake', '-S', str(ROOT / 'macos'), '-B', str(out), '-DCMAKE_EXPORT_COMPILE_COMMANDS=ON']
         cmd += ['-G', 'Ninja'] if ninja else []
         cmd += os.environ.get('CMAKE_ARGS', '').split()

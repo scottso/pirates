@@ -1,7 +1,8 @@
 # The native macOS (arm64) build of the modern game: the Linux build's tree (linux/CMakeLists.txt) with Apple clang,
 # ld64 and macOS' own libraries. The same src/ and engine, and linux/winshim, linux/d3dx, linux/miles and linux/bink
 # as they are; what the two builds share is in linux/common.cmake. Plan: docs/features/macos_port.md.
-# Direct3D 9 is DXVK (macos/dxvk-macos.patch) on MoltenVK, or with -DPIRATES_MAC_RENDERER=metal our own d3d9metal.
+# Direct3D 9 is our own d3d9metal (the default), or with -DPIRATES_MAC_RENDERER=dxvk DXVK (macos/dxvk-macos.patch) on MoltenVK,
+# kept for development comparisons.
 # Entry: python build.py --mac.
 cmake_minimum_required(VERSION 3.25)
 set(CMAKE_OSX_ARCHITECTURES arm64)
@@ -14,10 +15,12 @@ set(LINUX ${ROOT}/linux)
 # Third-party libraries: <PIRATES_MAC_DEPS>/<library>/{include,lib}, made by macos/deps/build-deps.sh. A library that is
 # not there is taken from Homebrew when PIRATES_MAC_HOMEBREW is set (headers and shared libraries only; the dev stopgap).
 set(PIRATES_MAC_DEPS ${ROOT}/third_party/macos-arm64 CACHE PATH "arm64 SDL3, FFmpeg, vkd3d-shader, MoltenVK, Vulkan loader")
-# The Direct3D 9 implementation: dxvk (DXVK on MoltenVK, the default until the Metal one has parity) or metal
-# (macos/d3d9metal, needs the Metal toolchain: xcodebuild -downloadComponent MetalToolchain).
-set(PIRATES_MAC_RENDERER dxvk CACHE STRING "Direct3D 9 on macOS: dxvk or metal")
-set_property(CACHE PIRATES_MAC_RENDERER PROPERTY STRINGS dxvk metal)
+# The Direct3D 9 implementation: metal (the default; macos/d3d9metal, needs the Metal toolchain: xcodebuild -downloadComponent
+# MetalToolchain) or dxvk (DXVK on MoltenVK, for development comparisons). A cache variable: a build folder keeps the renderer
+# it was configured with (build.py --mac says so), so give the dxvk build a folder of its own (build/macos-dxvk).
+set(PIRATES_MAC_RENDERER metal CACHE STRING "Direct3D 9 on macOS: metal or dxvk")
+set_property(CACHE PIRATES_MAC_RENDERER PROPERTY STRINGS metal dxvk)
+message(STATUS "Direct3D 9 renderer: ${PIRATES_MAC_RENDERER}")
 if(NOT PIRATES_MAC_RENDERER STREQUAL "dxvk" AND NOT PIRATES_MAC_RENDERER STREQUAL "metal")
   message(FATAL_ERROR "PIRATES_MAC_RENDERER is dxvk or metal, not '${PIRATES_MAC_RENDERER}'")
 endif()
@@ -53,8 +56,10 @@ pirates_dep(VKD3D vkd3d-shader)
 if(NOT DEFINED DXVK_PREFIX)
   set(DXVK_PREFIX ${ROOT}/build/macos-deps/dxvk)
 endif()
-pirates_dep(MOLTENVK moltenvk)
-pirates_dep(VULKAN vulkan-loader)
+if(PIRATES_MAC_RENDERER STREQUAL "dxvk")
+  pirates_dep(MOLTENVK moltenvk)
+  pirates_dep(VULKAN vulkan-loader)
+endif()
 set(DEPS ${PIRATES_MAC_DEPS})
 # FFmpeg is the static Bink-only build when there is one, else shared libraries (Homebrew's, or a full build).
 set(SDL3_LIBRARY ${SDL3_PREFIX}/lib/libSDL3.dylib)
