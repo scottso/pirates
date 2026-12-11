@@ -233,8 +233,9 @@ static const char kPrewarmRows[] =
 // The first run on a machine pays Apple's compile for every new fixed-function state in the middle of a frame (about
 // 4 + 2 ms of specialisation and 5 to 12 ms for the pipeline, several per transition). One background thread builds the
 // pipelines the game is known to use from kPrewarmRows, so that its compiler cache has them, and drops them: the draw
-// path still makes its own, from the cache, in about 0.1 ms. Nothing is handed over, so drawing cannot change. A row that
-// no longer matches only wastes background work. Captures the device and library, never the Device.
+// path still makes its own, from the cache, in about 0.1 ms for a row listed exactly (about 1 ms for an unlisted
+// vertex/pixel pairing). Nothing is handed over, so drawing cannot change. A row that no longer matches only wastes
+// background work. Captures the device and library, never the Device.
 void Prewarm(Device* d) {
     if (getenv("PIRATES_D3D9METAL_NOPREWARM") != nullptr) {
         return;
