@@ -232,7 +232,9 @@ bool ShaderCreate(Device* d, const uint32_t* tokens, size_t count, Sm1Result* re
         compile.languageVersion = MTLLanguageVersion2_4;
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wdeprecated-declarations"
-        compile.fastMathEnabled = NO;   // the arithmetic is part of matching Direct3D
+        // Interim: fast-math on for pixel shaders only (the run-time fog, alpha-test and projection tests are slow
+        // without it); vertex shaders stay exact. The specialised shaders of M7 (GPU optimization) replace this.
+        compile.fastMathEnabled = (result->stage == Sm1Stage::Pixel) ? YES : NO;
 #pragma clang diagnostic pop
         NSError* nsError = nil;
         id<MTLLibrary> library = [d->device newLibraryWithSource:[NSString stringWithUTF8String:result->msl.c_str()]

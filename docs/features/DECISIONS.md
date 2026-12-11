@@ -232,3 +232,7 @@ User: "OK, that's a shit numbering." (a minor bump per release, 1.1 and 1.2 a da
 ## 2026-12-10: duel far-plane band, Metal keeps clipping
 
 DXVK on macOS draws far sea at the top of the duel view where Metal draws sky (MoltenVK lacks `VK_EXT_depth_clip_enable`, so DXVK's depth clamp is not undone). D3D9 clips 0 <= z <= w, so `d3d9metal` keeps clipping and the band is a known difference from DXVK, not a Metal bug (Claude's finding with a test-only clamp toggle; Metal matched DXVK in the band with it, no change elsewhere; recorded as the exception to DXVK being the reference renderer). Details: `macos_port.md`, "Known difference: the duel's far-plane band".
+
+## 2026-12-10: fast-math on for translated pixel shaders (macOS Metal)
+
+User: turn fast-math on for the translated pixel shaders, vertex shaders stay off. Interim: the pixel shaders' run-time fog, alpha-test and projection tests are slow without it (ship battle 5K, mean GPU ms 1.13 -> 0.74; 0.58 with the tests removed); the specialised shaders of M7 (GPU optimization, the plan's last phase) replace it. Details: `macos_port.md`, "Pixel shader fast-math".

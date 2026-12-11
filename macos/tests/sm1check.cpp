@@ -123,7 +123,7 @@ static void TestSnippets(const char* label, const Snippet* snippets, size_t coun
         bool translated = Translate(tokens, Sm1Options(), &result, &error);
         CHECK(translated, "%s: translate: %s", snippets[i].name, error.c_str());
         if (!translated) continue;
-        bool compiled = MtlCompile(result.msl, &error);
+        bool compiled = MtlCompile(result.msl, result.stage == Sm1Stage::Pixel, &error);
         CHECK(compiled, "%s: Metal: %s\n%s", snippets[i].name, error.c_str(), result.msl.c_str());
         if (compiled) ++ok;
     }
@@ -462,7 +462,7 @@ static void GameResult(const std::string& name, const std::vector<uint32_t>& tok
     std::string error;
     Sm1Result r;
     bool ok = Translate(tokens, Sm1Options(), &r, &error);
-    if (ok) ok = MtlCompile(r.msl, &error);
+    if (ok) ok = MtlCompile(r.msl, r.stage == Sm1Stage::Pixel, &error);
     if (ok) {
         ++g_gamePass;
         std::printf("  ok   %s (%s_%d_%d)\n", name.c_str(), r.stage == Sm1Stage::Vertex ? "vs" : "ps", r.major, r.minor);

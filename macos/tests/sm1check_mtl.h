@@ -6,8 +6,8 @@
 
 #include "../d3d9metal/sm1_translate.h"
 
-// Compiles MSL source with newLibraryWithSource (fast math off, like the device). False with the compiler's message.
-bool MtlCompile(const std::string& source, std::string* error);
+// Compiles MSL source with newLibraryWithSource (fast math as the device: on for pixel shaders only). False with the compiler's message.
+bool MtlCompile(const std::string& source, bool fastMath, std::string* error);
 
 struct MtlTexture {
     int stage = 0, width = 1, height = 1;

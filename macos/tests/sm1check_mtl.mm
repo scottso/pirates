@@ -12,7 +12,7 @@ static id<MTLDevice> Device() {
     return device;
 }
 
-static id<MTLLibrary> MakeLibrary(const std::string& source, std::string* error) {
+static id<MTLLibrary> MakeLibrary(const std::string& source, bool fastMath, std::string* error) {
     id<MTLDevice> device = Device();
     if (!device) {
         if (error) *error = "no Metal device";
@@ -21,7 +21,7 @@ static id<MTLLibrary> MakeLibrary(const std::string& source, std::string* error)
     MTLCompileOptions* options = [MTLCompileOptions new];
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wdeprecated-declarations"
-    options.fastMathEnabled = NO;
+    options.fastMathEnabled = fastMath ? YES : NO;   // as the game: on for pixel shaders only
 #pragma clang diagnostic pop
     options.languageVersion = MTLLanguageVersion2_4;
     NSError* nsError = nil;
@@ -32,18 +32,18 @@ static id<MTLLibrary> MakeLibrary(const std::string& source, std::string* error)
     return library;
 }
 
-bool MtlCompile(const std::string& source, std::string* error) {
+bool MtlCompile(const std::string& source, bool fastMath, std::string* error) {
     @autoreleasepool {
-        return MakeLibrary(source, error) != nil;
+        return MakeLibrary(source, fastMath, error) != nil;
     }
 }
 
 bool MtlDrawPixel(const MtlDraw& draw, float out[4], bool* discarded, std::string* error) {
     @autoreleasepool {
         id<MTLDevice> device = Device();
-        id<MTLLibrary> vsLib = MakeLibrary(draw.vsSource, error);
+        id<MTLLibrary> vsLib = MakeLibrary(draw.vsSource, false, error);
         if (!vsLib) return false;
-        id<MTLLibrary> psLib = MakeLibrary(draw.psSource, error);
+        id<MTLLibrary> psLib = MakeLibrary(draw.psSource, true, error);
         if (!psLib) return false;
         id<MTLFunction> vsFn = [vsLib newFunctionWithName:[NSString stringWithUTF8String:draw.vsEntry.c_str()]];
         id<MTLFunction> psFn = [psLib newFunctionWithName:[NSString stringWithUTF8String:draw.psEntry.c_str()]];
@@ -141,7 +141,7 @@ bool MtlTest565(std::string* report, std::string* error) {
             "fragment float4 fsBlend() { return float4(0.0, 0.0, 1.0, 0.5); }\n"
             "fragment float4 fsSample(texture2d<float> t [[texture(0)]]) { return t.read(uint2(1, 1)); }\n";
         std::string compileError;
-        id<MTLLibrary> library = MakeLibrary(source, &compileError);
+        id<MTLLibrary> library = MakeLibrary(source, false, &compileError);
         if (!library) {
             if (error) *error = compileError;
             return false;
