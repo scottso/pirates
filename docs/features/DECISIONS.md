@@ -240,3 +240,7 @@ User: turn fast-math on for the translated pixel shaders, vertex shaders stay of
 ## 2026-12-10: M5 closed, phases reordered (macOS Metal)
 
 User: "frame time at or below DXVK's" and the picture check (all scenes, with and without fast-math and against DXVK) move from M5 to M7 (GPU optimization); the picture is accepted as close enough for now. After M5 comes a Metal-only upstream PR from a separate branch, `macos-metal-pr`, with DXVK removed from the Mac build there; then on `macos-metal` M6 makes Metal the default and keeps DXVK selectable, M7 is GPU optimization, M8 (the very last) removes DXVK from `macos-metal`. Until then `macos-metal` keeps DXVK for development comparisons only.
+
+## 2026-12-11: M8, DXVK removed from the macOS build (macOS Metal)
+
+User: "Yes, start M8". On `macos-metal` the Mac build has one Direct3D 9, `d3d9metal`: the `PIRATES_MAC_RENDERER` option, `macos/dxvk-macos.patch`, MoltenVK, the Vulkan loader and the DXVK environment are gone (Windows and Linux keep DXVK). The last DXVK build is kept locally as `build/macos-dxvk-ref` for comparisons; it is not part of a clone. Details: `macos_port.md`, "M8 result".

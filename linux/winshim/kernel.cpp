@@ -1451,7 +1451,7 @@ BOOL WINAPI TlsSetValue(DWORD index, LPVOID value) {
 }
 
 // ---- Modules
-// The only library the game really loads is Direct3D 9, which is DXVK's shared object here. The rest (Steam's API,
+// The only library the game really loads is Direct3D 9, which is DXVK's shared object here (not on macOS, where d3d9metal is linked in). The rest (Steam's API,
 // the session notifications) are not there: the game carries on without each.
 
 struct ModuleObject {
@@ -1462,12 +1462,7 @@ static ModuleObject s_mainModule;
 
 HMODULE WINAPI LoadLibraryA(LPCSTR name) {
     if (SDL_strcasecmp(name, "d3d9.dll") == 0) {
-#if defined(PIRATES_MACOS)
-        // @rpath/libdxvk_d3d9.0.dylib is its install name; the executable's rpaths find it.
-        SDL_SharedObject* library = SDL_LoadObject("@rpath/libdxvk_d3d9.0.dylib");
-#else
         SDL_SharedObject* library = SDL_LoadObject("libdxvk_d3d9.so.0");
-#endif
         if (library == NULL) {
             fprintf(stderr, "pirates64: %s\n", SDL_GetError());
             SetLastError(ERROR_MOD_NOT_FOUND);

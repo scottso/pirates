@@ -7,8 +7,8 @@
 #   HOME_DIR: the HOME the game reads Config.ini from (default build/det/home, made here with AudioSystem = 0 from
 #   CONFIG_SRC, default build/macos/gp/home_nomusic's Config.ini if there is one).
 #   AL=1 in the environment: AdvancedLighting on (own HOME, build/det/home_al).
-#   build: build/macos (default; whichever renderer it was configured with: Metal on a fresh checkout), build/macos-metal, or build/macos-dxvk for the DXVK comparison build;  seed: /seed= (default 1; an empty 4th argument "" = no /seed=, an unseeded run)
-# Compare two runs with bmpdiff (cmake --build build/macos-metal --target bmpdiff).
+#   build: the build folder (default build/macos);  seed: /seed= (default 1; an empty 4th argument "" = no /seed=, an unseeded run)
+# Compare two runs with bmpdiff (cmake --build build/macos --target bmpdiff).
 ROOT="$(cd "$(dirname "$0")/../../.." && pwd)"
 SCENE=$1; TAG=$2; BUILD=${3:-build/macos}; SEED=${4-1}
 case $SCENE in sneak) MODE=sneak;; landbattle|landbattlefight) MODE=landbattle;; dance) MODE=dance;; duel) MODE=duel;; shipwright|sail|flash|mansion|seamap) MODE=quickstart;; intro|menus|newgame) MODE=;; shipbattle|shipsoak) MODE=shipbattle;; *) echo "unknown scene" >&2; exit 2;; esac

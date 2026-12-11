@@ -1,4 +1,4 @@
-# libd3d9metal.dylib: Direct3D 9 on Metal for the macOS build (PIRATES_MAC_RENDERER=metal). It exports only
+# libd3d9metal.dylib: Direct3D 9 on Metal for the macOS build. It exports only
 # Direct3DCreate9. Plan: docs/features/macos_port.md (Metal backend).
 #
 # Two halves, because Objective-C's BOOL and Wine's collide: the Direct3D side (.cpp) includes Wine's headers and the

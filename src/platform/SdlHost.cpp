@@ -668,7 +668,7 @@ HWND SdlCreateWindow(const char* title, const RECT* frame, bool bordered, bool r
     if (s_window != NULL) {
         return NULL;
     }
-#if defined(PIRATES_MACOS) && defined(PIRATES_D3D9METAL)
+#if defined(PIRATES_MACOS)
     // SDL_WINDOW_METAL: Direct3D is d3d9metal, which makes its CAMetalLayer view on this window.
     SDL_WindowFlags flags = SDL_WINDOW_METAL | SDL_WINDOW_HIDDEN;
 #else
@@ -676,7 +676,7 @@ HWND SdlCreateWindow(const char* title, const RECT* frame, bool bordered, bool r
     SDL_WindowFlags flags = SDL_WINDOW_VULKAN | SDL_WINDOW_HIDDEN;
 #endif
     // On macOS the game's sizes are pixels and SDL's are points: SdlPlaceWindow converts, and SdlGetClientRect and the
-    // mouse are in pixels (the drawable, which DXVK's swapchain takes the size of).
+    // mouse are in pixels (the drawable, which the swap chain takes the size of).
     flags |= SDL_WINDOW_HIGH_PIXEL_DENSITY;
     if (resizable) {
         flags |= SDL_WINDOW_RESIZABLE;
@@ -759,7 +759,7 @@ void SdlDestroyWindow() {
         s_textEntryDepth = 0;
         SDL_StopTextInput(s_window);
     }
-    // The game gives up its window before it releases Direct3D, and DXVK's swap chain still needs the window's
+    // The game gives up its window before it releases Direct3D, whose swap chain still needs the window's
     // connection to the display then.
     SDL_HideWindow(s_window);
     s_hiddenWindow = s_window;

@@ -1,8 +1,7 @@
 # The native macOS (arm64) build of the modern game: the Linux build's tree (linux/CMakeLists.txt) with Apple clang,
 # ld64 and macOS' own libraries. The same src/ and engine, and linux/winshim, linux/d3dx, linux/miles and linux/bink
 # as they are; what the two builds share is in linux/common.cmake. Plan: docs/features/macos_port.md.
-# Direct3D 9 is our own d3d9metal (the default), or with -DPIRATES_MAC_RENDERER=dxvk DXVK (macos/dxvk-macos.patch) on MoltenVK,
-# kept for development comparisons.
+# Direct3D 9 is our own d3d9metal (macos/d3d9metal).
 # Entry: python build.py --mac.
 cmake_minimum_required(VERSION 3.25)
 set(CMAKE_OSX_ARCHITECTURES arm64)
@@ -14,24 +13,15 @@ set(LINUX ${ROOT}/linux)
 
 # Third-party libraries: <PIRATES_MAC_DEPS>/<library>/{include,lib}, made by macos/deps/build-deps.sh. A library that is
 # not there is taken from Homebrew when PIRATES_MAC_HOMEBREW is set (headers and shared libraries only; the dev stopgap).
-set(PIRATES_MAC_DEPS ${ROOT}/third_party/macos-arm64 CACHE PATH "arm64 SDL3, FFmpeg, vkd3d-shader, MoltenVK, Vulkan loader")
-# The Direct3D 9 implementation: metal (the default; macos/d3d9metal, needs the Metal toolchain: xcodebuild -downloadComponent
-# MetalToolchain) or dxvk (DXVK on MoltenVK, for development comparisons). A cache variable: a build folder keeps the renderer
-# it was configured with (build.py --mac says so), so give the dxvk build a folder of its own (build/macos-dxvk).
-set(PIRATES_MAC_RENDERER metal CACHE STRING "Direct3D 9 on macOS: metal or dxvk")
-set_property(CACHE PIRATES_MAC_RENDERER PROPERTY STRINGS metal dxvk)
-message(STATUS "Direct3D 9 renderer: ${PIRATES_MAC_RENDERER}")
-if(NOT PIRATES_MAC_RENDERER STREQUAL "dxvk" AND NOT PIRATES_MAC_RENDERER STREQUAL "metal")
-  message(FATAL_ERROR "PIRATES_MAC_RENDERER is dxvk or metal, not '${PIRATES_MAC_RENDERER}'")
+set(PIRATES_MAC_DEPS ${ROOT}/third_party/macos-arm64 CACHE PATH "arm64 SDL3, FFmpeg, vkd3d-shader")
+# The Metal toolchain (xcodebuild -downloadComponent MetalToolchain) compiles d3d9metal's shaders.
+execute_process(COMMAND xcrun -sdk macosx metal --version RESULT_VARIABLE METAL_TOOLCHAIN_RESULT
+                OUTPUT_QUIET ERROR_QUIET)
+if(NOT METAL_TOOLCHAIN_RESULT EQUAL 0)
+  message(FATAL_ERROR "d3d9metal needs Xcode's Metal toolchain; run: xcodebuild -downloadComponent MetalToolchain")
 endif()
-if(PIRATES_MAC_RENDERER STREQUAL "metal")
-  execute_process(COMMAND xcrun -sdk macosx metal --version RESULT_VARIABLE METAL_TOOLCHAIN_RESULT
-                  OUTPUT_QUIET ERROR_QUIET)
-  if(NOT METAL_TOOLCHAIN_RESULT EQUAL 0)
-    message(FATAL_ERROR "PIRATES_MAC_RENDERER=metal needs Xcode's Metal toolchain; run: "
-                        "xcodebuild -downloadComponent MetalToolchain")
-  endif()
-endif()
+# A build folder configured when DXVK was selectable keeps a stale cache entry: drop it.
+unset(PIRATES_MAC_RENDERER CACHE)
 set(PIRATES_MAC_HOMEBREW "" CACHE PATH "fallback prefix (e.g. /opt/homebrew) for a library missing from PIRATES_MAC_DEPS; empty for none")
 set(WINE_INCLUDE ${ROOT}/build/macos-deps/wine/include/wine/windows CACHE PATH
     "Wine's Windows SDK headers (macos/deps/wine-headers.sh)")
@@ -52,14 +42,6 @@ endmacro()
 pirates_dep(SDL3 SDL3)
 pirates_dep(FFMPEG ffmpeg)
 pirates_dep(VKD3D vkd3d-shader)
-# DXVK is the one patched library: built at build time into build/macos-deps/dxvk (build.py --mac, macos/deps/build-deps.sh dxvk).
-if(NOT DEFINED DXVK_PREFIX)
-  set(DXVK_PREFIX ${ROOT}/build/macos-deps/dxvk)
-endif()
-if(PIRATES_MAC_RENDERER STREQUAL "dxvk")
-  pirates_dep(MOLTENVK moltenvk)
-  pirates_dep(VULKAN vulkan-loader)
-endif()
 set(DEPS ${PIRATES_MAC_DEPS})
 # FFmpeg is the static Bink-only build when there is one, else shared libraries (Homebrew's, or a full build).
 set(SDL3_LIBRARY ${SDL3_PREFIX}/lib/libSDL3.dylib)
@@ -132,30 +114,19 @@ target_link_libraries(ffkeycheck PRIVATE win_compat winshim ${SDL3_LIBRARY})
 target_compile_options(ffkeycheck PRIVATE -fno-rtti -fexceptions)
 set_target_properties(ffkeycheck PROPERTIES CXX_STANDARD 20 CXX_EXTENSIONS ON BUILD_RPATH "${SDL3_PREFIX}/lib")
 
-# Direct3DCreate9: DXVK's d3d9 when it is built (without it the link census lists what is missing), or d3d9metal.
-set(PIRATES_RPATHS @loader_path/lib ${SDL3_PREFIX}/lib)
-if(PIRATES_MAC_RENDERER STREQUAL "metal")
-  add_subdirectory(d3d9metal)
-  set(PIRATES_D3D9 d3d9metal)
-  list(APPEND PIRATES_RPATHS ${CMAKE_CURRENT_BINARY_DIR}/d3d9metal)
-  # The window is a Metal one (SdlHost.cpp), and there is no DXVK environment to set (linux/winshim/main.cpp).
-  target_compile_definitions(pirates64 PRIVATE PIRATES_D3D9METAL)
-  target_compile_definitions(winshim PRIVATE PIRATES_D3D9METAL)
-  # d3d9metal's stencil masks and cull modes against Direct3D 9's rules (the spyglass lens, the sword trails), through the
-  # device itself: build with --target stencilcheck, run from this build folder.
-  add_executable(stencilcheck EXCLUDE_FROM_ALL tests/stencilcheck.cpp)
-  target_link_libraries(stencilcheck PRIVATE win_compat winshim d3d9metal ${SDL3_LIBRARY})
-  set_target_properties(stencilcheck PROPERTIES BUILD_RPATH "${SDL3_PREFIX}/lib;${CMAKE_CURRENT_BINARY_DIR}/d3d9metal")
-  # State blocks (the screen flash's CreateStateBlock / Apply round trip, reference counts): --target statecheck.
-  add_executable(statecheck EXCLUDE_FROM_ALL tests/statecheck.cpp)
-  target_link_libraries(statecheck PRIVATE win_compat winshim d3d9metal ${SDL3_LIBRARY})
-  set_target_properties(statecheck PROPERTIES BUILD_RPATH "${SDL3_PREFIX}/lib;${CMAKE_CURRENT_BINARY_DIR}/d3d9metal")
-elseif(EXISTS ${DXVK_PREFIX}/lib/libdxvk_d3d9.dylib)
-  set(PIRATES_D3D9 ${DXVK_PREFIX}/lib/libdxvk_d3d9.dylib)
-  list(APPEND PIRATES_RPATHS ${DXVK_PREFIX}/lib)
-else()
-  message(STATUS "${DXVK_PREFIX}/lib/libdxvk_d3d9.dylib is missing: pirates64 is linked without DXVK")
-endif()
+# Direct3DCreate9: d3d9metal, linked in.
+add_subdirectory(d3d9metal)
+set(PIRATES_D3D9 d3d9metal)
+set(PIRATES_RPATHS @loader_path/lib ${SDL3_PREFIX}/lib ${CMAKE_CURRENT_BINARY_DIR}/d3d9metal)
+# d3d9metal's stencil masks and cull modes against Direct3D 9's rules (the spyglass lens, the sword trails), through the
+# device itself: build with --target stencilcheck, run from this build folder.
+add_executable(stencilcheck EXCLUDE_FROM_ALL tests/stencilcheck.cpp)
+target_link_libraries(stencilcheck PRIVATE win_compat winshim d3d9metal ${SDL3_LIBRARY})
+set_target_properties(stencilcheck PROPERTIES BUILD_RPATH "${SDL3_PREFIX}/lib;${CMAKE_CURRENT_BINARY_DIR}/d3d9metal")
+# State blocks (the screen flash's CreateStateBlock / Apply round trip, reference counts): --target statecheck.
+add_executable(statecheck EXCLUDE_FROM_ALL tests/statecheck.cpp)
+target_link_libraries(statecheck PRIVATE win_compat winshim d3d9metal ${SDL3_LIBRARY})
+set_target_properties(statecheck PROPERTIES BUILD_RPATH "${SDL3_PREFIX}/lib;${CMAKE_CURRENT_BINARY_DIR}/d3d9metal")
 # ld64 resolves archives in any order, so no --start-group; libc++ is dynamic (-static-libstdc++ has no meaning here).
 target_link_libraries(pirates64 PRIVATE win_compat ${ENGINE_LIBS} winshim d3dx miles bink ${SDL3_LIBRARY} ${PIRATES_D3D9})
 set_target_properties(pirates64 PROPERTIES BUILD_RPATH "${PIRATES_RPATHS}" INSTALL_RPATH "@loader_path/lib")

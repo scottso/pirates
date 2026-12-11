@@ -42,7 +42,7 @@ unsigned SimClockScriptNow();
 void SimClockScriptSleep(unsigned milliseconds);
 #if defined(PIRATES_MACOS)
 // The window's drawable in pixels as it will be (a desktop full screen asked for counts), and Config.ini's [Modern]
-// RenderScale: the share of that the back buffer is (WinMain.cpp); DXVK's Present stretches it to the drawable.
+// RenderScale: the share of that the back buffer is (WinMain.cpp); d3d9metal's Present stretches it to the drawable.
 bool SdlGetBackingSize(int* width, int* height);
 // Pixels per point of a monitor's desktop mode (2 on a Retina one; 1 if unknown): the game's sizes are pixels, a
 // monitor's rectangles are points.
