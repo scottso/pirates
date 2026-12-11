@@ -1836,6 +1836,10 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
     CreateShortcut("KeyMap", (GetUserGameDirectory() + "KeyMap.ini").m_chars);
 #endif
     if (!g_bSkipIntro) {
+#if defined(PIRATES_MACOS)
+        // Activation arrives asynchronously after the window is raised, and a movie started before it is skipped.
+        WaitWhileInactive();
+#endif
         PlayBikMovie("Firaxis_Logo.bik", 1.0f);
         PlayBikMovie("Logos.bik", 1.0f);
     }

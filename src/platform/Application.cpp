@@ -516,6 +516,10 @@ bool CreateGameWindow(GameApp* app, HINSTANCE hInstance, const char* title, int 
             SdlShowWindow(SW_SHOW);
         }
     }
+    // SDL's own activation request runs before any window exists and WindowServer refuses it from a terminal launch.
+    if (app->m_hWnd != NULL && !g_bHeadlessTest) {
+        SdlRaiseWindow();
+    }
 #else
     // A scripted run's window is never shown.
     app->m_hWnd = SdlCreateWindow(title, &frame, bordered, bordered, g_bHeadlessTest);
