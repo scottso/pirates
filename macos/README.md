@@ -186,8 +186,9 @@ For debugging:
 ## Keyboard
 
 Cmd counts as Ctrl. Cmd+Q quits. Cmd+W is the game's Ctrl+W (the WASD scheme's [Fight] forward-with-Ctrl binding), not
-Close: SDL's Cocoa menu has its Close item's key removed (`macos/CocoaMenu.mm`). Cmd+H and Cmd+M are macOS's (hide,
-minimize).
+Close: SDL's Cocoa menu has its Close item's key removed (`macos/CocoaMenu.mm`), and its Close All item (Option+Cmd+W,
+which closes the window the same way) is removed, so Option+Cmd+W reaches the game as Ctrl+Alt+W. Cmd+H and Cmd+M are
+macOS's (hide, minimize).
 
 `run.sh` links `KeyMap_WASD.ini` and `pirates64_assets` from `dist/` into the game folder when they are absent. With an
 external `PIRATES_GAME_DIR` that puts links into that folder, pointing into this repository (a failed link does not stop
