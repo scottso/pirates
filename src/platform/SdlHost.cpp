@@ -118,7 +118,7 @@ SHORT SdlKeyState(int virtualKey) {
     if (s_window == NULL || (SDL_GetWindowFlags(s_window) & SDL_WINDOW_INPUT_FOCUS) == 0) {
         return 0;
     }
-    // Num Lock is never "held": it is always off here, as the game keeps it (see s_keys).
+    // Num Lock is never "held": it is always off here, as the game keeps it (see s_keys in SdlKeys.h).
     if (virtualKey == VK_NUMLOCK) {
         return 0;
     }
@@ -127,7 +127,7 @@ SHORT SdlKeyState(int virtualKey) {
 
 SHORT SdlKeyToggle(int virtualKey) {
     if (virtualKey == VK_NUMLOCK) {
-        return 0;  // always off, as the game keeps it (SetNumLock); the pad is the arrow block (see s_keys)
+        return 0;  // always off, as the game keeps it (SetNumLock); the pad is the arrow block (see s_keys in SdlKeys.h)
     }
     if (virtualKey == VK_CAPITAL) {
         return (SDL_GetModState() & SDL_KMOD_CAPS) != 0 ? 1 : 0;

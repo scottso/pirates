@@ -17,7 +17,7 @@ What is in this folder:
 - `deps/`: `wine-headers.sh` (Windows SDK headers, needed to build), `build-deps.sh` (only to remake the prebuilt libraries).
 - `run.sh`: launcher for a build tree. `tests/`: unit checks and scripted scenes (`tests/headless/`).
 
-There is no `.app` bundle in this build; you run `build/macos/pirates64` through `macos/run.sh`.
+`python3 build.py --mac --app` makes `Pirates64.app` (see "The .app bundle"); for development you run `build/macos/pirates64` through `macos/run.sh`.
 
 ## Requirements
 
@@ -119,10 +119,9 @@ parent folder.
 
 ### Not working, not tested
 
-- No `.app` bundle, signing or notarization: the build is run from the build tree.
-- Not tried by hand: the folder dialog, real borderless full screen, render scales other than 1.0 with a real mouse,
-  multiple monitors and non-Retina displays. Tried by hand on 2026-12-12 and working: the number pad (default scheme at
-  sea, in a duel, in a land battle and in the name field), the WASD scheme at sea, Cmd+W in a duel and Cmd+Q to quit.
+- The `.app` is ad hoc signed, not notarized (see "The .app bundle").
+- Not tried by hand: the folder dialog, real borderless full screen, render scales
+  other than 1.0 with a real mouse, multiple monitors and non-Retina displays.
   (Exclusive full screen on macOS is a windowed device; the gamma slider has no effect.)
 - Metal parity with the Direct3D 9 reference is checked by scripted scenes (`tests/headless/`); a full playthrough has not
   been done. Known difference from DXVK: far sea at the top of the duel view, which Metal clips as Direct3D 9 does
@@ -190,6 +189,10 @@ Close: SDL's Cocoa menu has its Close item's key removed (`macos/CocoaMenu.mm`),
 which closes the window the same way) is removed, so Option+Cmd+W reaches the game as Ctrl+Alt+W. Cmd+H and Cmd+M are
 macOS's (hide, minimize).
 
+Tried by hand on 2026-12-12 and working: the number pad (default scheme at sea, in a duel, in a land battle and in the
+name field), the WASD scheme at sea, Cmd+W in a duel, Option+Cmd+W doing nothing (the window stays open), and Cmd+Q to
+quit. Linux was not tried by hand.
+
 `run.sh` links `KeyMap_WASD.ini` and `pirates64_assets` from `dist/` into the game folder when they are absent. With an
 external `PIRATES_GAME_DIR` that puts links into that folder, pointing into this repository (a failed link does not stop
 the launch).
@@ -199,6 +202,43 @@ the launch).
 `macos/tests/headless/run.sh <scene> <tag> [build dir] [seed]` plays a scripted scene (`sneak`, `landbattle`, `dance`,
 `duel`, `shipbattle`, `mansion`, `seamap`, `intro`, `menus`, `newgame` and others; see the header of that file) with
 `/headlesstest /seed=N`, the sound off (`SDL_AUDIO_DRIVER=dummy`) and its own `HOME`, so your settings and saves are not
-touched. Headless scenes load `pirates64_assets` (the HD fonts) since 2026-12-12 (b3d2d2d8), so shots from before that are not comparable with new ones. Screenshots go to `build/det/<tag>_<shot>.bmp`; compare two runs with `bmpdiff`.
+touched. Headless scenes load `pirates64_assets` (the HD fonts) since 2026-12-12, so shots from before that are not comparable with new ones. Screenshots go to `build/det/<tag>_<shot>.bmp`; compare two runs with `bmpdiff`.
 
 Requirements: `timeout` (not in stock macOS; `brew install coreutils`), and the game's files in the repository root, because the script passes a relative `/script=build/det/...` path and writes shots under `build/det/` in the game folder. `PIRATES_GAME_DIR` must therefore be unset for these runs.
+
+## The .app bundle
+
+`python3 build.py --mac --app` (after the dependencies and tools above) builds the game and then makes
+`build/macos/app/Pirates64.app` and `build/macos/Pirates64-macOS-arm64.zip` (`ditto -c -k --keepParent`, which keeps
+the signature). The same from an existing build: `cmake --build build/macos --target app` (the bundle) or
+`--target app-zip` (bundle and zip). It is an arm64 bundle for macOS 12 or later (`LSMinimumSystemVersion`).
+
+Contents (`Info.plist.in`, `bundle.cmake`, `package/`):
+
+- `Contents/MacOS/pirates64`; its only rpath is `@executable_path/../Frameworks`.
+- `Contents/Frameworks/`: `libSDL3.0`, `libavformat.61`, `libavcodec.61`, `libavutil.59`, `libswscale.8`,
+  `libswresample.5` and `libd3d9metal` (`.dylib`, each file under its `@rpath` install name). Everything else (the
+  engine, the winshim, Wine's D3DX, vkd3d-shader, the Miles and Bink replacements) is linked into the executable.
+- `Contents/Resources/`: `d3d9metal.metallib` (found through the main bundle's resource path), `KeyMap_WASD.ini`,
+  `pirates64_assets/` (the key-pad pictures and `_hd` fonts; `UnixPath` in `linux/winshim/crt.cpp` falls back to
+  this folder for those two names), `README.txt`, `THIRD_PARTY_MACOS.txt` and `licenses/`.
+- No game data: the game folder is found as for the dev build (`PIRATES_GAME_DIR`, the current directory,
+  `[Modern] GameFolder` in `~/Library/Application Support/pirates64/Config.ini`, then a folder picker on the first
+  start).
+
+`bundle.cmake` runs at the end of the install: it removes the absolute dev rpaths from the libraries, signs inside out
+(libraries, executable, bundle) and fails the build if the executable or a bundled library names a dylib that is
+neither a system library nor in `Frameworks`, or keeps an absolute rpath. `-DPIRATES_SIGN_IDENTITY=<identity>` (through
+`CMAKE_ARGS`, before the first configure) signs with another identity; the default is `-`, ad hoc. There is no hardened
+runtime, Developer ID signature or notarization. The bundle id is `org.pirates64.Pirates64` (`-DPIRATES_BUNDLE_ID=`) and the
+name `Pirates64.app`; both are decided (scottso, 2026-12-12).
+
+**Opening a downloaded copy.** Because the app is ad hoc signed and not notarized, Gatekeeper refuses a copy that
+came through a browser. On macOS 15 and later: try to open it once, then System Settings > Privacy & Security >
+"Open Anyway" (right-click > Open no longer bypasses it). Or remove the quarantine flag:
+`xattr -dr com.apple.quarantine Pirates64.app`. A copy you built yourself is not quarantined.
+
+Headless check from anywhere (shots are written relative to the game folder, see "Headless tests"):
+`cd / && PIRATES_GAME_DIR=<install> SDL_AUDIO_DRIVER=dummy Pirates64.app/Contents/MacOS/pirates64 /headlesstest /script=<file>`.
+
+The dev build (`build/macos/pirates64`) keeps absolute rpaths into `third_party/macos-arm64` and the build tree.

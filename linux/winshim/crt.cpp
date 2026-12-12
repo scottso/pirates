@@ -74,6 +74,37 @@ static std::string ExecutablePath() {
 #endif
 }
 
+#if defined(PIRATES_MACOS)
+// PIRATES_MACOS only (not the original's): the .app's own files, KeyMap_WASD.ini and pirates64_assets, live in its
+// Contents/Resources, not in the player's game folder that is the current directory (Windows has them beside the exe).
+// When such a name (relative, or under the game folder) is not on disk, the bundle's copy is used, read where it is.
+// Outside a bundle (the dev build) there is no ../Resources/pirates64_assets and nothing changes.
+static bool BundleResource(const std::string& path, std::string* resource) {
+    static std::string s_resources = [] {
+        std::string exe = ExecutablePath();
+        size_t slash = exe.find_last_of('/');
+        std::string folder = slash == std::string::npos ? "" : exe.substr(0, slash) + "/../Resources";
+        return PathExists(folder + "/pirates64_assets") ? folder : std::string();
+    }();
+    if (s_resources.empty()) {
+        return false;
+    }
+    std::string relative = path;
+    if (!g_gameFolder.empty() && relative.compare(0, g_gameFolder.size() + 1, g_gameFolder + "/") == 0) {
+        relative.erase(0, g_gameFolder.size() + 1);
+    }
+    size_t slash = relative.find('/');
+    std::string first = relative.substr(0, slash);
+    if (SDL_strcasecmp(first.c_str(), "pirates64_assets") != 0 &&
+        !(slash == std::string::npos && SDL_strcasecmp(first.c_str(), "KeyMap_WASD.ini") == 0)) {
+        return false;
+    }
+    std::string candidate = s_resources + "/" + relative;
+    *resource = candidate;
+    return true;
+}
+#endif
+
 std::string UnixPath(const char* windowsPath) {
     std::string path(windowsPath != NULL ? windowsPath : "");
     for (char& c : path) {
@@ -119,6 +150,12 @@ std::string UnixPath(const char* windowsPath) {
         }
         start = end + 1;
     }
+#if defined(PIRATES_MACOS)
+    std::string resource;
+    if (!PathExists(result) && BundleResource(result, &resource)) {
+        return UnixPath(resource.c_str());  // its letter case is looked up like any path's
+    }
+#endif
     return result;
 }
 
