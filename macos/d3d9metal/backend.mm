@@ -75,8 +75,15 @@ unsigned EffectiveSamples(unsigned requested) {
     if (samples > 8) {
         samples = 8;
     }
+    const unsigned wanted = samples;
     while (samples > 1 && !SupportsSampleCount(samples)) {
         samples >>= 1;
+    }
+    static bool s_logged = false;  // one line when the GPU lowers the count
+    if (samples != wanted && !s_logged) {
+        s_logged = true;
+        Log("MSAA: %ux asked for (%s), the GPU supports %ux", wanted, s_forced != 0 ? "PIRATES_D3D9METAL_MSAA" : "present parameters",
+            samples < 2 ? 1u : samples);
     }
     return samples < 2 ? 1 : samples;
 }
