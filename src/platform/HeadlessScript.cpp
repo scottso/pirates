@@ -174,7 +174,7 @@ void HeadlessKey(int key, bool down) {
 // The script's clock: the machine's, or in a /seed= run the simulated one (SdlHost.h), which the script's thread
 // sleeps on in lockstep with the game's frames.
 static DWORD ScriptNow() {
-#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
+#if defined(PIRATES_MACOS)
     if (SimClockEnabled()) {
         return SimClockScriptNow();
     }
@@ -183,7 +183,7 @@ static DWORD ScriptNow() {
 }
 
 static void ScriptSleep(DWORD milliseconds) {
-#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
+#if defined(PIRATES_MACOS)
     if (SimClockEnabled()) {
         SimClockScriptSleep(milliseconds);
         return;
@@ -416,7 +416,7 @@ DWORD HeadlessScriptRun() {
 
 DWORD WINAPI HeadlessScriptThread(void*) {
     DWORD result = HeadlessScriptRun();
-#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
+#if defined(PIRATES_MACOS)
     if (SimClockEnabled()) {
         SimClockScriptEnd();
     }
@@ -561,7 +561,7 @@ void StartHeadlessScript(HWND window, const char* commandLine) {
     s_bShotLockReady = true;
     HookPolledKeys();
     HeadlessLog("headless: %d actions from %s", s_headlessActionCount, path);
-#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
+#if defined(PIRATES_MACOS)
     if (SimClockEnabled()) {
         SimClockScriptBegin();  // armed here, before the thread exists, so the game's first frame is already in lockstep
     }
@@ -649,7 +649,7 @@ bool HeadlessKeyHeld(int virtualKey) {
 }
 
 void HeadlessCaptureFrame() {
-#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
+#if defined(PIRATES_MACOS)
     SimClockFrame();  // a /seed= run's clock moves on by a frame here
 #endif
     if (!s_bShotLockReady) {

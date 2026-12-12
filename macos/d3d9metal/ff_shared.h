@@ -1,7 +1,7 @@
 // What the fixed-function pipeline's C++ (ff_state.cpp, the Metal side) and its shader (shaders/fixedfunc.metal) both
 // include: the pipeline key (the Metal function constants) and the per-draw constants block. The logic they carry is
-// ported from DXVK's d3d9 fixed-function shaders (zlib licence; Copyright (c) 2017 Philip Rebohle and the DXVK
-// contributors).
+// ported from DXVK's d3d9 fixed-function shaders (zlib licence; Copyright (c) 2017 Philip Rebohle, 2019 Joshua Ashton,
+// 2019 Robin Kertels, 2023 Jeffrey Ellison and the DXVK contributors; see LICENSES.md).
 #pragma once
 
 #define FF_STAGES 8

@@ -229,6 +229,7 @@ int main(int argc, char** argv) {
         }
     }
 
+#ifdef __APPLE__
     // /headlesstest /seed=N: a simulated clock, the game's RNG seeded from N (kernel.cpp), for pictures that repeat.
     {
         bool headless = false;
@@ -243,6 +244,7 @@ int main(int argc, char** argv) {
             SimClockStart((unsigned)strtoul(seed, NULL, 0));
         }
     }
+#endif
 
     const char* folder = getenv("PIRATES_GAME_DIR");
     if (folder != NULL && folder[0] != '\0' && chdir(folder) != 0) {

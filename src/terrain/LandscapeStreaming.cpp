@@ -5,7 +5,7 @@
 #include <stdio.h>
 
 #include "core/Remarks.h"
-#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
+#if defined(PIRATES_MACOS)
 #include "platform/SdlHost.h"
 #endif
 
@@ -147,7 +147,7 @@ FLandscapeStreamController* FLandscapeStreamController::GetStreamController() {
     return s_pStreamController;
 }
 
-#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
+#if defined(PIRATES_MACOS)
 // Takes in the landscapes whose maps have loaded (the foreground's part of Update, for a /seed= run's inline pass).
 static void TakeInLoadedMaps(FLandscapeStreamController* controller) {
     controller->m_mapsLoadedMutex.Lock();
@@ -227,7 +227,7 @@ bool FLandscapeStreamController::Update(const NiPoint3* position) {
     }
     ReleaseMutex(m_loadedCellsMutex.m_handle);
 
-#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
+#if defined(PIRATES_MACOS)
     // A /seed= run streams in this thread (Run does nothing), a whole pass at a time, so which frame a landscape's maps
     // and cells arrive on does not depend on how fast the thread was.
     if (SimClockEnabled() && !m_stopRequested) {
@@ -480,7 +480,7 @@ void FLandscapeStreamController::RequestCells(FLandscape* landscape, int mode) {
 void FLandscapeStreamController::Run() {
     FLandscapeStreamController* controller = GetStreamController();
     while (!m_stopRequested) {
-#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
+#if defined(PIRATES_MACOS)
         if (SimClockEnabled()) {  // Update streams, in the game's thread
             Thread::Pause(STREAM_THREAD_IDLE_MS);
             continue;
@@ -743,11 +743,11 @@ bool FLandscapeStreamController::LoadNextCells() {
     while (context->m_requested.GetSize() != 0) {
         unsigned int key = context->m_requested.RemoveHead();
         unsigned short column = (unsigned short)(key >> 16);
-#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
+#if defined(PIRATES_MACOS)
         int simWaits = 0;
 #endif
         while (!static_cast<FLandscape*>(context->m_pContext->m_key)->m_bLoaded) {
-#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
+#if defined(PIRATES_MACOS)
             // A /seed= run takes the maps in on this thread (below); if they never come in it must not spin for ever.
             // Every pass is a sleep (a step of the simulated clock and 30 ms of real time); the maps are taken in
             // inline, so if they are not in after a few passes they will not come.
@@ -778,7 +778,7 @@ bool FLandscapeStreamController::LoadNextCells() {
 #endif
             ReleaseMutex(context->m_pContext->m_mutex.m_handle);
             LoadNextContext();
-#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
+#if defined(PIRATES_MACOS)
             if (SimClockEnabled()) {  // the game's thread is the one that takes the maps in, and it is here
                 TakeInLoadedMaps(this);
             }

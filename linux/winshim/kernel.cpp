@@ -5,7 +5,9 @@
 #include <SDL3/SDL.h>
 
 #include <ctype.h>
+#ifdef __APPLE__
 #include <dlfcn.h>
+#endif
 #include <fcntl.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -723,7 +725,8 @@ BOOL WINAPI UnmapViewOfFile(LPCVOID address) {
 
 // ---- Time
 
-// ---- The simulated clock (/headlesstest /seed=N)
+#ifdef __APPLE__
+// ---- The simulated clock (/headlesstest /seed=N), macOS only
 //
 // A scripted run that is to give the same pictures every time cannot read the machine's clock: the game seeds its RNG
 // from it and runs its animation and simulation on the frames' lengths. With a simulated clock every time call
@@ -878,6 +881,8 @@ void SimClockScriptSleep(unsigned milliseconds) {
     }
 }
 
+#endif  // __APPLE__
+
 // Nanoseconds since the first call, which never go back. Not SDL_GetTicksNS: that starts again at SDL_Quit, and
 // the game's global objects are destroyed after it.
 static Uint64 RealNanosecondsNow() {
@@ -890,12 +895,14 @@ static Uint64 RealNanosecondsNow() {
 // What the game's time calls answer: the machine's clock, or the simulated one. The waits' timeouts and the timers
 // (WaitForMultipleObjects, SetWaitableTimer) stay on the machine's: a thread waiting a period must not wait for the game.
 static Uint64 NanosecondsNow() {
+#ifdef __APPLE__
     if (s_simClock) {
         if (SDL_GetCurrentThreadID() == s_simThread && ++s_simReads > SIM_READS_PER_STEP) {
             SimClockAdvance(SIM_STEP_NS);
         }
         return (Uint64)(SimNow() + s_simBase);
     }
+#endif
     return RealNanosecondsNow();
 }
 
@@ -924,11 +931,13 @@ BOOL WINAPI QueryPerformanceCounter(LARGE_INTEGER* counter) {
 }
 
 void WINAPI Sleep(DWORD milliseconds) {
+#ifdef __APPLE__
     if (s_simClock && milliseconds != 0 && SDL_GetCurrentThreadID() == s_simThread) {
         // The game's thread waiting for the time to pass (a key, with nothing drawn; or for another thread, which the
         // clock cannot tell from it): the next read of the clock finds a step gone by, as after SIM_READS_PER_STEP reads.
         s_simReads = SIM_READS_PER_STEP;
     }
+#endif
     // Sleep(0) gives the rest of the time slice away; SDL's shortest sleep does as much.
     SDL_Delay(milliseconds);
 }
@@ -1451,7 +1460,7 @@ BOOL WINAPI TlsSetValue(DWORD index, LPVOID value) {
 }
 
 // ---- Modules
-// The only library the game really loads is Direct3D 9, which is DXVK's shared object here (not on macOS, where d3d9metal is linked in). The rest (Steam's API,
+// The only library the game really loads is Direct3D 9, which is DXVK's shared object here (not on macOS, where it is linked in: d3d9metal). The rest (Steam's API,
 // the session notifications) are not there: the game carries on without each.
 
 struct ModuleObject {

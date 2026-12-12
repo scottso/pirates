@@ -1,6 +1,6 @@
 // The fixed-function pipeline as one uber-shader, specialised by Metal function constants (the packed key of
 // ff_shared.h, built in ff_state.cpp). Ported from DXVK's d3d9 fixed-function shaders (d3d9_fixed_function_vert.vert,
-// d3d9_fixed_function_frag.glsl; zlib licence; Copyright (c) 2017 Philip Rebohle and the DXVK contributors).
+// d3d9_fixed_function_frag.glsl; zlib licence; Copyright (c) 2017 Philip Rebohle, 2019 Joshua Ashton, 2019 Robin Kertels, 2023 Jeffrey Ellison and the DXVK contributors; see LICENSES.md).
 // The transform (world-view-projection, vertex blending and pre-transformed vertices), lighting with materials and
 // vertex colours, texgen and texcoord transforms, the stage combiners, alpha test and fog. Not here: bump mapping
 // (M4), vertex tweening, point sprites, clip planes.

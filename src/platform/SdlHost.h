@@ -29,10 +29,11 @@ BOOL SdlIsForeground();
 void SdlRaiseWindow();
 BOOL SdlGetClientRect(RECT* rect);  // in pixels, as the back buffer is
 BOOL SdlGetWindowRect(RECT* rect);
+#if defined(PIRATES_MACOS)
 // The simulated clock of a /headlesstest /seed=N run (linux/winshim/kernel.cpp): every time call of the game answers from
 // a counter that moves one fixed step (1/60 s) per frame, which the headless harness's capture hook gives it
 // (SimClockFrame), so a run gives the same pictures every time. The script's thread sleeps on it in lockstep with the
-// frames. SimClockStart is from the winshim's main (/seed=).
+// frames. SimClockStart is from the winshim's main (/seed=). macOS only: the Linux build has no simulated clock.
 void SimClockStart(unsigned seed);
 bool SimClockEnabled();
 void SimClockFrame();
@@ -40,7 +41,6 @@ void SimClockScriptBegin();
 void SimClockScriptEnd();
 unsigned SimClockScriptNow();
 void SimClockScriptSleep(unsigned milliseconds);
-#if defined(PIRATES_MACOS)
 // The window's drawable in pixels as it will be (a desktop full screen asked for counts), and Config.ini's [Modern]
 // RenderScale: the share of that the back buffer is (WinMain.cpp); d3d9metal's Present stretches it to the drawable.
 bool SdlGetBackingSize(int* width, int* height);

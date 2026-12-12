@@ -1,7 +1,7 @@
 // Tests of d3d9metal's stencil masks and culling against Direct3D 9's rules, through the device itself (the spyglass lens
 // of the game: a mask pass with TEST_ALWAYS / REPLACE and nothing written to the colour, a lens pass with TEST_EQUAL;
 // the sword trails: alpha blending with DRAW_BOTH, which is D3DCULL_NONE). Needs a GPU and the Metal build of the
-// renderer (build with --target stencilcheck; run from build/macos-metal):
+// renderer (build with --target stencilcheck; run from the build directory):
 //
 //   stencilcheck
 #include <SDL3/SDL.h>

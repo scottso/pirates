@@ -1,10 +1,10 @@
 # The intro and logo movies (Bink), no /mode= and no key: the real start-up (run.sh intro <tag> <build>; see the line
 # below; any 1280x720 HOME with AudioSystem = 0). The movies follow the simulated clock in a /seed= run.
-# Timeline (simulated seconds on Metal and DXVK): the Pirates! cinematic 0-5 s (letterboxed 4:3 inside the 16:9 window,
+# Timeline (simulated seconds): the Pirates! cinematic 0-5 s (letterboxed 4:3 inside the 16:9 window,
 # i00..i09), the Firaxis logo about 5-9 s, the 2K red tunnel then the 2K Games logo about 9-14 s (i18..i27), black, then
 # the models load: no frame is presented between about 14.5 and 18.5 s, so shots asked for then (j00..j03) are not
 # written; the main menu, no line hovered, from about 19 s (j04..j11). Shots every 500 ms to 14.5 s, then every second.
-# Run: HOME=<home> SDL_AUDIO_DRIVER=dummy BUILD_DIR=build/macos-metal macos/run.sh /headlesstest /script=<this, @T@ replaced>
+# Run: HOME=<home> SDL_AUDIO_DRIVER=dummy BUILD_DIR=build/macos macos/run.sh /headlesstest /script=<this, @T@ replaced>
 #      /seed=1   (the same for intro, menus and newgame; shots land in build/det/<tag>_*.bmp)
 500 shot build/det/@T@_i00.bmp
 1000 shot build/det/@T@_i01.bmp

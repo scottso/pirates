@@ -6,7 +6,7 @@
 // what that function needs bound. The device compiles the MSL (newLibraryWithSource, fast math OFF) and keeps the
 // generated text only; the byte code itself is never stored.
 //
-// Semantics follow DXVK's SM3 converter (dxbc-spirv, zlib licence; src/d3d9/d3d9_shader.cpp), see sm1_translate.cpp.
+// Semantics follow DXVK's SM3 converter (dxbc-spirv, MIT licence, Copyright (c) 2025 Philip Rebohle; src/d3d9/d3d9_shader.cpp; see LICENSES.md), see sm1_translate.cpp.
 //
 // ---------------------------------------------------------------------------------------------------------------
 // BINDING LAYOUT (the device and the fixed-function shaders must follow it)

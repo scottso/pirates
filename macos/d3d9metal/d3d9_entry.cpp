@@ -1,6 +1,6 @@
 // libd3d9metal's one export, Direct3DCreate9, and IDirect3D9 on the Metal device. Plan: docs/features/macos_port.md
 // (Metal backend). The capability table follows DXVK's d3d9_adapter.cpp (zlib licence; Copyright (c) 2017 Philip
-// Rebohle and the DXVK contributors), with what the plan changes: shader versions exactly 1.1, no multisampling, no
+// Rebohle, 2019 Joshua Ashton, 2019 Robin Kertels, 2023 Jeffrey Ellison and the DXVK contributors; see LICENSES.md), with what the plan changes: shader versions exactly 1.1, no multisampling, no
 // cube or volume textures.
 #define INITGUID
 #include "direct3d.h"

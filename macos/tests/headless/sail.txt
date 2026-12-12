@@ -3,7 +3,7 @@
 # the bounty one (PIC_BOUNTY: a flag in the lens); her other rumour with a picture is a rich ship (PIC_SHIP_CLASS), the
 # rest have none. Which she tells is random and differs run to run (the game's rand is not repeatable from the mansion on),
 # so run each renderer a few times and compare the runs whose lens shows the same picture (lens region: x 165-335, y 520-690
-# at 1280x720; HOME_DIR with WindowWidth = 1280 and WindowHeight = 720, the town scenes crash DXVK on MoltenVK at 2560x1440).
+# at 1280x720; use a HOME_DIR with WindowWidth = 1280 and WindowHeight = 720).
 9000 key enter
 12000 key enter
 15000 key enter

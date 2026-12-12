@@ -1,7 +1,7 @@
 // SM1.x d3dbc -> MSL translator. Interface and binding layout: sm1_translate.h.
 //
 // The semantics of the individual instructions come from DXVK's SM3 converter
-// (subprojects/dxbc-spirv/sm3/sm3_converter.cpp, zlib licence), which is the reference that is known to render this
+// (subprojects/dxbc-spirv/sm3/sm3_converter.cpp, MIT licence, Copyright (c) 2025 Philip Rebohle; see LICENSES.md), which is the reference that is known to render this
 // game's shaders correctly: rcp/rsq/exp/log clamp to +-FLT_MAX instead of producing infinities (its
 // "fastFloatEmulation"), lit clamps the power to +-127.9961, mov to a0 floors (vs_1_x), cnd compares against 0.5 per
 // component (r0.a replicated in ps_1_x), texbem adds the stage's 2x2 bump matrix times the source's xy to the

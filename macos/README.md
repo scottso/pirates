@@ -1,43 +1,191 @@
-# macos/
+# Sid Meier's Pirates! on macOS (Apple Silicon)
 
-Mac-only pieces of the native macOS (arm64) build; plan: `docs/features/macos_port.md`.
+A native arm64 build of the same `src/` and engine as the Windows x64 build. Plan, decisions and test records:
+`docs/features/macos_port.md`.
 
-- `d3d9metal/`: our own Direct3D 9 on Metal (`libd3d9metal.dylib`, exports only `Direct3DCreate9`; plan in `docs/features/macos_port.md`, "Metal backend"). The Direct3D 9 of the macOS build (DXVK on MoltenVK was the other renderer until M8 and is gone from the build; see `docs/features/macos_port.md`).
-- `deps/build-deps.sh` builds the prebuilt libraries (SDL3, FFmpeg, vkd3d-shader) into `third_party/macos-arm64/`.
+**Rendering is native Metal.** This build does not use DXVK or MoltenVK, and has no Vulkan loader. The Windows and
+Linux builds run Direct3D 9 through DXVK on Vulkan (the first macOS port did too, with MoltenVK turning Vulkan into
+Metal). Here `libd3d9metal` (`macos/d3d9metal/`, our own library, exports only `Direct3DCreate9`) implements the
+Direct3D 9 calls the game uses directly on Metal. The game and the engine call Direct3D 9 as before; the Windows and
+Linux renderers are unchanged.
 
-## Build and run
+What is in this folder:
 
-Needs an Apple Silicon Mac, Xcode with its Metal toolchain (`xcodebuild -downloadComponent MetalToolchain`), Homebrew `bison`, and the game's assets from your own install (a folder with `Assets/Pak0.FPK`).
+- `d3d9metal/`: the Metal renderer (`libd3d9metal.dylib` and `d3d9metal.metallib`).
+- `CMakeLists.txt`: the Mac build. It reuses `linux/` (the Windows-API shim, Miles replacement, Bink on FFmpeg, D3DX).
+- `compat/`, `gamebryo-macos.patch`: Mac-only compiler prefix header and engine fixes.
+- `deps/`: `wine-headers.sh` (Windows SDK headers, needed to build), `build-deps.sh` (only to remake the prebuilt libraries).
+- `run.sh`: launcher for a build tree. `tests/`: unit checks and scripted scenes (`tests/headless/`).
 
-```sh
-python3 build.py --mac                                   # -> build/macos/pirates64 (BUILD_DIR picks another folder)
-macos/run.sh                                             # run build/macos; BUILD_DIR=<folder> macos/run.sh for another
-```
+There is no `.app` bundle in this build; you run `build/macos/pirates64` through `macos/run.sh`.
 
-`macos/run.sh [options]` is the development launcher (not an app bundle): it enters the game folder and runs `pirates64` with your options. Game folder: `PIRATES_GAME_DIR`, else the current directory if it has `Assets/Pak0.FPK` (`run.sh` defaults it to the repository root), else `GameFolder` in the config, else a folder picker. Settings and saves are in `~/Library/Application Support/pirates64/` (`Config.ini`, `KeyMap.ini`, saves). `SDL_AUDIO_DRIVER=dummy` mutes a run. `PIRATES64_DEBUG=1` prints the launcher's debug output.
+## Requirements
 
-### Command-line options
-
-Options are `/name` or `/name=value` (a slash, not a dash), as in the original.
-
-| Option | Effect |
-|---|---|
-| `/SAFEMODE` | Resets the window size to the default (800x600) and rewrites `Config.ini` with it |
-| `/R<n>` | Remark (log) output at level `n` (0-3) for every group, to the log; `/R<n>:<group>` for one group |
-| `/FXSLOAD="<file>"` | Loads that save game at start |
-| `/Si<name>` / `/So<name>` | Plays back / records an input log (three-character option, then the file name, in the user folder) |
-| `/BREAK=<n>` | Read and ignored |
-| `/headlesstest` | Test runs: windowed, hidden window, no single-instance check, no cursor clipping. Used by `macos/tests/headless/run.sh` |
-| `/script=<file>` | With `/headlesstest`: a script of timed actions (`<ms> key|hold|click|move|wheel|char|pad|stick|trigger|shot <file>|cmd <text>|quit`; see the headers of `macos/tests/headless/*.txt`). A relative path is the launch folder's |
-| `/mode=<name>` | With `/headlesstest`: takes a main menu entry at once: `duel`, `sneak`, `shipbattle`, `dance`, `landbattle`, `quickstart`, `pedia` |
-| `/seed=<n>` | With `/headlesstest`: a simulated clock and the game's RNG seeded from `n`, so runs repeat |
-
-Environment (also see "Direct3D 9: d3d9metal"): `PIRATES_GAME_DIR`, `PIRATES64_DOCUMENTS` (moves the saves folder; the config goes in its parent), `SDL_AUDIO_DRIVER`, `PIRATES64_DEBUG`, the `PIRATES_D3D9METAL_*` variables (below). Window size, full screen mode, render scale and the rest are in `Config.ini` and the Options screen. Scripted scene runs: `macos/tests/headless/run.sh <scene> <tag> [build dir] [seed]`.
+- An Apple Silicon Mac. The build is arm64 only; the deployment target is macOS 12.
+- Xcode, with its Metal toolchain. `xcrun -sdk macosx metal --version` must work; if it does not, install the
+  component with `xcodebuild -downloadComponent MetalToolchain` (configuring stops and prints that command otherwise).
+- CMake 3.25 or newer. Ninja is used when installed (otherwise Makefiles).
+- Python 3.11 or newer, run as `python3` (`build.py`; the engine step uses `tomllib`). Apple's `/usr/bin/python3` is too old; install a newer one, for example Homebrew's `python@3.12`, and make sure it comes first in `PATH`.
+- Homebrew `bison` 3 (`/opt/homebrew/opt/bison/bin/bison`; the system's 2.3 cannot build Wine's shader assembler). Another
+  path can be given with `CMAKE_ARGS="-DBISON_EXECUTABLE=<path>"`.
+- Wine's Windows headers, fetched by `macos/deps/wine-headers.sh` (needs network, `curl`, `ar`, a `tar` that reads zstd,
+  `shasum`). Run it once before the first build.
+- SDL3, FFmpeg (Bink only) and vkd3d-shader are checked in as arm64 libraries under `third_party/macos-arm64/`, and the
+  Gamebryo 1.2.2 source is checked in under `third_party/gamebryo-1.2.2/`, so a clone needs nothing else. A library
+  missing from `third_party/macos-arm64` can be taken from Homebrew with `-DPIRATES_MAC_HOMEBREW=/opt/homebrew`.
+- Your own copy of the Windows game (see Game files). No game data is in this repository.
 
 ## Building
 
-`python build.py --mac` prepares the engine working copy `build/gamebryo/src` (port.py prepare, the Linux patch, the macOS patch) and records a hash of its inputs (those patches and the two scripts) in `build/gamebryo/src.stamp`; when the hash differs, or there is no stamp, it prints a `working copy is stale` line and re-prepares (any hand edits in `src` are lost; save them first with `enginepatch.py save-mac`). Extra arguments go to the build tool; `CMAKE_ARGS` adds cmake options, `-DPIRATES_MAC_DEPS=<dir>` moves the third-party prefix). `macos/CMakeLists.txt` is the Linux build's (`linux/CMakeLists.txt`) with Apple clang, arm64, deployment target 12.0 and `PIRATES_MACOS`; both include `linux/common.cmake` and build `linux/winshim`, `d3dx`, `miles` and `bink` as they are (their CMake files branch on `APPLE` where ld64 differs). `compat/pirates_macos.h` is the force-included prefix header (it includes `linux/compat/pirates_linux.h`). Prerequisites: Homebrew `bison`, `macos/deps/wine-headers.sh`, the libraries under `third_party/macos-arm64/<SDL3|ffmpeg|vkd3d-shader>/{include,lib}` (a missing one is taken from Homebrew's prefix for headers and dylibs).
+```sh
+macos/deps/wine-headers.sh      # once
+python3 build.py --mac
+```
 
-## Direct3D 9: d3d9metal
+`build.py --mac` first makes the engine's working copy in `build/gamebryo/src` (the Windows port patch, the Linux patch,
+the macOS patch). It records a hash of those inputs; when they change it prints `working copy is stale` and prepares it
+again, which discards hand edits in that folder. It then configures `macos/` with CMake (once) and builds. The output
+is `build/macos/pirates64`, with `build/macos/d3d9metal/libd3d9metal.dylib` and `d3d9metal.metallib` beside the build
+(the executable finds them through its rpath).
 
-Direct3D 9 is always `d3d9metal` (the cmake option `PIRATES_MAC_RENDERER` and the DXVK build it selected were removed in M8; a build folder configured with it drops the stale cache entry on its next configure). It needs Xcode's Metal toolchain (`xcodebuild -downloadComponent MetalToolchain`); configuring stops with that command when `xcrun -sdk macosx metal --version` fails. `macos/tests/headless/run.sh <scene> <tag> <build dir>` takes the build folder as its third argument (default `build/macos`). It builds `d3d9metal/libd3d9metal.dylib` and `d3d9metal.metallib` (from `d3d9metal/shaders/*.metal`) beside it; at run time the library is found through `$PIRATES_D3D9METAL_LIB`, the app bundle's `Contents/Resources`, then the dylib's folder. The Metal renderer logs to `~/Library/Logs/pirates64/d3d9metal.log` (`PIRATES_D3D9METAL_LOG` overrides) including the list of Direct3D methods it does not implement yet, with counts; `PIRATES_D3D9METAL_SERIAL=1` waits for the GPU every frame. `PIRATES_D3D9METAL_FEATURES=1` lists the fixed-function features the draws use, `PIRATES_D3D9METAL_TRACE=1` logs events once each with counts at exit (pixel shaders with hash, render targets, depth formats, `StretchRect` paths, fog combinations on translated shaders; `=draws` adds a line per draw), `PIRATES_D3D9METAL_SKIP_PS=<hash>` drops the draws of one translated pixel shader. State: M5 closed, M6 done, M8 done (DXVK removed from the Mac build); fixed-function 2D and 3D plus the game's vs_1_1/ps_1_1 shaders, translated to MSL at load time and compiled with `newLibraryWithSource`. Generated MSL and what the translator reported about it are cached in `~/Library/Caches/pirates64/d3d9metal/` (`PIRATES_D3D9METAL_CACHE=0` turns the cache off; delete the folder any time; nothing from the game is stored in the repository). Tests: `cmake --build <dir> --target ffkeycheck bmpdiff` then run `ffkeycheck` and compare shots with `bmpdiff a.bmp b.bmp [--mask x,y,w,h]`.
+| setting | effect |
+|---|---|
+| `BUILD_DIR=<dir>` | build folder, relative to the repository (default `build/macos`); `run.sh` reads the same variable |
+| `CMAKE_ARGS="<options>"` | extra CMake options, used only when the folder is configured the first time; e.g. `-DCMAKE_BUILD_TYPE=Debug` (the default is `RelWithDebInfo`), `-DPIRATES_MAC_DEPS=<dir>` for another library prefix |
+| `-v` | print the full compile commands |
+| `-- <args>` | the rest go to Ninja (or make), e.g. `python3 build.py --mac -- -j4` |
+
+`build.py --mac` has no separate debug or release switch: the build type is the CMake one above. A configured folder
+keeps its type; delete it (or use another `BUILD_DIR`) to change it.
+
+Unit checks (not built by default; build with the target name, then run the program from the build folder):
+
+```sh
+cmake --build build/macos --target ffkeycheck sm1check stencilcheck statecheck cp1252check bmpdiff
+build/macos/ffkeycheck                 # fixed-function pipeline keys
+build/macos/sm1check [game folder]     # the Shader Model 1 translator; with a folder, also the game's own shaders
+build/macos/stencilcheck               # stencil and cull rules through the device (run from the build folder)
+build/macos/statecheck                 # state blocks
+build/macos/cp1252check                # Windows-1252 text narrowing
+build/macos/bmpdiff a.bmp b.bmp [--threshold N] [--mask x,y,w,h] [--diff out.bmp]   # compare two screenshots
+```
+
+There is no CTest suite; each check prints its result and sets its exit status.
+
+## Game files
+
+You need an installed copy of the Windows version of Sid Meier's Pirates! (Steam, GOG or a disc install): the folder
+that holds `Pirates!.exe` and `Assets/` (with `Assets/Pak0.FPK`). Copy it to the Mac; nothing is installed or changed
+there. The game folder is chosen in this order:
+
+1. `PIRATES_GAME_DIR`, when set.
+2. The current directory, when it holds `Assets/Pak0.FPK`.
+3. `GameFolder` in the `[Modern]` group of `Config.ini` (see Files).
+4. A folder dialog, shown at start. Pick the install folder (or its `Assets` folder). The choice is saved to
+   `GameFolder`; a folder without `Assets/Pak0.FPK` is refused and the dialog comes back. Cancelling quits.
+
+`macos/run.sh` sets `PIRATES_GAME_DIR` to the repository root when you do not, so from a clone either put the game's
+files in the repository root or set `PIRATES_GAME_DIR`.
+
+## Running
+
+```sh
+PIRATES_GAME_DIR=~/Games/Pirates macos/run.sh [options]
+```
+
+`run.sh` enters the game folder and starts `$BUILD_DIR/pirates64` with your options (see below). Window mode,
+resolution, vertical sync and the other settings are in the game's Options screens; the same values are in
+`Config.ini`:
+
+- `WindowMode` (`[Modern]`): 0 window, 1 full screen, 2 borderless full screen. `WindowWidth` and `WindowHeight`
+  (`[User Settings]`) are the windowed size, in pixels. The resolution list shows the desktop's pixel size and the
+  display's real-pixel modes.
+- `RenderScale` (`[Modern]`, 0.25 to 1.0, default 1.0): in borderless full screen the game renders at this share of the
+  display's full (Retina) pixel size and the result is scaled to the window.
+- `VSync`, `FrameRateLimit`, `TextureFiltering` and `Monitor` (`[Modern]`) are also Options entries.
+
+### Files
+
+| what | where |
+|---|---|
+| `Config.ini` (settings, `GameFolder`) | `~/Library/Application Support/pirates64/Config.ini` |
+| saved games and other per-user files | `~/Library/Application Support/pirates64/Documents/My Games/<game folder name>/` |
+| Metal renderer log | `~/Library/Logs/pirates64/d3d9metal.log` (rewritten each run) |
+| translated shader cache | `~/Library/Caches/pirates64/d3d9metal/` (safe to delete; nothing from the game is kept in the repository) |
+
+Nothing is written to the game folder. If `PIRATES64_DOCUMENTS` is set, the saves go there and `Config.ini` goes in its
+parent folder.
+
+### Not working, not tested
+
+- No `.app` bundle, signing or notarization: the build is run from the build tree.
+- Not tried by hand: the folder dialog, Cmd as Ctrl and Cmd+Q, real borderless full screen, render scales
+  other than 1.0 with a real mouse, multiple monitors and non-Retina displays.
+  (Exclusive full screen on macOS is a windowed device; the gamma slider has no effect.)
+- Metal parity with the Direct3D 9 reference is checked by scripted scenes (`tests/headless/`); a full playthrough has not
+  been done. Known difference from DXVK: far sea at the top of the duel view, which Metal clips as Direct3D 9 does
+  (`docs/features/macos_port.md`).
+- Direct3D calls the game does not use are not implemented; the log lists any that are hit (`not implemented: ...`).
+- Steam features are not present on macOS.
+
+## Command-line options
+
+Options use the game's own Windows syntax: a slash, no dash. They are matched anywhere in the command line, are
+case-sensitive and take no space around `=`. `macos/run.sh` passes all its arguments through unchanged. Unknown
+options are ignored.
+
+| option | for | what it does |
+|---|---|---|
+| `/SAFEMODE` | players | Resets the window size to the default (800x600) and writes it to `Config.ini`, for a window that starts off screen or too large. |
+| `/R<level>` and `/R<level>:<group>` | debugging | Turns on the game's log ("remarks"). `<level>` is 0 to 3; alone it sets every group, with `:<group>` only the named group. Text goes to standard error when `PIRATES64_DEBUG` is set, otherwise it is dropped. The `Remarks` key of `Config.ini` takes the same syntax. |
+| `/headlesstest` | testing | A test run: the window is windowed, the mouse is not clipped, there is no single-instance check, input comes from a script, and the window is hidden. Needs `/script=` to do anything useful. |
+| `/script=<file>` | testing | With `/headlesstest`: the text file of timed actions (keys, clicks, pad input, screenshots, `quit`) the run follows; use an absolute path, and no spaces in it (the path is cut at the first space). `run.sh` changes to the game folder first, so a relative path is taken from there (from the launch folder only when you start `pirates64` directly). A file that cannot be opened ends the run with exit code 3. Syntax: `src/platform/HeadlessScript.h`. |
+| `/mode=<name>` | testing | With `/headlesstest`: at the main menu, go straight to `duel`, `sneak`, `shipbattle`, `dance`, `landbattle`, `quickstart` or `pedia`. |
+| `/seed=<n>` | testing | With `/headlesstest`: a simulated 1/60 s clock and the game's random numbers seeded with `n`, so a scripted run repeats. macOS only: the Linux build has no simulated clock and ignores `/seed=`. |
+| `/FXSLOAD="<save name>"` | players | Loads the saved game of that name (as the Load screen names it) instead of showing the main menu. The game reads the name between literal double quotes, so the shell must not remove them: put the whole argument in single quotes, e.g. `macos/run.sh '/FXSLOAD="My Save"'`. Without the quotes the option is silently ignored. |
+| `/UPDATE` | debugging | Updates the whole scene (animation, effects, properties) every frame after a scene is built. A leftover of the original's debug build; not used in normal play. |
+| `/So<name>`, `/Si<name>` | debugging | Records (`/So`) or plays back (`/Si`) an input log named `<name>`, created in the per-user folder (`Documents/My Games/<game folder name>/`, see Files). The original's recorder is unfinished; do not rely on it. |
+| `/BREAK=<n>` | none | Read and ignored (the original's debugger break). |
+
+This is every option the source looks for; `/headlesstest` is also read by the Windows crash handler, which is not part
+of this build.
+
+## Environment variables
+
+For players:
+
+| variable | effect |
+|---|---|
+| `PIRATES_GAME_DIR` | the game folder (see Game files); `run.sh` defaults it to the repository root |
+| `BUILD_DIR` | read by `run.sh` and `build.py --mac`: the build folder (default `build/macos`) |
+| `PIRATES64_DOCUMENTS` | where saved games go; `Config.ini` then goes in that folder's parent |
+| `SDL_AUDIO_DRIVER` | SDL's own: `dummy` turns the sound off |
+
+For debugging:
+
+| variable | effect |
+|---|---|
+| `PIRATES64_DEBUG` | set to anything: the game's debug output (including `/R` remarks) goes to standard error |
+| `PIRATES_D3D9METAL_LIB` | full path of a `d3d9metal.metallib`, tried before the app bundle's `Contents/Resources` and the folder of `libd3d9metal.dylib` |
+| `PIRATES_D3D9METAL_LOG` | log file path (default `~/Library/Logs/pirates64/d3d9metal.log`) |
+| `PIRATES_D3D9METAL_CACHE` | `0` turns the translated-shader cache off |
+| `PIRATES_D3D9METAL_FEATURES` | set: the log lists the fixed-function features the draws used |
+| `PIRATES_D3D9METAL_TRACE` | set: the log lists events once each with counts at exit (translated pixel shaders with their hash, render targets, depth formats, `StretchRect` paths, fog); `draws` adds a line per draw |
+| `PIRATES_D3D9METAL_SKIP_PS` | hash (hex, from the trace) of a translated pixel shader whose draws are dropped |
+| `PIRATES_D3D9METAL_SERIAL` | `1`: wait for the GPU after every frame |
+| `PIRATES_D3D9METAL_NOPREWARM` | `1`: no background build of the pipelines in `prewarm.inc` at device creation |
+| `PIRATES_D3D9METAL_KEYS` | file: the row of each new fixed-function pipeline is appended (input of `macos/prewarm_cover.py`) |
+| `PIRATES_D3D9METAL_FRAMETIME` | set: frame and GPU times are logged; a value other than `1` is also the path of a CSV file for them |
+| `PIRATES_D3D9METAL_STRIPSCAN` | set: scans triangle strips for 0xFFFF indices (a check for the strip-restart case) |
+| `PIRATES_D3D9METAL_DUMP_STRETCH` | folder: each `StretchRect` source that has a CPU copy (the movie frame) is written there as `s<n>.raw` |
+| `PIRATES_D3DX_RESYNC` | `0`, in a `/headlesstest` run: leave the engine's render-state cache as D3DX's state blocks leave it, as the original does |
+| `MTL_DEBUG_LAYER=1`, `MTL_SHADER_VALIDATION=1` | Apple's Metal API and shader validation (set them in the environment of the run) |
+
+## Headless tests
+
+`macos/tests/headless/run.sh <scene> <tag> [build dir] [seed]` plays a scripted scene (`sneak`, `landbattle`, `dance`,
+`duel`, `shipbattle`, `mansion`, `seamap`, `intro`, `menus`, `newgame` and others; see the header of that file) with
+`/headlesstest /seed=N`, the sound off (`SDL_AUDIO_DRIVER=dummy`) and its own `HOME`, so your settings and saves are not
+touched. Screenshots go to `build/det/<tag>_<shot>.bmp`; compare two runs with `bmpdiff`.
+
+Requirements: `timeout` (not in stock macOS; `brew install coreutils`), and the game's files in the repository root, because the script passes a relative `/script=build/det/...` path and writes shots under `build/det/` in the game folder. `PIRATES_GAME_DIR` must therefore be unset for these runs.

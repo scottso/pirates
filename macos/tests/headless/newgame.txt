@@ -1,4 +1,5 @@
-# The front end's new-game flow, no /mode= (the real main menu: run.sh newgame <tag> <build> runs it on a copy of the HOME): intro movies skipped by Enter at 9/12/15 s, the main menu (shot a00 with "Play" hovered after a `hold down`; an
+# The front end's new-game flow, no /mode= (the real main menu: run.sh newgame <tag> <build> runs it on a copy of the HOME):
+# intro movies skipped by Enter at 9/12/15 s, the main menu (shot a00 with "Play" hovered after a `hold down`; an
 # Enter does nothing until a line is hovered), "Play Sid Meier's Pirates!" (Enter at 22 s) -> the story movie (shot at
 # 23.5 s, subtitle) skipped with Enter at 24 s -> "Crew Signups" (name, Experience, Skill, Start Date on one page; the
 # name box takes chars until Enter, then each list is a click then space: Journeyman, Gunnery (the hero's model gets the

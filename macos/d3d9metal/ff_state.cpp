@@ -1,3 +1,4 @@
+// Follows DXVK's fixed-function state (d3d9_device.cpp UpdateFixedFunctionVS/PS, zlib licence; see LICENSES.md).
 #include "ff_state.h"
 
 #include <cfloat>

@@ -7,7 +7,7 @@
 #undef _LIB
 
 #include <math.h>
-#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
+#if defined(PIRATES_MACOS)
 #include <atomic>
 #endif
 #include <stdarg.h>
@@ -29,7 +29,7 @@
 #include "core/Remarks.h"
 #include "game/GameGlobals.h"
 #include "platform/WinMain.h"
-#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
+#if defined(PIRATES_MACOS)
 #include "platform/SdlHost.h"
 #endif
 #include "render/EngineExtras.h"
@@ -478,7 +478,7 @@ NiNode* LoadNif(const char* path) {
 
 unsigned int QueueBackgroundLoad(SceneModelLoad* load) {
     g_pSceneModelLoads->AddTail(load);
-#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
+#if defined(PIRATES_MACOS)
     if (SimClockEnabled()) {
         // A /seed= run does not complete the load inside the call: the caller (SceneModel's constructor) has still to
         // set the flags the load applies when it ends (SMF_NO_SORTER in HudDraw). The next poll takes all of them.
@@ -509,7 +509,7 @@ void GameStream::BackgroundLoadOnExit() {
 }
 
 unsigned int PollBackgroundLoads() {
-#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
+#if defined(PIRATES_MACOS)
     // A /seed= run loads every queued model here and now, so the frame a model appears on does not depend on how fast
     // the loading thread was (it ran for however many frames the game's thread went on and slept for: each sleep a
     // step of the simulated clock). The load still runs on a thread of its own, with that thread's random stream.

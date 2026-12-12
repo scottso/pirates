@@ -3,7 +3,7 @@
 // quads, Apply). Checks that Apply restores everything the device reports (render states, stage and sampler states,
 // transforms, material, lights, viewport, scissor, constants, streams, indices, declaration, FVF, shaders, textures), that
 // the references the block and the device hold balance, and that the next draw uses the restored state. Needs a GPU and
-// the Metal build of the renderer (build with --target statecheck; run from build/macos-metal):
+// the Metal build of the renderer (build with --target statecheck; run from the build directory):
 //
 //   statecheck
 #include <SDL3/SDL.h>

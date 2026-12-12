@@ -1,5 +1,5 @@
 // The fixed-function pipeline's key and constants, from the device state (ported from DXVK's UpdateFixedFunctionPS
-// and UpdateFixedFunctionVS; zlib licence; Copyright (c) 2017 Philip Rebohle and the DXVK contributors).
+// and UpdateFixedFunctionVS; zlib licence; Copyright (c) 2017 Philip Rebohle, 2019 Joshua Ashton, 2019 Robin Kertels, 2023 Jeffrey Ellison and the DXVK contributors; see LICENSES.md).
 #pragma once
 
 #include "common.h"

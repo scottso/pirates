@@ -4,8 +4,8 @@
 #   tag:   goes in the shots' names: build/det/<tag>_<shot>.bmp (game folder = repo root); an earlier run's shots under the tag are removed first
 #   Click/move coordinates in shipbattle, shipsoak and shipwright are for 1280x720 and scaled by the HOME's WindowHeight / 720 (those scenes work at both sizes; the others are timed for one size, see their headers).
 #   After the run: a warning on stderr if shots are missing or all identical (an exit 0 alone does not mean the scene was reached).
-#   HOME_DIR: the HOME the game reads Config.ini from (default build/det/home, made here with AudioSystem = 0 from
-#   CONFIG_SRC, default build/macos/gp/home_nomusic's Config.ini if there is one).
+#   HOME_DIR: the HOME the game reads Config.ini from (default build/det/home, made here with AudioSystem = 0 and a 1280x720 window;
+#   CONFIG_SRC: a Config.ini to start from).
 #   AL=1 in the environment: AdvancedLighting on (own HOME, build/det/home_al).
 #   build: the build folder (default build/macos);  seed: /seed= (default 1; an empty 4th argument "" = no /seed=, an unseeded run)
 # Compare two runs with bmpdiff (cmake --build build/macos --target bmpdiff).
@@ -20,11 +20,12 @@ if [ "$AL" = 1 ]; then HOME_DIR=${HOME_DIR:-$ROOT/build/det/home_al}; else HOME_
 CFG="$HOME_DIR/Library/Application Support/pirates64"
 if [ ! -f "$CFG/Config.ini" ]; then
   mkdir -p "$CFG"
-  SRC=${CONFIG_SRC:-$ROOT/build/macos/gp/home_nomusic/Library/Application Support/pirates64/Config.ini}
-  if [ -f "$SRC" ]; then
-    sed 's/^\[User Settings\]/[User Settings]\nAudioSystem = 0/' "$SRC" > "$CFG/Config.ini"
+  # CONFIG_SRC: a Config.ini to start from (optional). The generated one always has AudioSystem = 0 and a 1280x720 window:
+  # the scripts' click coordinates and timings are written for that size (ship scenes scale them by WindowHeight / 720).
+  if [ -n "$CONFIG_SRC" ] && [ -f "$CONFIG_SRC" ]; then
+    grep -v '^\(WindowWidth\|WindowHeight\|AudioSystem\) *=' "$CONFIG_SRC" | sed 's/^\[User Settings\]/[User Settings]\nAudioSystem = 0\nWindowWidth = 1280\nWindowHeight = 720/' > "$CFG/Config.ini"
   else
-    printf '[User Settings]\nAudioSystem = 0\nGameFolder = %s\n' "$ROOT" > "$CFG/Config.ini"
+    printf '[User Settings]\nAudioSystem = 0\nWindowWidth = 1280\nWindowHeight = 720\nGameFolder = %s\n' "$ROOT" > "$CFG/Config.ini"
   fi
 fi
 # Stale shots of an earlier run under this tag would pass for this run's: remove them first
@@ -35,7 +36,10 @@ case $SCENE in shipbattle|shipsoak|shipwright)
   WH=$(sed -n 's/^WindowHeight *= *//p' "$CFG/Config.ini" | tr -d '\r ' | head -1)
   awk -v s="${WH:-720}" '$1 ~ /^[0-9]/ && ($2=="click"||$2=="move"){$3=int($3*s/720+0.5);$4=int($4*s/720+0.5)}{print}' "$ROOT/build/det/$TAG-$SCENE.txt" > "$ROOT/build/det/$TAG-$SCENE.tmp" && mv "$ROOT/build/det/$TAG-$SCENE.tmp" "$ROOT/build/det/$TAG-$SCENE.txt";;
 esac
-if [ "$AL" = 1 ]; then sed -i.bak 's/^AdvancedLighting = .*/AdvancedLighting = 1/' "$CFG/Config.ini"; rm -f "$CFG/Config.ini.bak"; fi
+if [ "$AL" = 1 ]; then
+  if grep -q '^AdvancedLighting *=' "$CFG/Config.ini"; then sed -i.bak 's/^AdvancedLighting *=.*/AdvancedLighting = 1/' "$CFG/Config.ini"; rm -f "$CFG/Config.ini.bak"
+  else sed -i.bak 's/^\[User Settings\]/[User Settings]\nAdvancedLighting = 1/' "$CFG/Config.ini"; rm -f "$CFG/Config.ini.bak"; fi
+fi
 cd "$ROOT"
 # menus and newgame write to the HOME (Config.ini, the arrival save): run them on a copy
 case $SCENE in menus|newgame) rm -rf "$ROOT/build/det/home_$TAG"; cp -R "$HOME_DIR" "$ROOT/build/det/home_$TAG"; HOME_DIR="$ROOT/build/det/home_$TAG";; esac
@@ -46,8 +50,9 @@ echo "$SCENE $TAG exit $RC"
 # warn when shots are missing or when every shot is byte-identical (a menu waiting). The intro scene misses some on purpose.
 WANT=$(grep -c '^[0-9+][0-9]* shot ' "$ROOT/build/det/$TAG-$SCENE.txt")
 HAVE=$(ls "$ROOT/build/det/${TAG}_"*.bmp 2>/dev/null | wc -l | tr -d ' ')
-[ "$HAVE" -lt "$WANT" ] && echo "WARNING: $SCENE $TAG: $HAVE of $WANT shots written" >&2
+if [ "$HAVE" -lt "$WANT" ]; then echo "WARNING: $SCENE $TAG: $HAVE of $WANT shots written" >&2; fi
 if [ "$HAVE" -ge 3 ]; then
   DIFFERENT=$(md5 -q "$ROOT/build/det/${TAG}_"*.bmp | sort -u | wc -l | tr -d ' ')
-  [ "$DIFFERENT" -le 1 ] && echo "WARNING: $SCENE $TAG: all $HAVE shots are identical: the scene was probably not reached" >&2
+  if [ "$DIFFERENT" -le 1 ]; then echo "WARNING: $SCENE $TAG: all $HAVE shots are identical: the scene was probably not reached" >&2; fi
 fi
+exit $RC
