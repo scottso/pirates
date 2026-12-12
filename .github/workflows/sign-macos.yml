@@ -1,0 +1,367 @@
+name: sign-macos
+
+# Re-signs the upstream macOS release zip with a Developer ID, notarizes and staples it, and publishes it as a
+# release of this fork. See README.md on this branch. Schedules run only from the default branch, so this branch
+# must be the fork's default branch.
+
+on:
+  schedule:
+    - cron: '*/15 * * * *'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Upstream tag to sign (e.g. v1.2.3). Optional: empty means detect, or with a dry run on a non-tag run, skip the version check'
+        required: false
+        type: string
+      run_id:
+        description: 'Upstream release.yml (or any) run id whose "macos" artifact is the input. Optional'
+        required: false
+        type: string
+      dry_run:
+        description: 'Ad hoc identity, no notarization, no environment, no secrets, no release; the result is a workflow artifact'
+        required: false
+        type: boolean
+        default: false
+
+permissions: {}
+
+concurrency:
+  group: sign-macos-${{ inputs.dry_run && 'dry' || 'real' }}
+  cancel-in-progress: false
+
+env:
+  UPSTREAM: Pannoniae/pirates
+  IN_ASSET: Pirates64-macOS-arm64.zip
+  OUT_ASSET: Pirates64-macOS-arm64-signed.zip
+
+jobs:
+  detect:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      todo: ${{ steps.pick.outputs.todo }}
+      tag: ${{ steps.pick.outputs.tag }}
+      run_id: ${{ steps.pick.outputs.run_id }}
+      source: ${{ steps.pick.outputs.source }}
+    steps:
+      - name: Find the upstream release to sign
+        id: pick
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          IN_TAG: ${{ inputs.tag }}
+          IN_RUN: ${{ inputs.run_id }}
+          DRY: ${{ inputs.dry_run }}
+        run: |
+          set -euo pipefail
+          out() { echo "$1=$2" >> "$GITHUB_OUTPUT"; }
+          none() { echo "::notice::$1"; out todo false; exit 0; }
+          fail() { echo "::error::$1"; exit 1; }
+
+          # The commit a tag names upstream (annotated tags are followed).
+          tag_commit() {
+            local type="" sha="" i
+            read -r type sha < <(gh api "repos/$UPSTREAM/git/ref/tags/$1" --jq '.object.type + " " + .object.sha') || return 1
+            for i in 1 2 3 4; do
+              [ "$type" = tag ] || break
+              read -r type sha < <(gh api "repos/$UPSTREAM/git/tags/$sha" --jq '.object.type + " " + .object.sha') || return 1
+            done
+            [ "$type" = commit ] || return 1
+            echo "$sha"
+          }
+          # artifact: the run's "macos" artifact is still there. release: it expired, the published upstream release has the zip. Empty: neither.
+          pick_source() {
+            local n
+            n=$(gh api "repos/$UPSTREAM/actions/runs/$1/artifacts" --jq '[.artifacts[] | select(.name == "macos" and .expired == false)] | length' 2>/dev/null || echo 0)
+            if [ "$n" -gt 0 ]; then echo artifact; return; fi
+            if [ "$(gh release view "$2" --repo "$UPSTREAM" --json assets --jq '[.assets[].name] | index(env.IN_ASSET) != null' 2>/dev/null || echo false)" = true ]; then
+              echo release
+            fi
+          }
+          release_runs() {
+            gh api "repos/$UPSTREAM/actions/workflows/release.yml/runs?event=push&status=success&per_page=50" --jq '.workflow_runs'
+          }
+
+          if [ "$DRY" != true ]; then DRY=false; fi
+          tag="" run="" source=""
+
+          if [ "$EVENT" = workflow_dispatch ] && { [ -n "$IN_TAG" ] || [ -n "$IN_RUN" ]; }; then
+            # Explicit inputs override detection.
+            tag=$IN_TAG run=$IN_RUN
+            if [ -n "$tag" ]; then [[ "$tag" =~ ^v[0-9][0-9A-Za-z._+-]*$ ]] || fail "tag must look like v1.2.3"; fi
+            if [ -n "$run" ]; then [[ "$run" =~ ^[0-9]+$ ]] || fail "run_id must be a number"; fi
+            if [ -z "$run" ]; then
+              run=$(release_runs | jq -r --arg t "$tag" '[.[] | select(.head_branch == $t)][0].id // empty')
+              [ -n "$run" ] || fail "no successful release.yml push run for $tag"
+            fi
+            if [ "$DRY" = false ]; then
+              [ -n "$tag" ] || fail "a real signing run needs the tag input"
+              info=$(gh api "repos/$UPSTREAM/actions/runs/$run" --jq '[.event, .conclusion, .head_branch, .head_sha] | join(" ")') || fail "cannot read run $run"
+              read -r r_event r_concl r_branch r_sha <<<"$info"
+              [ "$r_event" = push ] && [ "$r_concl" = success ] && [ "$r_branch" = "$tag" ] || fail "run $run is not a successful push run of $tag"
+              tc=$(tag_commit "$tag") || fail "cannot resolve tag $tag upstream"
+              [ "$tc" = "$r_sha" ] || fail "run $run built $r_sha but $tag is $tc"
+            fi
+            source=$(pick_source "$run" "${tag:-none}")
+            [ -n "$source" ] || fail "run $run has no unexpired macos artifact and $tag has no published zip"
+          else
+            if [ "$DRY" = false ]; then
+              waiting=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/sign-macos.yml/runs?status=waiting" --jq .total_count 2>/dev/null) || waiting=0
+              [ "$waiting" = 0 ] || ! [[ "$waiting" =~ ^[0-9]+$ ]] || none "a signing run is already waiting for approval"
+            fi
+            list=$(release_runs | jq -r '.[] | select(.head_branch | test("^v[0-9]")) | "\(.id) \(.head_branch) \(.head_sha)"' | head -n 5)
+            [ -n "$list" ] || none "no successful upstream release.yml tag runs"
+            while read -r id t sha; do
+              [[ "$t" =~ ^v[0-9][0-9A-Za-z._+-]*$ ]] || continue
+              tc=$(tag_commit "$t") || { echo "skip $t: tag not found upstream"; continue; }
+              [ "$tc" = "$sha" ] || { echo "skip $t: run built $sha, tag is $tc"; continue; }
+              if [ "$DRY" = false ]; then
+                have=$(gh release view "$t" --repo "$GITHUB_REPOSITORY" --json assets --jq '[.assets[].name] | index(env.OUT_ASSET) != null' 2>/dev/null || echo false)
+                [ "$have" != true ] || { echo "skip $t: already signed"; continue; }
+              fi
+              s=$(pick_source "$id" "$t")
+              [ -n "$s" ] || { echo "skip $t: artifact expired and no published zip"; continue; }
+              tag=$t run=$id source=$s
+              break
+            done <<<"$list"
+            [ -n "$tag" ] || none "nothing to sign"
+          fi
+
+          echo "tag=${tag:-none} run=$run source=$source dry=$DRY"
+          out todo true
+          out tag "$tag"
+          out run_id "$run"
+          out source "$source"
+
+  sign:
+    needs: detect
+    if: needs.detect.outputs.todo == 'true' && !inputs.dry_run
+    runs-on: xcode-27
+    timeout-minutes: 60
+    environment: signing
+    permissions:
+      contents: write
+    env:
+      TAG: ${{ needs.detect.outputs.tag }}
+      RUN_ID: ${{ needs.detect.outputs.run_id }}
+      SOURCE: ${{ needs.detect.outputs.source }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Download the input
+        id: fetch
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/in"
+          if [ "$SOURCE" = artifact ]; then
+            gh run download "$RUN_ID" --repo "$UPSTREAM" -n macos -D "$RUNNER_TEMP/in"
+          else
+            gh release download "$TAG" --repo "$UPSTREAM" -p "$IN_ASSET" -D "$RUNNER_TEMP/in"
+          fi
+          n=$(find "$RUNNER_TEMP/in" -type f -name '*.zip' | wc -l | tr -d ' ')
+          [ "$n" = 1 ] || { echo "::error::expected exactly one zip in the input, found $n"; exit 1; }
+          zip=$(find "$RUNNER_TEMP/in" -type f -name '*.zip')
+          sha=$(shasum -a 256 "$zip" | cut -d' ' -f1)
+          echo "input sha256: $sha"
+          echo "zip=$zip" >> "$GITHUB_OUTPUT"
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+
+      - name: Pre-checks
+        env:
+          ZIP: ${{ steps.fetch.outputs.zip }}
+        run: |
+          set -euo pipefail
+          chk="$RUNNER_TEMP/chk"
+          mkdir -p "$chk"
+          ditto -x -k "$ZIP" "$chk"
+          app=$(find "$chk" -maxdepth 1 -name '*.app')
+          [ "$(printf '%s\n' "$app" | grep -c .)" = 1 ] || { echo "::error::expected exactly one .app"; exit 1; }
+          ver=$(plutil -extract CFBundleShortVersionString raw -o - "$app/Contents/Info.plist")
+          bid=$(plutil -extract CFBundleIdentifier raw -o - "$app/Contents/Info.plist")
+          [ "$ver" = "${TAG#v}" ] || { echo "::error::bundle version $ver is not the tag ${TAG#v}"; exit 1; }
+          [ "$bid" = org.pirates64.Pirates64 ] || { echo "::error::bundle id is $bid"; exit 1; }
+          codesign --verify --deep --strict "$app"
+          rm -rf "$chk"
+
+      - name: Import the certificate into a temporary keychain
+        env:
+          CERT_P12_B64: ${{ secrets.MACOS_CERT_P12_BASE64 }}
+          CERT_PASSWORD: ${{ secrets.MACOS_CERT_PASSWORD }}
+        run: |
+          set -euo pipefail
+          umask 077
+          kc="$RUNNER_TEMP/signing.keychain-db"
+          kcpw=$(openssl rand -base64 32)
+          echo "::add-mask::$kcpw"
+          printf '%s' "$CERT_P12_B64" | base64 --decode > "$RUNNER_TEMP/cert.p12"
+          security list-keychains -d user | sed -e 's/^[[:space:]]*"//' -e 's/"$//' > "$RUNNER_TEMP/keychains.orig"
+          security create-keychain -p "$kcpw" "$kc"
+          security set-keychain-settings -lut 3600 "$kc"
+          security unlock-keychain -p "$kcpw" "$kc"
+          security import "$RUNNER_TEMP/cert.p12" -k "$kc" -P "$CERT_PASSWORD" -T /usr/bin/codesign >/dev/null
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$kcpw" "$kc" >/dev/null
+          rm -f "$RUNNER_TEMP/cert.p12"
+          existing=()
+          while IFS= read -r line; do [ -z "$line" ] || existing+=("$line"); done < "$RUNNER_TEMP/keychains.orig"
+          security list-keychains -d user -s "$kc" "${existing[@]}"
+
+      - name: Select the identity and check the team
+        id: identity
+        env:
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          set -euo pipefail
+          kc="$RUNNER_TEMP/signing.keychain-db"
+          found=$(security find-identity -v -p codesigning "$kc" | grep 'Developer ID Application' || true)
+          [ "$(printf '%s\n' "$found" | grep -c .)" = 1 ] || { echo "::error::expected exactly one Developer ID Application identity in the keychain"; exit 1; }
+          hash=$(printf '%s' "$found" | awk '{print $2}')
+          name=$(printf '%s' "$found" | sed -E 's/^[^"]*"(.*)"$/\1/')
+          team=$(printf '%s' "$name" | sed -E 's/.*\(([A-Z0-9]+)\)$/\1/')
+          echo "::add-mask::$name"
+          echo "::add-mask::$team"
+          [[ "$hash" =~ ^[0-9A-F]{40}$ ]] || { echo "::error::cannot read the identity hash"; exit 1; }
+          [ -n "$APPLE_TEAM_ID" ] || { echo "::error::APPLE_TEAM_ID is not set"; exit 1; }
+          [ "$team" = "$APPLE_TEAM_ID" ] || { echo "::error::the certificate's team is not the pinned APPLE_TEAM_ID"; exit 1; }
+          echo "identity found, team matches the pin"
+          echo "hash=$hash" >> "$GITHUB_OUTPUT"
+
+      - name: Re-sign, notarize and staple
+        env:
+          ZIP: ${{ steps.fetch.outputs.zip }}
+          HASH: ${{ steps.identity.outputs.hash }}
+          NOTARY_KEY_P8_BASE64: ${{ secrets.NOTARY_KEY_P8_BASE64 }}
+          NOTARY_KEY_ID: ${{ secrets.NOTARY_KEY_ID }}
+          NOTARY_ISSUER_ID: ${{ secrets.NOTARY_ISSUER_ID }}
+        run: |
+          set -euo pipefail
+          umask 077
+          printf '%s' "$NOTARY_KEY_P8_BASE64" | base64 --decode > "$RUNNER_TEMP/AuthKey.p8"
+          macos/sign/resign.sh "$ZIP" --identity "$HASH" \
+            --notary-key "$RUNNER_TEMP/AuthKey.p8" --notary-key-id "$NOTARY_KEY_ID" --notary-issuer "$NOTARY_ISSUER_ID" \
+            --out "$RUNNER_TEMP/out"
+          rm -f "$RUNNER_TEMP/AuthKey.p8"
+
+      - name: Post-checks
+        env:
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          set -euo pipefail
+          chk="$RUNNER_TEMP/post"
+          mkdir -p "$chk"
+          ditto -x -k "$RUNNER_TEMP/out/$OUT_ASSET" "$chk"
+          app=$(find "$chk" -maxdepth 1 -name '*.app')
+          spctl_out=$(spctl -a -vv -t exec "$app" 2>&1) || { echo "::error::spctl rejected the app"; exit 1; }
+          case "$spctl_out" in *"source=Notarized Developer ID"*) echo "spctl: Notarized Developer ID";; *) echo "::error::spctl did not report Notarized Developer ID"; exit 1;; esac
+          xcrun stapler validate "$app"
+          team=$(codesign -dvv "$app" 2>&1 | sed -n 's/^TeamIdentifier=//p')
+          [ -n "$team" ] && [ "$team" = "$APPLE_TEAM_ID" ] || { echo "::error::the signed app's TeamIdentifier is not the pinned team"; exit 1; }
+          echo "TeamIdentifier matches the pin"
+          rm -rf "$chk"
+
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          IN_SHA: ${{ steps.fetch.outputs.sha }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/out"
+          shasum -a 256 "$OUT_ASSET" > SHA256SUMS.txt
+          out_sha=$(cut -d' ' -f1 SHA256SUMS.txt)
+          cat > notes.md <<NOTES
+          Pirates64 $TAG for macOS, re-signed with a Developer ID, notarized and stapled. Only the code signatures changed; the contents are the upstream build's.
+
+          - Upstream run: https://github.com/$UPSTREAM/actions/runs/$RUN_ID
+          - Input ($SOURCE): $IN_ASSET, SHA-256 \`$IN_SHA\`
+          - Output: $OUT_ASSET, SHA-256 \`$out_sha\`
+          NOTES
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$OUT_ASSET" SHA256SUMS.txt --clobber --repo "$GITHUB_REPOSITORY"
+          else
+            gh release create "$TAG" "$OUT_ASSET" SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --target signing \
+              --title "Pirates64 $TAG (macOS, Developer ID signed)" --notes-file notes.md
+          fi
+
+      - name: Clean up the keychain and key files
+        if: always()
+        run: |
+          kc="$RUNNER_TEMP/signing.keychain-db"
+          if [ -f "$RUNNER_TEMP/keychains.orig" ]; then
+            restore=()
+            while IFS= read -r line; do [ -z "$line" ] || restore+=("$line"); done < "$RUNNER_TEMP/keychains.orig"
+            security list-keychains -d user -s ${restore[@]+"${restore[@]}"} || true
+          fi
+          security delete-keychain "$kc" || true
+          rm -f "$RUNNER_TEMP/cert.p12" "$RUNNER_TEMP/AuthKey.p8" "$RUNNER_TEMP/keychains.orig"
+
+  dry:
+    needs: detect
+    if: needs.detect.outputs.todo == 'true' && inputs.dry_run
+    runs-on: xcode-27
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    env:
+      TAG: ${{ needs.detect.outputs.tag }}
+      RUN_ID: ${{ needs.detect.outputs.run_id }}
+      SOURCE: ${{ needs.detect.outputs.source }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Download the input
+        id: fetch
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/in"
+          if [ "$SOURCE" = artifact ]; then
+            gh run download "$RUN_ID" --repo "$UPSTREAM" -n macos -D "$RUNNER_TEMP/in"
+          else
+            gh release download "$TAG" --repo "$UPSTREAM" -p "$IN_ASSET" -D "$RUNNER_TEMP/in"
+          fi
+          n=$(find "$RUNNER_TEMP/in" -type f -name '*.zip' | wc -l | tr -d ' ')
+          [ "$n" = 1 ] || { echo "::error::expected exactly one zip in the input, found $n"; exit 1; }
+          zip=$(find "$RUNNER_TEMP/in" -type f -name '*.zip')
+          echo "input sha256: $(shasum -a 256 "$zip" | cut -d' ' -f1)"
+          echo "zip=$zip" >> "$GITHUB_OUTPUT"
+
+      - name: Pre-checks
+        env:
+          ZIP: ${{ steps.fetch.outputs.zip }}
+        run: |
+          set -euo pipefail
+          chk="$RUNNER_TEMP/chk"
+          mkdir -p "$chk"
+          ditto -x -k "$ZIP" "$chk"
+          app=$(find "$chk" -maxdepth 1 -name '*.app')
+          [ "$(printf '%s\n' "$app" | grep -c .)" = 1 ] || { echo "::error::expected exactly one .app"; exit 1; }
+          ver=$(plutil -extract CFBundleShortVersionString raw -o - "$app/Contents/Info.plist")
+          bid=$(plutil -extract CFBundleIdentifier raw -o - "$app/Contents/Info.plist")
+          # A dry run on a non-tag run (tag input empty) has no tag to compare the version with.
+          if [ -n "$TAG" ] && [ "$TAG" != none ]; then
+            [ "$ver" = "${TAG#v}" ] || { echo "::error::bundle version $ver is not the tag ${TAG#v}"; exit 1; }
+          else
+            echo "no tag given: version check skipped (bundle version $ver)"
+          fi
+          [ "$bid" = org.pirates64.Pirates64 ] || { echo "::error::bundle id is $bid"; exit 1; }
+          codesign --verify --deep --strict "$app"
+          rm -rf "$chk"
+
+      - name: Re-sign ad hoc (no notarization)
+        env:
+          ZIP: ${{ steps.fetch.outputs.zip }}
+        run: macos/sign/resign.sh "$ZIP" --identity - --no-notarize --out "$RUNNER_TEMP/out"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dry-run-adhoc-signed
+          path: ${{ runner.temp }}/out/Pirates64-macOS-arm64-signed.zip
+          retention-days: 3
