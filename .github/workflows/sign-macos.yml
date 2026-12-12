@@ -22,6 +22,13 @@ on:
         required: false
         type: boolean
         default: false
+      # TEST MODE — remove after the first real release is signed
+      test_release:
+        description: 'TEST ONLY: really sign (environment, secrets, notarization) a non-tag upstream run (needs run_id; not with tag or dry_run); publishes a prerelease signing-test-<run_id>'
+        required: false
+        type: boolean
+        default: false
+      # END TEST MODE
 
 permissions: {}
 
@@ -41,6 +48,9 @@ jobs:
       tag: ${{ steps.pick.outputs.tag }}
       run_id: ${{ steps.pick.outputs.run_id }}
       source: ${{ steps.pick.outputs.source }}
+      # TEST MODE — remove after the first real release is signed
+      test: ${{ steps.pick.outputs.test }}
+      # END TEST MODE
     steps:
       - name: Find the upstream release to sign
         id: pick
@@ -50,6 +60,9 @@ jobs:
           IN_TAG: ${{ inputs.tag }}
           IN_RUN: ${{ inputs.run_id }}
           DRY: ${{ inputs.dry_run }}
+          # TEST MODE — remove after the first real release is signed
+          TESTREL: ${{ inputs.test_release }}
+          # END TEST MODE
         run: |
           set -euo pipefail
           out() { echo "$1=$2" >> "$GITHUB_OUTPUT"; }
@@ -89,6 +102,15 @@ jobs:
           tag_re='^v[0-9]+(\.[0-9]+)*$'
 
           if [ "$DRY" != true ]; then DRY=false; fi
+          # TEST MODE — remove after the first real release is signed
+          if [ "$TESTREL" != true ]; then TESTREL=false; fi
+          if [ "$TESTREL" = true ]; then
+            [ "$EVENT" = workflow_dispatch ] || fail "test_release is for manual runs only"
+            [ "$DRY" = false ] || fail "test_release and dry_run are mutually exclusive"
+            [ -z "$IN_TAG" ] || fail "test_release and tag are mutually exclusive"
+            [ -n "$IN_RUN" ] || fail "test_release needs run_id"
+          fi
+          # END TEST MODE
           tag="" run="" source=""
 
           if [ "$EVENT" = workflow_dispatch ] && { [ -n "$IN_TAG" ] || [ -n "$IN_RUN" ]; }; then
@@ -100,6 +122,27 @@ jobs:
               run=$(release_runs | jq -r --arg t "$tag" '[.[] | select(.head_branch == $t)][0].id // empty')
               [ -n "$run" ] || fail "no completed release.yml push run for $tag"
             fi
+            # TEST MODE — remove after the first real release is signed
+            if [ "$TESTREL" = true ]; then
+              # Kept: the run is upstream's, is release.yml, and its macOS job succeeded. Skipped: push event, tag head_sha, version = tag.
+              info=$(gh api "repos/$UPSTREAM/actions/runs/$run" --jq '[.path, .repository.full_name] | join(" ")') || fail "cannot read run $run"
+              read -r r_path r_repo <<<"$info"
+              [ "$r_repo" = "$UPSTREAM" ] || fail "run $run is not in $UPSTREAM"
+              case "$r_path" in .github/workflows/release.yml|.github/workflows/release.yml@*) ;; *) fail "run $run is not a release.yml run";; esac
+              macos_ok "$run" || fail "the macOS job of run $run did not succeed"
+              # Never a v* tag: detection ignores it, and it never names an upstream release.
+              tag="signing-test-$run"
+              n=$(gh api "repos/$UPSTREAM/actions/runs/$run/artifacts" --jq '[.artifacts[] | select(.name == "macos" and .expired == false)] | length') || n=0
+              [ "$n" -gt 0 ] || fail "run $run has no unexpired macos artifact (test mode takes no release fallback)"
+              echo "tag=$tag run=$run source=artifact dry=false test=true"
+              out todo true
+              out tag "$tag"
+              out run_id "$run"
+              out source artifact
+              out test true
+              exit 0
+            fi
+            # END TEST MODE
             if [ "$DRY" = false ]; then
               [ -n "$tag" ] || fail "a real signing run needs the tag input"
               info=$(gh api "repos/$UPSTREAM/actions/runs/$run" --jq '[.path, .event, .head_branch, .head_sha] | join(" ")') || fail "cannot read run $run"
@@ -142,6 +185,7 @@ jobs:
           out tag "$tag"
           out run_id "$run"
           out source "$source"
+          out test false
 
   sign:
     needs: detect
@@ -159,6 +203,9 @@ jobs:
       TAG: ${{ needs.detect.outputs.tag }}
       RUN_ID: ${{ needs.detect.outputs.run_id }}
       SOURCE: ${{ needs.detect.outputs.source }}
+      # TEST MODE — remove after the first real release is signed
+      TESTREL: ${{ needs.detect.outputs.test }}
+      # END TEST MODE
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -173,7 +220,14 @@ jobs:
           mkdir -p "$RUNNER_TEMP/in"
           source=$SOURCE
           # The artifact can expire while the run waits for approval: fall back to the published release.
-          if [ "$source" = artifact ] && ! gh run download "$RUN_ID" --repo "$UPSTREAM" -n macos -D "$RUNNER_TEMP/in"; then
+          # TEST MODE — remove after the first real release is signed
+          if [ "$TESTREL" = true ] && [ "$source" != artifact ]; then echo "::error::test mode takes the run's artifact only"; exit 1; fi
+          # In test mode a missing artifact is an error: TAG is not an upstream release, so there is no fallback.
+          if [ "$TESTREL" = true ]; then
+            gh run download "$RUN_ID" --repo "$UPSTREAM" -n macos -D "$RUNNER_TEMP/in"
+          fi
+          # END TEST MODE
+          if [ "$TESTREL" != true ] && [ "$source" = artifact ] && ! gh run download "$RUN_ID" --repo "$UPSTREAM" -n macos -D "$RUNNER_TEMP/in"; then
             echo "::warning::the run's artifact is gone; using the published upstream release"
             rm -rf "$RUNNER_TEMP/in"; mkdir -p "$RUNNER_TEMP/in"
             source=release
@@ -207,7 +261,11 @@ jobs:
           [ "$(printf '%s\n' "$app" | grep -c .)" = 1 ] || { echo "::error::expected exactly one .app"; exit 1; }
           ver=$(plutil -extract CFBundleShortVersionString raw -o - "$app/Contents/Info.plist")
           bid=$(plutil -extract CFBundleIdentifier raw -o - "$app/Contents/Info.plist")
-          [ "$ver" = "${TAG#v}" ] || { echo "::error::bundle version $ver is not the tag ${TAG#v}"; exit 1; }
+          # TEST MODE — remove after the first real release is signed
+          if [ "$TESTREL" != true ]; then
+            [ "$ver" = "${TAG#v}" ] || { echo "::error::bundle version $ver is not the tag ${TAG#v}"; exit 1; }
+          fi
+          # END TEST MODE
           [ "$bid" = org.pirates64.Pirates64 ] || { echo "::error::bundle id is $bid"; exit 1; }
           codesign --verify --deep --strict "$app"
           rm -rf "$chk"
@@ -309,6 +367,27 @@ jobs:
           - Input: $IN_ASSET, SHA-256 \`$IN_SHA\`
           - Output: $OUT_ASSET, SHA-256 \`$out_sha\`
           NOTES
+          # TEST MODE — remove after the first real release is signed
+          if [ "$TESTREL" = true ]; then
+            # A prerelease on a signing-test-<run_id> tag, never a v* tag: detection ignores it.
+            case "$TAG" in signing-test-[0-9]*) ;; *) echo "::error::test mode refuses the tag $TAG"; exit 1;; esac
+            cat > notes.md <<NOTES
+          THIS IS A TEST. Not a release. Delete me.
+
+          Signing test of upstream run https://github.com/$UPSTREAM/actions/runs/$RUN_ID (a non-tag run). Only the code signatures changed.
+
+          - Input: the "macos" artifact of that run, SHA-256 \`$IN_SHA\`
+          - Output: $OUT_ASSET, SHA-256 \`$out_sha\`
+          NOTES
+            if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+              gh release upload "$TAG" "$OUT_ASSET" SHA256SUMS.txt --clobber --repo "$GITHUB_REPOSITORY"
+            else
+              gh release create "$TAG" "$OUT_ASSET" SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --target signing --prerelease \
+                --title "TEST ONLY — delete me (signing test of upstream run $RUN_ID)" --notes-file notes.md
+            fi
+            exit 0
+          fi
+          # END TEST MODE
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             [ "$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft)" = false ] || { echo "::error::the release $TAG on this fork is a draft; not uploading into it"; exit 1; }
             gh release upload "$TAG" "$OUT_ASSET" SHA256SUMS.txt --clobber --repo "$GITHUB_REPOSITORY"

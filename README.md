@@ -54,6 +54,19 @@ With `run_id` and no `tag` the version check is skipped (dry runs only; a real r
 newest verified tag run is used. A real run of a specific tag: `-f tag=v1.2.3` (and optionally `-f run_id=...`); it still
 needs the approval and is checked against the upstream tag.
 
+## Test mode (temporary)
+
+<!-- TEST MODE: remove with the workflow's test_release pieces after the first real release is signed -->
+Upstream has no `v*` release yet, so the real path cannot run on a tag. `test_release` runs the real `sign` job (environment approval,
+secrets, temporary keychain, team pin, notarization, all post-checks) on a non-tag upstream run:
+
+    gh workflow run sign-macos.yml --repo scottso/pirates --ref signing -f run_id=<upstream release.yml run id> -f test_release=true
+
+It needs `run_id` and excludes `dry_run` and `tag`. Still checked: the run is in Pannoniae/pirates, is `release.yml`, its macOS job succeeded,
+the bundle id and the ad hoc signature. Skipped: push event, tag commit and version-equals-tag. The input is the run's artifact only (no release fallback).
+The result is a PRERELEASE `signing-test-<run_id>` titled "TEST ONLY", never a `v*` tag, so detection ignores it. Delete it afterwards.
+Every test-mode piece in the workflow sits between `TEST MODE` and `END TEST MODE` comments.
+
 ## Security model
 
 - The upstream artifact is untrusted input. The only things taken from the fork's environment are the secrets, and only
