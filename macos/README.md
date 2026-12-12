@@ -244,3 +244,33 @@ Headless check from anywhere (shots are written relative to the game folder, see
 `cd / && PIRATES_GAME_DIR=<install> SDL_AUDIO_DRIVER=dummy Pirates64.app/Contents/MacOS/pirates64 /headlesstest /script=<file>`.
 
 The dev build (`build/macos/pirates64`) keeps absolute rpaths into `third_party/macos-arm64` and the build tree.
+
+## Signing a release locally
+
+`macos/sign/resign.sh` takes the release zip (or a `Pirates64.app`) built by CI or by `build.py --mac --app`, re-signs it
+with your Developer ID, notarizes it, staples the ticket and writes `Pirates64-macOS-arm64-signed.zip`. The input is
+never changed; the work happens in a temporary folder that is removed afterwards.
+
+Prerequisites (once):
+
+- Apple Developer Program membership and a "Developer ID Application" certificate with its private key in the login
+  keychain (`security find-identity -v -p codesigning`).
+- A notarytool keychain profile: `xcrun notarytool store-credentials <profile> --key <AuthKey.p8> --key-id <id> --issuer <uuid>`
+  (or `--apple-id <id> --team-id <team> --password <app-specific password>`).
+
+```bash
+macos/sign/resign.sh Pirates64-macOS-arm64.zip \
+    --identity "Developer ID Application: Name (TEAMID)" --notary-profile <profile> [--out <dir>]
+```
+
+It refuses an input whose bundle id is not `org.pirates64.Pirates64`, whose signature does not verify, that has a dylib
+outside `Contents/Frameworks` or an absolute rpath. It then signs inside out (each library, the executable, the bundle;
+`--options runtime --timestamp`, no `--deep`), submits to the notary service and waits, staples, and requires
+`spctl -a -vv -t exec` to say `source=Notarized Developer ID`. `--no-notarize` stops after signing (with `--identity -`
+that is an ad hoc dry run). The new zip's SHA-256 is printed; attach that file to a release (your fork's, or hand it to a maintainer).
+
+Hardened runtime: all the libraries are signed by the same identity, so library validation passes. Tested only ad hoc
+(no certificate here): there the libraries have no team id and the app does not start under the hardened runtime unless
+signed with `--entitlements` carrying `com.apple.security.cs.disable-library-validation`; with that alone, the headless
+intro and ship battle scenes ran as without it. If the Developer ID build fails to load a library the same way, pass such a plist.
+Do not add entitlements that the failure does not show. The notarize and staple steps are untested until a certificate exists.
