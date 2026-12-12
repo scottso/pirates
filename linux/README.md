@@ -57,4 +57,4 @@ prints with `--steamdeck`.
   and no minidump.
 - No Steam presence, no file type registration, no shortcuts (the Windows shell's).
 - 3D sound is this project's stereo panner, not Miles's; movies' sound is a voice of the same mixer.
-- The number pad is always digits (Num Lock is not consulted), and the animated wait cursor is the system's.
+- The number pad is the arrow block, as on Windows with Num Lock off (Num Lock is not consulted; its digits only type into text fields), and the animated wait cursor is the system's.
