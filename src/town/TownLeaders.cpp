@@ -291,6 +291,18 @@ void SpeakToMayor(int cityIndex)
     EndLeaderScene();
 }
 
+#ifdef PIRATES_BUGFIX
+// The abbot's "nothing new" box, for the visits the original ended with no box at all.
+static void ShowAbbotNothingNew()
+{
+    g_textFormatter.SetText("'Back so soon? Not much has happened since your last visit.'");
+    WordWrap(32, 0);
+    g_leaderSceneAnimation = LEADER_ANIM_TRADER_GENERIC;
+    PlayLeaderMusic(S2D_Carib_Monk_GenFidget);
+    ShowLeaderBox(g_hudWidth / 12, g_hudHeight / 12);
+}
+#endif
+
 void SpeakToAbbot(int cityIndex)
 {
     BeginLeaderScene(cityIndex, false);
@@ -369,6 +381,12 @@ void SpeakToAbbot(int cityIndex)
                         ShowLeaderBox(g_hudWidth / 16, g_hudHeight / 8);
                     }
                 }
+#ifdef PIRATES_BUGFIX
+                // No colony to take the refugees to: the original showed nothing and the visit ended.
+                else {
+                    ShowAbbotNothingNew();
+                }
+#endif
                 StopLeaderMusic();
                 EndLeaderScene();
                 return;
@@ -397,6 +415,13 @@ void SpeakToAbbot(int cityIndex)
                 ShowLeaderBox(g_hudWidth / 16, g_hudHeight / 12);
             }
         }
+#ifdef PIRATES_BUGFIX
+        // The abbot's last errand still under way (or ended elsewhere): the original showed nothing and the visit
+        // ended.
+        else {
+            ShowAbbotNothingNew();
+        }
+#endif
     }
     EndLeaderScene();
     StopLeaderMusic();

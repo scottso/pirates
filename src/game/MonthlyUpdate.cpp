@@ -39,7 +39,12 @@ static void MarkDeliveryMissionShip(int missionIndex, int cityIndex)
 
 void SpawnDeliveryMissionsNearPlayer()
 {
+#ifdef PIRATES_BUGFIX
+    // Indexed by the owner: an Indian or Jesuit major town (an edited save, a mod) wrote past the original's five.
+    int citiesPerNation[NATION_SLOTS] = { 0 };
+#else
     int citiesPerNation[NAT_Pirate + 1] = { 0 };
+#endif
     for (int i = 0; i < MAJOR_CITY_COUNT; ++i) {
         char nation = g_cityStats[i].nation;
         if (nation != NAT_None) {
@@ -64,7 +69,12 @@ void SpawnDeliveryMissionsNearPlayer()
 
     CityStats& city = g_cityStats[cityIndex];
     city.flags = city.flags | CF_HadMonthlyEvent;
+#ifdef PIRATES_BUGFIX
+    // An unowned town has no count (the original read [-1]) and no enemies to send.
+    if (rand1(city.wealthLevel) > city.garrisonLevel * 5 && city.nation != NAT_None && citiesPerNation[city.nation] > 2) {
+#else
     if (rand1(city.wealthLevel) > city.garrisonLevel * 5 && citiesPerNation[city.nation] > 2) {
+#endif
         int attacker = PickNationAtWarWith(city.nation);
         if (attacker < s_europeanNationCount) {
             int fromCity = GetClosestCity(city.xPosLo, city.yPosLo, 1 << attacker, ANY_DISTANCE,

@@ -1,5 +1,14 @@
 Sid Meier's Pirates! rebuild: everything that differs from the original game (newest first).
 
+== 2026-12-12 ==
+
+Features
+- macOS: the game now draws with Metal directly, no more DXVK or MoltenVK in between. Steadier and lighter on the GPU. (game, feature)
+
+Fixes (always on)
+- Fixed the abbot at a Jesuit mission sometimes ending your visit without saying a word. He now tells you nothing much has happened. (game)
+- Fixed a crash, and a hang, at the start of a month when an Indian or Jesuit owner holds a major town (only possible with mods or edited saves). (game)
+
 == 1.2.4 (2026-12-10) ==
 
 Fixes (always on)
