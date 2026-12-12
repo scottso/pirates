@@ -61,7 +61,7 @@ trap 'rm -rf "$TMP"' EXIT
 mkdir "$TMP/work"
 if [ -d "$INPUT_ABS" ]; then
   APP_NAME="$(basename "$INPUT_ABS")"
-  ditto "$INPUT_ABS" "$TMP/work/$APP_NAME"
+  ditto --norsrc --noextattr "$INPUT_ABS" "$TMP/work/$APP_NAME"
 else
   ditto -x -k "$INPUT_ABS" "$TMP/work" || die "cannot unpack $INPUT_ABS"
 fi
@@ -69,6 +69,8 @@ shopt -s nullglob
 apps=("$TMP/work"/*.app)
 [ "${#apps[@]}" -eq 1 ] || die "expected exactly one .app in the input, found ${#apps[@]}"
 APP="${apps[0]}"
+# Nothing in a bundle needs xattrs (signatures are embedded, seals and the ticket are files); quarantine and provenance must not travel into the zip
+xattr -cr "$APP"
 FW="$APP/Contents/Frameworks"
 EXE="$APP/Contents/MacOS/pirates64"
 [ -x "$EXE" ] || die "missing Contents/MacOS/pirates64"
@@ -113,7 +115,7 @@ codesign --verify --deep --strict --verbose=2 "$APP"
 
 # 4. Notarize
 if [ "$NOTARIZE" = 1 ]; then
-  ditto -c -k --keepParent "$APP" "$TMP/notarize.zip"
+  ditto -c -k --norsrc --noextattr --keepParent "$APP" "$TMP/notarize.zip"
   xcrun notarytool submit "$TMP/notarize.zip" --keychain-profile "$PROFILE" --wait --output-format plist >"$TMP/notary.plist" \
     || { cat "$TMP/notary.plist" >&2; die "notarytool submit failed"; }
   status="$(plutil -extract status raw -o - "$TMP/notary.plist" 2>/dev/null || echo unknown)"
@@ -134,6 +136,6 @@ fi
 
 # 6. Output
 rm -f "$OUT_ZIP"
-ditto -c -k --keepParent "$APP" "$OUT_ZIP"
+ditto -c -k --norsrc --noextattr --keepParent "$APP" "$OUT_ZIP"
 echo "output:    $OUT_ZIP"
 echo "sha256:    $(shasum -a 256 "$OUT_ZIP" | cut -d' ' -f1)"
