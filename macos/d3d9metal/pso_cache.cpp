@@ -23,13 +23,43 @@ size_t SamplerKeyHash::operator()(const SamplerKey& key) const {
     return (size_t)HashBytes(&key, sizeof(key));
 }
 
+bool A2CEnvEnabled() {
+    static const bool on = [] {
+        const char* value = getenv("PIRATES_D3D9METAL_A2C");
+        return value == nullptr || strcmp(value, "0") != 0;
+    }();
+    return on;
+}
+
+bool UsesAlphaToCoverage(const DrawCall& draw, uint32_t sampleCount) {
+    if (sampleCount < 2 || draw.blend.enable || !A2CEnvEnabled()) {
+        return false;
+    }
+    if (draw.ps != nullptr) {
+        // Sm1PixelSpec's alpha function: GREATER (5) or GREATEREQUAL (7, which also stands for any function above 8).
+        uint32_t func = draw.psExtra.misc[0];
+        return func == 5 || func == 7 || func > 8;
+    }
+    return FfAlphaTestIsA2CFunc(draw.key.ps[0]);
+}
+
 PsoKey MakePsoKey(const DrawCall& draw, bool targetHasAlpha, uint8_t colorFormat, uint8_t depthFormat,
                   uint32_t sampleCount) {
     PsoKey key;
     memset(&key, 0, sizeof(key));
     // A translated stage is its shader's id (high bit set); the fixed-function stage the hash of its key words.
     key.vsId = draw.vsId != 0 ? (draw.vsId | (1ull << 63)) : HashBytes(draw.key.vs, sizeof(draw.key.vs));
-    key.psId = draw.psId != 0 ? (draw.psId | (1ull << 63)) : HashBytes(draw.key.ps, sizeof(draw.key.ps));
+    key.a2c = UsesAlphaToCoverage(draw, sampleCount) ? 1 : 0;
+    if (draw.psId != 0) {
+        key.psId = draw.psId | (1ull << 63);
+    } else if (key.a2c) {
+        uint32_t words[FF_PS_WORDS];
+        memcpy(words, draw.key.ps, sizeof(words));
+        words[0] |= kFfA2CBit;
+        key.psId = HashBytes(words, sizeof(words));
+    } else {
+        key.psId = HashBytes(draw.key.ps, sizeof(draw.key.ps));
+    }
     key.pixelSpec = draw.psId != 0 ? (uint16_t)draw.psSpec : 0;
     key.layoutHash = draw.layout.hash;
     key.colorFormat = colorFormat;

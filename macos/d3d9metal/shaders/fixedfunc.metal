@@ -604,7 +604,12 @@ fragment float4 ffFragment(FragmentIn in [[stage_in]], constant FFConstants& c [
                 case 5: pass = alpha != reference; break;
                 default: pass = alpha >= reference; break;
             }
-            if (!pass) {
+            if (bits(PS_FLAGS, 12, 1) != 0) {
+                // Alpha-to-coverage (GREATER or GREATEREQUAL, no blending, a multisampled target): no discard; the
+                // coverage ramps over about a pixel around the reference, so the cut stays at ALPHAREF.
+                float a = saturate(state.current.a);
+                state.current.a = saturate((a - reference / 255.0) / max(fwidth(a), 1e-4) + 0.5);
+            } else if (!pass) {
                 discard_fragment();
             }
         }

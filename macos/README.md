@@ -176,6 +176,8 @@ For debugging:
 | `PIRATES_D3D9METAL_SERIAL` | `1`: wait for the GPU after every frame |
 | `PIRATES_D3D9METAL_NOPREWARM` | `1`: no background build of the pipelines in `prewarm.inc` at device creation |
 | `PIRATES_D3D9METAL_KEYS` | file: the row of each new fixed-function pipeline is appended (input of `macos/prewarm_cover.py`) |
+| `PIRATES_D3D9METAL_MSAA` | `2`, `4` or `8`: multisample the back buffer and its depth buffer whatever the game asks for (lowered to what the GPU supports; memory and frame time grow with the count) |
+| `PIRATES_D3D9METAL_A2C` | `0`: no alpha-to-coverage on alpha-tested draws when MSAA is on (on by default for GREATER / GREATEREQUAL tests without blending; see `docs/features/macos_port.md`, "MSAA") |
 | `PIRATES_D3D9METAL_FRAMETIME` | set: frame and GPU times are logged; a value other than `1` is also the path of a CSV file for them |
 | `PIRATES_D3D9METAL_STRIPSCAN` | set: scans triangle strips for 0xFFFF indices (a check for the strip-restart case) |
 | `PIRATES_D3D9METAL_DUMP_STRETCH` | folder: each `StretchRect` source that has a CPU copy (the movie frame) is written there as `s<n>.raw` |
