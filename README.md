@@ -17,15 +17,20 @@ Players download releases from `Pannoniae/pirates64`, a downloads-only repositor
 hand. Its tags look like `1.2.4` (no `v`). Since 2026-12-12 a release can carry the ad hoc signed `Pirates64-macOS-arm64.zip`, which the
 `macos` job of `Pannoniae/pirates` `release.yml` builds. This workflow turns that zip into a Developer ID signed, notarized one.
 
-Every 15 minutes the `detect` job (no secrets) lists the newest published (non-draft) pirates64 releases and takes those whose tag is a plain
-version (`1.2.4` or `v1.2.4`, digits and dots) and that have an asset named exactly `Pirates64-macOS-arm64.zip`. It skips a tag whose release on this
-fork already has `Pirates64-macOS-arm64-signed.zip`, and skips everything while a signing run waits for approval. For each remaining tag
-it checks **provenance** before the gated job is ever queued:
+Every 15 minutes the `detect` job (no secrets) lists the newest 10 published pirates64 releases (no drafts, no prereleases) and takes those whose
+tag is a plain version (`1.2.4`, digits and dots, no leading `v`) and that have an asset named exactly `Pirates64-macOS-arm64.zip` uploaded within
+the last 14 days (older uploads cannot match: upstream's artifacts have expired). It skips a tag whose release on this fork already has
+`Pirates64-macOS-arm64-signed.zip` built from the same input (the input's SHA-256 is recorded in that release's notes; a new upload of the
+pirates64 zip is signed again), a tag whose sign job for the same input zip failed or was rejected before, and everything while a signing run
+waits for approval. For each remaining tag it checks **provenance** before the gated job is ever queued:
 
-1. It downloads the pirates64 asset and computes its SHA-256.
-2. It lists the `release.yml` runs of `Pannoniae/pirates` created in the 14 days before the release's `published_at` (newest first, at most 10),
+1. It downloads the pirates64 asset, computes its SHA-256 and applies the bundle rule of the `sign` job (bundle id; version equals the tag or is
+   `0.0.0`). A zip that fails it is never queued.
+2. It lists the `release.yml` runs of `Pannoniae/pirates` (push or manual, from that repository) created in the 14 days before the asset's upload time
+   (its `updated_at`, so a Mac zip added to a release after it was published still works; newest first, at most 10),
    keeps those whose macOS job concluded `success` (the run itself may have failed on Linux) and whose `macos` artifact has not expired,
-   downloads each artifact and hashes the `Pirates64-macOS-arm64.zip` inside it.
+   downloads each artifact and hashes the `Pirates64-macOS-arm64.zip` inside it. A tick downloads at most 10 artifacts in all and each run's
+   artifact at most once, so a release that matches nothing costs bounded work.
 3. Only an exact SHA-256 match proceeds; detect then outputs the tag, the matched run id, that run's `head_sha` and the SHA-256.
    No match: a `::warning::` is logged, that tag is skipped, and older tags are still tried; the run does not fail.
 
@@ -39,7 +44,7 @@ note, and say that only signatures changed. Nothing is built here.
 
 Two limits to know. Upstream run artifacts expire after 14 days, so detect has to see a release within about 14 days of the run that built it
 (it ticks every 15 minutes). And upstream's manual `release.yml` runs pass `PIRATES_VERSION=main`; CMake reduces that to no digits and falls back
-to `0.0.0`, so the bundle of a hand-released zip reads `0.0.0`. The version check accepts the tag (without a leading `v`) or `0.0.0`, and in the
+to `0.0.0`, so the bundle of a hand-released zip reads `0.0.0`. The version check accepts the tag or `0.0.0`, and in the
 `0.0.0` case the release notes say so. TODO in the workflow: make it strict (version must equal the tag) once upstream passes the version.
 
 ## One-time setup
@@ -72,7 +77,8 @@ run is tried. With neither input, the newest matching release is used. A dry run
 artifact directly, with no pirates64 release and no provenance check, and skips the version check.
 
 A real run of a specific release (re-signing included): `-f release=1.2.4`. It still needs the approval, and unlike detection it does not skip a
-release that is already signed.
+release that is already signed or whose signing failed before. A re-sign replaces the asset and the release notes. It is also the way to sign a
+release whose zip is older than 14 days, if you know the run that built it and it is unexpired: add `-f run_id=<that run>`.
 
 ## Test mode
 
@@ -124,11 +130,15 @@ Every test-mode piece in the workflow sits between `TEST MODE` and `END TEST MOD
 
 ## Behaviour to know
 
-- Rejecting an approval request does not mark the tag done: the next tick requests it again. Disable the workflow to stop.
+- Rejecting an approval request, or a sign job that fails (pre-checks, notarization), stops scheduled detection for that tag and that exact input zip:
+  the sign job is named `sign <tag> <input sha256>`, and detect skips a pair whose job failed or was cancelled in the 30 most recent
+  completed runs. A new upload of the zip is a new input. Retry by hand with `-f release=<tag>`. (Not verified on GitHub yet: that a rejection
+  shows as a failed or cancelled job; if it does not, a rejected tag is requested again on the next tick.)
 - GitHub pauses schedules in a repository after 60 days without repository activity. There is no keep-alive here: re-enable
   the workflow (or run it once by hand) when that happens.
 - Signing runs are serialised per tag (concurrency group on the sign job), so ticks and manual runs for different tags do not cancel each other;
   detection also skips while a run waits for approval. A manual run with explicit inputs does not skip.
 - If a release for the tag already exists on this fork as a draft, publishing fails rather than uploading into it.
-- A pirates64 tag whose release on this fork already has `Pirates64-macOS-arm64-signed.zip` is skipped. A manual run re-uploads
-  over an existing release (`--clobber`).
+- A pirates64 tag whose release on this fork already has `Pirates64-macOS-arm64-signed.zip` from the same input is skipped; if the fork's
+  release cannot be read this tick (any API error but "not found"), the tag is skipped for the tick. A manual run re-uploads over an existing
+  release (`--clobber`) and rewrites its notes.
