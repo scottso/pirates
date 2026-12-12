@@ -1,0 +1,53 @@
+# Builds the macOS (arm64) game on GitHub's runner, so a change to shared code that breaks the Mac build is seen
+# here: neither maintainer of the Windows build has a Mac. It only builds (and runs the one unit check that needs no
+# GPU); it packages nothing and publishes nothing, and the release workflow does not wait for it.
+#
+# When it runs: a push to main, or by hand (Actions tab, "macOS build", "Run workflow"). Nothing runs for pull
+# requests. The token is read-only. The actions used are pinned to commits, as in release.yml.
+name: macOS build
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: macos-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  macos:
+    name: macOS arm64 (build only)
+    runs-on: macos-15
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: '3.12'
+
+      # macos/README.md, "Requirements": bison 3 (the system's 2.3 cannot build Wine's shader assembler), Ninja, and
+      # Xcode's Metal toolchain, which newer Xcodes download separately.
+      - name: Host tools
+        run: |
+          brew install bison ninja
+          xcrun -sdk macosx metal --version || xcodebuild -downloadComponent MetalToolchain
+          xcrun -sdk macosx metal --version
+
+      - name: Wine's Windows headers
+        run: macos/deps/wine-headers.sh
+
+      - name: Build the game
+        run: python build.py --mac
+
+      # The fixed-function pipeline key check is plain C++; the others need a Metal device or the game's files.
+      - name: Unit check (ffkeycheck)
+        run: |
+          cmake --build build/macos --target ffkeycheck
+          build/macos/ffkeycheck
