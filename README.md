@@ -6,15 +6,20 @@ This branch signs the macOS build. It holds no game source, only:
 - `macos/sign/resign.sh`: copied from the `macos-metal` branch of the upstream project; it re-signs, notarizes and staples.
 - this file.
 
-It is an orphan branch on purpose: the upstream workflows (`macos.yml`, `release.yml`) do not exist here, so they never run on this fork.
+It is an orphan branch on purpose: the upstream workflows (`macos.yml`, `release.yml`) do not exist on this branch, so as the default branch it
+schedules nothing of theirs. They still exist on the fork's other branches (`main` and any pushed tag), so once Actions is enabled, disable them
+under Actions (select the workflow, Disable) and do not push upstream tags to the fork: its own `release.yml` would create draft releases there.
+Do not use "Sync fork" on this branch: it would merge upstream `main` into it.
 
 ## What it does
 
 Upstream's `release.yml` builds an ad hoc signed `Pirates64-macOS-arm64.zip` when a `v*` tag is pushed. Every 15 minutes
 the `detect` job (no secrets) looks for the newest successful upstream tag run that this fork has not signed yet, and
-checks that the run built exactly the commit the upstream tag names. If there is one, the `sign` job starts and waits
+checks that its macOS job succeeded (the run itself may have failed on Linux) and that it built exactly the commit the upstream tag names.
+Only plain `v1.2.3` tags (digits and dots) are signed, because the bundle version is the tag with anything else dropped. If there is one, the `sign` job starts and waits
 for your approval. After you approve it: it downloads the upstream artifact (or, when the 14-day artifact has expired,
-the zip from the published upstream release), checks the bundle (version equals the tag, bundle id, signature verifies),
+the zip from the published upstream release, checked against that release's `SHA256SUMS.txt`; this is weaker provenance, since a maintainer can replace
+a release asset, and the release notes say which input was used), checks the bundle (version equals the tag, bundle id, signature verifies),
 imports your certificate into a temporary keychain, runs `resign.sh` (sign, notarize, staple), checks the result
 (`spctl` says Notarized Developer ID, `stapler validate`, the team id equals the pinned one) and publishes a release on this
 fork, `Pirates64-macOS-arm64-signed.zip` plus `SHA256SUMS.txt`, whose notes give the upstream run, the input and output
@@ -71,6 +76,8 @@ needs the approval and is checked against the upstream tag.
 - Rejecting an approval request does not mark the tag done: the next tick requests it again. Disable the workflow to stop.
 - GitHub pauses schedules in a repository after 60 days without repository activity. There is no keep-alive here: re-enable
   the workflow (or run it once by hand) when that happens.
-- At most one real signing run is pending at a time (concurrency group); detection also skips while one waits for approval.
+- Signing runs are serialised per tag (concurrency group on the sign job), so ticks and manual runs for different tags do not cancel each other;
+  detection also skips while a run waits for approval. A manual run with explicit inputs does not skip.
+- If a release for the tag already exists on this fork as a draft, publishing fails rather than uploading into it.
 - A tag whose release on this fork already has `Pirates64-macOS-arm64-signed.zip` is skipped. A manual run re-uploads
   over an existing release (`--clobber`).
