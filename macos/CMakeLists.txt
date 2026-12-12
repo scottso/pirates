@@ -154,6 +154,16 @@ set(PIRATES_SIGN_IDENTITY "-" CACHE STRING "codesign identity for the bundle ('-
 set(APP ${CMAKE_BINARY_DIR}/app/Pirates64.app)
 set(APP_ZIP ${CMAKE_BINARY_DIR}/Pirates64-macOS-arm64.zip)
 string(TIMESTAMP BUILD_DATE "%Y%m%d")
+# CFBundleShortVersionString: our release's, from its v<x.y.z> tag. The release workflow passes it (its checkout has
+# no tags); otherwise the newest tag reachable from HEAD, and 0.0.0 before the first. Read at configure time.
+if(NOT PIRATES_VERSION)
+  execute_process(COMMAND git -C ${ROOT} describe --tags --abbrev=0 --match "v[0-9]*"
+                  OUTPUT_VARIABLE PIRATES_VERSION OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
+endif()
+string(REGEX MATCH "[0-9]+(\\.[0-9]+)*" PIRATES_VERSION "${PIRATES_VERSION}")
+if(NOT PIRATES_VERSION)
+  set(PIRATES_VERSION 0.0.0)
+endif()
 configure_file(${CMAKE_CURRENT_SOURCE_DIR}/Info.plist.in ${CMAKE_BINARY_DIR}/Info.plist @ONLY)
 
 set_target_properties(pirates64 PROPERTIES INSTALL_RPATH "@executable_path/../Frameworks")

@@ -120,7 +120,7 @@ parent folder.
 ### Not working, not tested
 
 - The `.app` is ad hoc signed, not notarized (see "The .app bundle").
-- Not tried by hand: the folder dialog, Cmd as Ctrl and Cmd+Q, real borderless full screen, render scales
+- Not tried by hand: the folder dialog, real borderless full screen, render scales
   other than 1.0 with a real mouse, multiple monitors and non-Retina displays.
   (Exclusive full screen on macOS is a windowed device; the gamma slider has no effect.)
 - Metal parity with the Direct3D 9 reference is checked by scripted scenes (`tests/headless/`); a full playthrough has not
@@ -191,7 +191,7 @@ macOS's (hide, minimize).
 
 Tried by hand on 2026-12-12 and working: the number pad (default scheme at sea, in a duel, in a land battle and in the
 name field), the WASD scheme at sea, Cmd+W in a duel, Option+Cmd+W doing nothing (the window stays open), and Cmd+Q to
-quit. Linux was not tried by hand. (The list under "Not working, not tested" predates this.)
+quit. Linux was not tried by hand.
 
 `run.sh` links `KeyMap_WASD.ini` and `pirates64_assets` from `dist/` into the game folder when they are absent. With an
 external `PIRATES_GAME_DIR` that puts links into that folder, pointing into this repository (a failed link does not stop

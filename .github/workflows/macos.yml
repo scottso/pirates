@@ -1,6 +1,7 @@
 # Builds the macOS (arm64) game on GitHub's runner, so a change to shared code that breaks the Mac build is seen
-# here: neither maintainer of the Windows build has a Mac. It only builds (and runs the one unit check that needs no
-# GPU); it packages nothing and publishes nothing, and the release workflow does not wait for it.
+# here: neither maintainer of the Windows build has a Mac. It builds the game and Pirates64.app (whose install step
+# checks that the bundle is self-contained and its ad hoc signature verifies) and runs the one unit check that needs
+# no GPU; it publishes nothing (release.yml's macos job builds the released zip).
 #
 # When it runs: a push to main, or by hand (Actions tab, "macOS build", "Run workflow"). Nothing runs for pull
 # requests. The token is read-only. The actions used are pinned to commits, as in release.yml.
@@ -20,7 +21,7 @@ concurrency:
 
 jobs:
   macos:
-    name: macOS arm64 (build only)
+    name: macOS arm64 (build and .app)
     runs-on: macos-15
     timeout-minutes: 120
     steps:
@@ -43,8 +44,8 @@ jobs:
       - name: Wine's Windows headers
         run: macos/deps/wine-headers.sh
 
-      - name: Build the game
-        run: python build.py --mac
+      - name: Build the game and Pirates64.app
+        run: python build.py --mac --app
 
       # The fixed-function pipeline key check is plain C++; the others need a Metal device or the game's files.
       - name: Unit check (ffkeycheck)

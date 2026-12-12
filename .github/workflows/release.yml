@@ -1,5 +1,6 @@
-# Builds the release packages on GitHub's runners (Windows: Pirates64.7z; Linux: the AppImage), so what players
-# download is built from this repository's source.
+# Builds the release packages on GitHub's runners (Windows: Pirates64.7z; Linux: the AppImage; macOS: the ad hoc
+# signed Pirates64.app, zipped), so what players download is built from this repository's source. Only Windows is
+# required: when the Linux or macOS job fails, the draft is still made, without that platform's file.
 #
 # When it runs: a maintainer pushes a tag starting with "v" (git tag v1.0.3 && git push origin v1.0.3), or starts it
 # by hand (Actions tab, "Release", "Run workflow"). Nothing runs for pull requests or ordinary pushes.
@@ -106,10 +107,49 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+  macos:
+    name: macOS arm64 (Pirates64.app, zipped)
+    runs-on: macos-15
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: '3.12'
+
+      # As macos.yml: bison 3, Ninja, Xcode's Metal toolchain (newer Xcodes download it separately).
+      - name: Host tools
+        run: |
+          brew install bison ninja
+          xcrun -sdk macosx metal --version || xcodebuild -downloadComponent MetalToolchain
+          xcrun -sdk macosx metal --version
+
+      - name: Wine's Windows headers
+        run: macos/deps/wine-headers.sh
+
+      # The bundle's version is the tag's (v1.2.3 -> 1.2.3; 0.0.0 for a manual run). The install step fails the build
+      # if the bundle is not self-contained or its ad hoc signature does not verify (macos/bundle.cmake).
+      - name: Build and package
+        env:
+          CMAKE_ARGS: -DPIRATES_VERSION=${{ github.ref_name }}
+        run: python build.py --mac --app
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: macos
+          path: build/macos/Pirates64-macOS-arm64.zip
+          if-no-files-found: error
+          retention-days: 14
+
   publish:
     name: Draft release
-    if: startsWith(github.ref, 'refs/tags/v')
-    needs: [windows, linux]
+    # Waits for every job, but goes ahead whenever Windows succeeded (always(): a failed Linux or macOS job would
+    # otherwise skip this one).
+    if: always() && startsWith(github.ref, 'refs/tags/v') && needs.windows.result == 'success'
+    needs: [windows, linux, macos]
     runs-on: ubuntu-24.04
     permissions:
       contents: write

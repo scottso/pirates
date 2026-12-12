@@ -20,7 +20,7 @@
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
-	<string>1.0.2</string>
+	<string>@PIRATES_VERSION@</string>
 	<key>CFBundleVersion</key>
 	<string>@BUILD_DATE@</string>
 	<key>LSApplicationCategoryType</key>

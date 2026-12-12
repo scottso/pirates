@@ -64,7 +64,7 @@ Single list of open items; update it when an item is done (tick it, add date) or
 - [x] Self-containment check at install time (`macos/bundle.cmake`): fails when a bundled Mach-O names a non-system dylib outside `Frameworks` or keeps an absolute rpath
 - [x] Ad hoc signature, inside out (`PIRATES_SIGN_IDENTITY`, default `-`), and `Pirates64-macOS-arm64.zip` (`--target app-zip`); `codesign --verify --deep --strict` passes
 - [ ] Hardened runtime, Developer ID signing, notarization (→ Phase 6; Decisions, Signing)
-- [ ] Release workflow: left to upstream. A macOS job (`macos-15`) needs only `python build.py --mac --app` and the zip; no secrets with ad hoc signing. Not yet run on `macos-15`
+- [x] Release workflow (2026-12-12): `release.yml`'s `macos` job (`macos-15`) runs `python build.py --mac --app` and attaches the zip to the draft release; optional, as Linux is (a release goes out without it when it fails). `macos.yml` builds the `.app` on every push to main. Not yet run on `macos-15`
 
 **Linux and Windows machines**
 
@@ -388,9 +388,9 @@ What still varies (confidence about 85%, four concurrent runs per scene on DXVK,
 **PARTLY DONE** (the bundle, rpaths, the self-containment check, ad hoc signing, the zip); signing proper and the release workflow are open.
 
 - **Bundle**: `python3 build.py --mac --app` (or `cmake --build build/macos --target app`) makes `build/macos/app/Pirates64.app` from the `install(... COMPONENT app)` rules at the end of `macos/CMakeLists.txt`, `macos/bundle.cmake` and `macos/Info.plist.in` (`LSMinimumSystemVersion` 12.0, arm64). Layout as in the checklist above; no game data in it. Details: `macos/README.md`.
-- **Decisions** (scottso, 2026-12-12): name `Pirates64.app`, bundle id `org.pirates64.Pirates64` (cache variable `PIRATES_BUNDLE_ID`). The app icon is the original's `src/res/pirates.ico` (64x64) upscaled once offline (interior x4 twice with an ESRGAN model, outline re-traced from the original mask at 1024, smaller sizes box-downscaled), checked in as `macos/package/Pirates64.icns` and not generated at build time. Signing is ad hoc; hardened runtime, Developer ID and notarization are not done, so Gatekeeper refuses a downloaded copy (`macos/README.md` says how to open it). CI is left to upstream.
+- **Decisions** (scottso, 2026-12-12): name `Pirates64.app`, bundle id `org.pirates64.Pirates64` (cache variable `PIRATES_BUNDLE_ID`). The app icon is the original's `src/res/pirates.ico` (64x64) upscaled once offline (interior x4 twice with an ESRGAN model, outline re-traced from the original mask at 1024, smaller sizes box-downscaled), checked in as `macos/package/Pirates64.icns` and not generated at build time. Signing is ad hoc; hardened runtime, Developer ID and notarization are not done, so Gatekeeper refuses a downloaded copy (`macos/README.md` says how to open it). The version (`CFBundleShortVersionString`) is the release tag's (`PIRATES_VERSION`; the release workflow passes it, a local build takes `git describe`, `0.0.0` before the first tag); `CFBundleVersion` is the build date.
 - **Our own files are found in `Resources`**: `UnixPath` (`linux/winshim/crt.cpp`, macOS) falls back to `../Resources` of the executable for `KeyMap_WASD.ini` and `pirates64_assets` when they are not in the game folder; the dev build has no such folder and is unchanged.
-- **Release workflow**: a macOS job on `macos-15` beside `macos.yml`, running `python build.py --mac --app` and uploading the zip. Not written; not run on `macos-15`.
+- **Release workflow**: `release.yml`'s `macos` job on `macos-15`, running `python build.py --mac --app` and attaching the zip to the draft release; optional (the draft is made without it when it fails). Not yet run on `macos-15`.
 
 ## Verification
 
