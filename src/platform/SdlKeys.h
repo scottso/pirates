@@ -46,7 +46,6 @@ static const KeyName s_keys[] = {
     {SDL_SCANCODE_NUMLOCKCLEAR, VK_NUMLOCK, 0x45, true}, {SDL_SCANCODE_SCROLLLOCK, VK_SCROLL, 0x46, false},
     // The number pad is the game's main control, and the game forces Num Lock off (SetNumLock): its keys are the ones
     // Windows reports with Num Lock off (KeyMap.ini's NumN are VK_HOME, VK_UP, ...; nothing reads VK_NUMPADn).
-    // PIRATES_BUGFIX: they were VK_NUMPADn, which no game code reads, so the pad was dead.
     {SDL_SCANCODE_KP_7, VK_HOME, 0x47, false}, {SDL_SCANCODE_KP_8, VK_UP, 0x48, false},
     {SDL_SCANCODE_KP_9, VK_PRIOR, 0x49, false}, {SDL_SCANCODE_KP_MINUS, VK_SUBTRACT, 0x4a, false},
     {SDL_SCANCODE_KP_4, VK_LEFT, 0x4b, false}, {SDL_SCANCODE_KP_5, VK_CLEAR, 0x4c, false},
