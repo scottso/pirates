@@ -9,6 +9,10 @@
 #include <stdio.h>
 #include <string.h>
 
+#if defined(PIRATES_MACOS)
+extern "C" void PiratesMacFreeCmdW(void);
+#endif
+
 #include <deque>
 #include <mutex>
 
@@ -606,6 +610,10 @@ HWND SdlCreateWindow(const char* title, const RECT* frame, bool bordered, bool r
     if (!bordered) {
         flags |= SDL_WINDOW_BORDERLESS;
     }
+#if defined(PIRATES_MACOS)
+    // SDL's Cocoa menu exists by now (SDL_Init video); Cmd+W is the game's Ctrl+W, not Close (macos/CocoaMenu.mm).
+    PiratesMacFreeCmdW();
+#endif
     s_window = SDL_CreateWindow(title != NULL ? title : "", frame->right - frame->left, frame->bottom - frame->top,
                                 flags);
     if (s_window == NULL) {

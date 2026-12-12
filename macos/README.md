@@ -120,7 +120,7 @@ parent folder.
 ### Not working, not tested
 
 - No `.app` bundle, signing or notarization: the build is run from the build tree.
-- Not tried by hand: the folder dialog, Cmd as Ctrl and Cmd+Q, real borderless full screen, render scales
+- Not tried by hand: the folder dialog, Cmd as Ctrl, Cmd+Q and Cmd+W, real borderless full screen, render scales
   other than 1.0 with a real mouse, multiple monitors and non-Retina displays.
   (Exclusive full screen on macOS is a windowed device; the gamma slider has no effect.)
 - Metal parity with the Direct3D 9 reference is checked by scripted scenes (`tests/headless/`); a full playthrough has not
@@ -182,11 +182,21 @@ For debugging:
 | `PIRATES_D3DX_RESYNC` | `0`, in a `/headlesstest` run: leave the engine's render-state cache as D3DX's state blocks leave it, as the original does |
 | `MTL_DEBUG_LAYER=1`, `MTL_SHADER_VALIDATION=1` | Apple's Metal API and shader validation (set them in the environment of the run) |
 
+## Keyboard
+
+Cmd counts as Ctrl. Cmd+Q quits. Cmd+W is the game's Ctrl+W (the WASD scheme's [Fight] forward-with-Ctrl binding), not
+Close: SDL's Cocoa menu has its Close item's key removed (`macos/CocoaMenu.mm`). Cmd+H and Cmd+M are macOS's (hide,
+minimize).
+
+`run.sh` links `KeyMap_WASD.ini` and `pirates64_assets` from `dist/` into the game folder when they are absent. With an
+external `PIRATES_GAME_DIR` that puts links into that folder, pointing into this repository (a failed link does not stop
+the launch).
+
 ## Headless tests
 
 `macos/tests/headless/run.sh <scene> <tag> [build dir] [seed]` plays a scripted scene (`sneak`, `landbattle`, `dance`,
 `duel`, `shipbattle`, `mansion`, `seamap`, `intro`, `menus`, `newgame` and others; see the header of that file) with
 `/headlesstest /seed=N`, the sound off (`SDL_AUDIO_DRIVER=dummy`) and its own `HOME`, so your settings and saves are not
-touched. Screenshots go to `build/det/<tag>_<shot>.bmp`; compare two runs with `bmpdiff`.
+touched. Headless scenes load `pirates64_assets` (the HD fonts) since 2026-12-12 (b3d2d2d8), so shots from before that are not comparable with new ones. Screenshots go to `build/det/<tag>_<shot>.bmp`; compare two runs with `bmpdiff`.
 
 Requirements: `timeout` (not in stock macOS; `brew install coreutils`), and the game's files in the repository root, because the script passes a relative `/script=build/det/...` path and writes shots under `build/det/` in the game folder. `PIRATES_GAME_DIR` must therefore be unset for these runs.

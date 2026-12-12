@@ -120,6 +120,13 @@ target_include_directories(keycheck PRIVATE ${ROOT}/src)
 target_link_libraries(keycheck PRIVATE win_compat winshim ${SDL3_LIBRARY})
 set_target_properties(keycheck PROPERTIES BUILD_RPATH "${SDL3_PREFIX}/lib")
 
+# Cmd+W reaches the game as Ctrl+W: SDL's Close menu item loses its key (macos/CocoaMenu.mm). Its own object library, as
+# Apple's headers must not see the game's compatibility prefix (win_compat).
+add_library(cocoa_menu OBJECT CocoaMenu.mm)
+target_compile_options(cocoa_menu PRIVATE -fobjc-arc)
+target_sources(pirates64 PRIVATE $<TARGET_OBJECTS:cocoa_menu>)
+target_link_libraries(pirates64 PRIVATE "-framework Cocoa")
+
 # Direct3DCreate9: d3d9metal, linked in.
 add_subdirectory(d3d9metal)
 set(PIRATES_D3D9 d3d9metal)
