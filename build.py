@@ -4,7 +4,7 @@
     python build.py [-b] [-d] [--no-pdb]
     python build.py --dev [-p x64|Win32] [--debug] [--compile] [-v]
     python build.py --matching [--compile] [-v]
-    python build.py --mac [-v] [-- <ninja or make arguments>]
+    python build.py --mac [--app] [-v] [-- <ninja or make arguments>]
       -b, --build     build Release|x64 first
       -d, --dir       stage release/Pirates64/ only, no archive
       --no-pdb        leave pirates64.pdb out (it ships by default)
@@ -17,6 +17,8 @@
       --compile       with --dev or --matching: compile only, no link
       --mac           the native macOS (arm64) build: macos/CMakeLists.txt into build/macos (Ninja when installed),
                       after the engine working copy is made (docs/features/macos_port.md); extra arguments go to the build
+      --app           with --mac: also make build/macos/app/Pirates64.app (ad hoc signed, self-contained, Metal) and
+                      build/macos/Pirates64-macOS-arm64.zip (macos/README.md)
       -v              MSBuild's normal verbosity instead of minimal
 
 The package (release/Pirates64.7z) is self-contained and unpacks straight into a Sid Meier's Pirates! install:
@@ -79,7 +81,7 @@ def build(configuration, platform, matching=False, compile_only=False, verbose=F
     return subprocess.run(cmd, cwd=ROOT).returncode
 
 
-def mac(args, verbose=False):
+def mac(args, verbose=False, app=False):
     """The native macOS build (macos/CMakeLists.txt), as linux/build.sh does the Linux one: the engine working copy
     (port.py prepare, the Linux patch, the macOS patch) when it is missing or its input stamp differs, cmake once, then the build tool. CMAKE_ARGS adds
     cmake options, e.g. -DPIRATES_MAC_DEPS=<dir>. Direct3D 9 is macos/d3d9metal (Metal); BUILD_DIR picks the build folder."""
@@ -118,7 +120,10 @@ def mac(args, verbose=False):
         if subprocess.run(cmd, cwd=ROOT).returncode:
             sys.exit('cmake failed')
     cmd = ['cmake', '--build', str(out)] + (['-v'] if verbose else []) + (['--'] + args if args else [])
-    return subprocess.run(cmd, cwd=ROOT).returncode
+    code = subprocess.run(cmd, cwd=ROOT).returncode
+    if code == 0 and app:
+        code = subprocess.run(['cmake', '--build', str(out), '--target', 'app-zip'], cwd=ROOT).returncode
+    return code
 
 
 def main():
@@ -132,10 +137,11 @@ def main():
     p.add_argument('--matching', action='store_true')
     p.add_argument('--compile', action='store_true')
     p.add_argument('--mac', action='store_true')
+    p.add_argument('--app', action='store_true')
     p.add_argument('-v', '--verbose', action='store_true')
     a, rest = p.parse_known_args()
     if a.mac:
-        sys.exit(mac([r for r in rest if r != '--'], a.verbose))
+        sys.exit(mac([r for r in rest if r != '--'], a.verbose, a.app))
     if rest:
         p.error('unrecognized arguments: ' + ' '.join(rest))
 
