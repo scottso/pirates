@@ -1,0 +1,44 @@
+# The governor's mansion (the dialogue scenes: the camera, the governor, his aide, the hero, the parchment map, the lens
+# of the parchment between the lines; quickstart, /seed=1; HOME_DIR with WindowWidth = 1280 and WindowHeight = 720).
+# 20 s: the main menu's Play (/mode=quickstart: the town menu of St. Eustatius at about 30 s, shot pre).
+# 39 s: "Talk to the Governor" (Down from the menu's Sail away wraps to it, then Enter). First visit, one line per Enter:
+#   m0 46 s "please come in", m1 51 s the war with the Spanish, m2 56 s the Letter of Marque, m3 61 s the nearest enemy
+#   city (the aide unrolls the map), m4 66 s the full-screen parchment map (St. Juan), m5 71 s the Spanish barque (a
+#   ship portrait in the corner), m6 76 s "Till next time" (no Enter: it closes itself and the town menu comes back; shot t, 82 s).
+# 85 s: the governor again (a second visit has the shorter talk; different camera): n0 90 s, n1 96 s "As you know we are
+#   at war", n2 102 s "Till next time" (Enters at 94.5 and 100.5 s), n3 108 s the town menu again; Enter at 112 s: Sail away
+#   (the highlight is still on it), n4 118 s the sea, the landing party prompt at St. Kitts.
+# The governor's daughter (and so the dance) is not reached from here: no talk of her at fame 0 in this career.
+9000 key enter
+12000 key enter
+15000 key enter
+19000 key down
+20000 key enter
+30000 shot build/det/@T@_pre.bmp
+38000 key down
+39000 key enter
+46000 shot build/det/@T@_m0.bmp
+48500 key enter
+51000 shot build/det/@T@_m1.bmp
+53500 key enter
+56000 shot build/det/@T@_m2.bmp
+58500 key enter
+61000 shot build/det/@T@_m3.bmp
+63500 key enter
+66000 shot build/det/@T@_m4.bmp
+68500 key enter
+71000 shot build/det/@T@_m5.bmp
+73500 key enter
+76000 shot build/det/@T@_m6.bmp
+82000 shot build/det/@T@_t.bmp
+84000 key down
+85000 key enter
+90000 shot build/det/@T@_n0.bmp
+94500 key enter
+96000 shot build/det/@T@_n1.bmp
+100500 key enter
+102000 shot build/det/@T@_n2.bmp
+108000 shot build/det/@T@_n3.bmp
+112000 key enter
+118000 shot build/det/@T@_n4.bmp
+120000 quit

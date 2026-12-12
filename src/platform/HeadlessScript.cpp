@@ -171,14 +171,35 @@ void HeadlessKey(int key, bool down) {
 #endif
 }
 
-DWORD WINAPI HeadlessScriptThread(void*) {
-    DWORD start = GetTickCount();
+// The script's clock: the machine's, or in a /seed= run the simulated one (SdlHost.h), which the script's thread
+// sleeps on in lockstep with the game's frames.
+static DWORD ScriptNow() {
+#if defined(PIRATES_MACOS)
+    if (SimClockEnabled()) {
+        return SimClockScriptNow();
+    }
+#endif
+    return GetTickCount();
+}
+
+static void ScriptSleep(DWORD milliseconds) {
+#if defined(PIRATES_MACOS)
+    if (SimClockEnabled()) {
+        SimClockScriptSleep(milliseconds);
+        return;
+    }
+#endif
+    Sleep(milliseconds);
+}
+
+DWORD HeadlessScriptRun() {
+    DWORD start = ScriptNow();
     LONG seen[HEADLESS_SIGNAL_COUNT] = {};
     for (int i = 0; i < s_headlessActionCount; i++) {
         const HeadlessAction& action = s_headlessActions[i];
-        DWORD now = GetTickCount() - start;
+        DWORD now = ScriptNow() - start;
         if (action.timeMs > now) {
-            Sleep(action.timeMs - now);
+            ScriptSleep(action.timeMs - now);
         }
         HeadlessLog("headless: %u ms: %s %s %d %d", action.timeMs, action.verb, action.arg, action.x, action.y);
         if (strcmp(action.verb, "wait") == 0) {
@@ -186,17 +207,17 @@ DWORD WINAPI HeadlessScriptThread(void*) {
             // script's clock then restarts at this action's time.
             int index = atoi(action.arg) & (HEADLESS_SIGNAL_COUNT - 1);
             DWORD timeout = action.x > 0 ? (DWORD)action.x : 120000;
-            DWORD began = GetTickCount();
-            while (g_headlessSignals[index] <= seen[index] && GetTickCount() - began < timeout) {
-                Sleep(20);
+            DWORD began = ScriptNow();
+            while (g_headlessSignals[index] <= seen[index] && ScriptNow() - began < timeout) {
+                ScriptSleep(20);
             }
             if (g_headlessSignals[index] > seen[index]) {
                 seen[index]++;
-                HeadlessLog("headless: signal %d (%ld) after %u ms", index, seen[index], GetTickCount() - began);
+                HeadlessLog("headless: signal %d (%ld) after %u ms", index, seen[index], ScriptNow() - began);
             } else {
                 HeadlessLog("headless: wait %d timed out after %u ms", index, timeout);
             }
-            start = GetTickCount() - action.timeMs;
+            start = ScriptNow() - action.timeMs;
             continue;
         }
         if (strcmp(action.verb, "key") == 0 || strcmp(action.verb, "hold") == 0) {
@@ -225,7 +246,7 @@ DWORD WINAPI HeadlessScriptThread(void*) {
                 PostMessageA(s_headlessWindow, WM_CHAR, action.arg[0], 1);
 #endif
             }
-            Sleep(strcmp(action.verb, "hold") == 0 ? action.x : 50);
+            ScriptSleep(strcmp(action.verb, "hold") == 0 ? action.x : 50);
             HeadlessKey(key, false);
         } else if (strcmp(action.verb, "repeat") == 0) {
             // A key held since before this action: the keyboard's auto-repeat, WM_KEYDOWN with the previous-state
@@ -241,13 +262,13 @@ DWORD WINAPI HeadlessScriptThread(void*) {
             UINT scan = MapVirtualKeyA(key, MAPVK_VK_TO_VSC);
 #endif
             InterlockedExchange(&s_headlessHeld[key & 0xff], 1);
-            for (DWORD began = GetTickCount(); GetTickCount() - began < (DWORD)action.x;) {
+            for (DWORD began = ScriptNow(); ScriptNow() - began < (DWORD)action.x;) {
 #if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
                 SdlPostMessage(WM_KEYDOWN, key, 1 | (scan << 16) | (1u << 30));
 #else
                 PostMessageA(s_headlessWindow, WM_KEYDOWN, key, 1 | (scan << 16) | (1u << 30));
 #endif
-                Sleep(33);
+                ScriptSleep(33);
             }
             HeadlessKey(key, false);
         } else if (strcmp(action.verb, "char") == 0) {
@@ -263,13 +284,13 @@ DWORD WINAPI HeadlessScriptThread(void*) {
 #else
             PostMessageA(s_headlessWindow, WM_MOUSEMOVE, 0, point);
 #endif
-            Sleep(50);
+            ScriptSleep(50);
 #if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
             SdlPostMessage(WM_LBUTTONDOWN, MK_LBUTTON, point);
 #else
             PostMessageA(s_headlessWindow, WM_LBUTTONDOWN, MK_LBUTTON, point);
 #endif
-            Sleep(50);
+            ScriptSleep(50);
 #if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
             SdlPostMessage(WM_LBUTTONUP, 0, point);
 #else
@@ -298,7 +319,7 @@ DWORD WINAPI HeadlessScriptThread(void*) {
 #endif
                              MAKEWPARAM(0, (WORD)(short)(notches < 0 ? -WHEEL_DELTA : WHEEL_DELTA)),
                              MAKELPARAM(point.x, point.y));
-                Sleep(50);
+                ScriptSleep(50);
             }
         } else if (strcmp(action.verb, "paddown") == 0 || strcmp(action.verb, "padup") == 0) {
             int button = HeadlessPadButton(action.arg);
@@ -343,7 +364,7 @@ DWORD WINAPI HeadlessScriptThread(void*) {
             }
             InterlockedOr(&s_padButtons, 1 << button);
             InterlockedOr(&s_padTapped, 1 << button);
-            Sleep(action.x > 0 ? (DWORD)action.x : 100);
+            ScriptSleep(action.x > 0 ? (DWORD)action.x : 100);
             InterlockedAnd(&s_padButtons, ~(1 << button));
         } else if (strcmp(action.verb, "stick") == 0) {
             // y up, as the game's thumbs; SDL's is down.
@@ -354,7 +375,7 @@ DWORD WINAPI HeadlessScriptThread(void*) {
             InterlockedExchange(&s_padAxes[axisY], HeadlessStickAxis(-action.fy));
             // A time of 0 leaves the stick there (for a chord with the actions that follow) until it is set again.
             if (action.x > 0) {
-                Sleep((DWORD)action.x);
+                ScriptSleep((DWORD)action.x);
                 InterlockedExchange(&s_padAxes[axisX], 0);
                 InterlockedExchange(&s_padAxes[axisY], 0);
             }
@@ -363,7 +384,7 @@ DWORD WINAPI HeadlessScriptThread(void*) {
                 _stricmp(action.arg, "left") == 0 ? SDL_GAMEPAD_AXIS_LEFT_TRIGGER : SDL_GAMEPAD_AXIS_RIGHT_TRIGGER;
             InterlockedExchange(&s_padAxes[axis], HeadlessTriggerAxis(action.fx));
             if (action.x > 0) {
-                Sleep((DWORD)action.x);
+                ScriptSleep((DWORD)action.x);
                 InterlockedExchange(&s_padAxes[axis], SDL_JOYSTICK_AXIS_MIN);
             }
         } else if (strcmp(action.verb, "quit") == 0) {
@@ -391,6 +412,16 @@ DWORD WINAPI HeadlessScriptThread(void*) {
     }
     HeadlessLog("headless: script done");
     return 0;
+}
+
+DWORD WINAPI HeadlessScriptThread(void*) {
+    DWORD result = HeadlessScriptRun();
+#if defined(PIRATES_MACOS)
+    if (SimClockEnabled()) {
+        SimClockScriptEnd();
+    }
+#endif
+    return result;
 }
 
 // The game polls held keys (steering, Shift, Ctrl) with GetAsyncKeyState, which posted messages do not reach, and
@@ -530,6 +561,11 @@ void StartHeadlessScript(HWND window, const char* commandLine) {
     s_bShotLockReady = true;
     HookPolledKeys();
     HeadlessLog("headless: %d actions from %s", s_headlessActionCount, path);
+#if defined(PIRATES_MACOS)
+    if (SimClockEnabled()) {
+        SimClockScriptBegin();  // armed here, before the thread exists, so the game's first frame is already in lockstep
+    }
+#endif
     CloseHandle(CreateThread(NULL, 0, HeadlessScriptThread, NULL, 0, NULL));
 }
 
@@ -613,6 +649,9 @@ bool HeadlessKeyHeld(int virtualKey) {
 }
 
 void HeadlessCaptureFrame() {
+#if defined(PIRATES_MACOS)
+    SimClockFrame();  // a /seed= run's clock moves on by a frame here
+#endif
     if (!s_bShotLockReady) {
         return;
     }

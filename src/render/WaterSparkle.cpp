@@ -25,6 +25,9 @@
 #include "render/SceneGraph.h"
 #include "render/Water.h"
 #include "terrain/FLandscapeCells.h"
+#if defined(PIRATES_MACOS)
+#include "platform/SdlHost.h"
+#endif
 
 #ifdef PIRATES_MODERN
 unsigned int WaterSparkle::MakeSeed(const WaterSparkle* sparkle) {
@@ -32,6 +35,9 @@ unsigned int WaterSparkle::MakeSeed(const WaterSparkle* sparkle) {
     LARGE_INTEGER now;
     QueryPerformanceCounter(&now);
     unsigned int seed = (unsigned int)now.QuadPart ^ (unsigned int)(now.QuadPart >> 32);
+#if defined(PIRATES_MACOS)
+    if (!SimClockEnabled())  // a /seed= run's seed is not the heap's
+#endif
     seed ^= (unsigned int)(size_t)sparkle;
     seed += ++s_sparkleSeedCounter * 2654435761u;
     return seed;

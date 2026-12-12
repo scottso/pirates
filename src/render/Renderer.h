@@ -135,7 +135,7 @@ int LoadShaderLibrary(const char* libDir, const char* fxDir, const char* libName
 // Loads the .nif (finishing any background load first) and returns its top node, named after the path and
 // updated, with no references; NULL when it does not load or its top object is not a NiNode.
 NiNode* LoadNif(const char* path);
-// Puts the load on the background list and starts the next one if the stream is idle; returns PollBackgroundLoads's.
+// Puts the load on the background list and starts the next one if the stream is idle; returns PollBackgroundLoads's (a macOS /seed= run only queues it; the next poll loads it).
 unsigned int QueueBackgroundLoad(SceneModelLoad* load);
 // Starts the next background load when the stream is idle; returns the number of loads not finished.
 unsigned int PollBackgroundLoads();

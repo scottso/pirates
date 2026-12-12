@@ -205,26 +205,6 @@ static bool EnterGameFolder() {
     }
 }
 
-// PIRATES_MACOS only (not the original's): where DXVK puts its files. It writes pirates64_d3d9.log into DXVK_LOG_PATH,
-// else the current directory (the player's game folder), and its shader cache under $HOME/.cache/dxvk; these are the
-// Mac's own places for them. Whatever the user has set (run.sh sets DXVK_LOG_PATH) is kept.
-static void SetMacEnvironment() {
-    const char* home = getenv("HOME");
-    if (home == NULL || home[0] == '\0') {
-        return;
-    }
-    std::string logs = std::string(home) + "/Library/Logs/pirates64";
-    std::string caches = std::string(home) + "/Library/Caches/pirates64/dxvk";
-    if (getenv("DXVK_LOG_PATH") == NULL) {
-        SDL_CreateDirectory(logs.c_str());
-        setenv("DXVK_LOG_PATH", logs.c_str(), 0);
-    }
-    if (getenv("DXVK_SHADER_CACHE_PATH") == NULL) {
-        SDL_CreateDirectory(caches.c_str());
-        setenv("DXVK_SHADER_CACHE_PATH", caches.c_str(), 0);
-    }
-}
-
 #endif
 
 int main(int argc, char** argv) {
@@ -249,6 +229,23 @@ int main(int argc, char** argv) {
         }
     }
 
+#ifdef __APPLE__
+    // /headlesstest /seed=N: a simulated clock, the game's RNG seeded from N (kernel.cpp), for pictures that repeat.
+    {
+        bool headless = false;
+        const char* seed = NULL;
+        for (int i = 1; i < argc; ++i) {
+            headless |= strcmp(argv[i], "/headlesstest") == 0;
+            if (strncmp(argv[i], "/seed=", 6) == 0) {
+                seed = argv[i] + 6;
+            }
+        }
+        if (headless && seed != NULL) {
+            SimClockStart((unsigned)strtoul(seed, NULL, 0));
+        }
+    }
+#endif
+
     const char* folder = getenv("PIRATES_GAME_DIR");
     if (folder != NULL && folder[0] != '\0' && chdir(folder) != 0) {
         fprintf(stderr, "pirates64: cannot enter PIRATES_GAME_DIR %s\n", folder);
@@ -260,18 +257,11 @@ int main(int argc, char** argv) {
     }
     g_gameFolder = current;
 
+#ifndef __APPLE__
     // DXVK is told which of its window systems to use; the HWND it gets is the SDL window.
     setenv("DXVK_WSI_DRIVER", "SDL3", 0);
-#ifdef __APPLE__
-    SetMacEnvironment();
-    // A scripted run has nobody to press OK: DXVK's device-lost exit (macos/dxvk-macos.patch) then skips its alert.
-    for (int i = 1; i < argc; ++i) {
-        if (strcmp(argv[i], "/headlesstest") == 0) {
-            setenv("PIRATES_NO_DIALOG", "1", 0);
-        }
-    }
 #endif
-    // DXVK draws into the window with Vulkan and the game reads controllers with SDL: one SDL for all three.
+    // Direct3D draws into the window and the game reads controllers with SDL: one SDL for both.
     SDL_SetAppMetadata("Sid Meier's Pirates!", PIRATES_BUILD_ID, "pirates64");
     if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_EVENTS)) {
         fprintf(stderr, "pirates64: SDL_Init: %s\n", SDL_GetError());

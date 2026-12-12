@@ -24,6 +24,9 @@ workers were still writing; every number is a snapshot.
   platform/HeadlessScript). `-CommandsFile` on run64.ps1 takes cdb commands from a file
   (build/run64/trace_callers.txt prints the frame's callers every 200 frames: how the runs below know where they
   were).
+- **Runs that repeat** (macOS only, `/headlesstest /seed=N`; Linux has no simulated clock): the winshim's clock is simulated, one 1/60 s step a
+  frame, and the script's times are on it; the game's RNG follows from the clock (docs/features/macos_port.md,
+  "Reproducible scripted runs"; scripts and a runner in macos/tests/headless/).
 - **Entered without a crash** (100 to 280 s each, scripted / random keys): sign-up and intro tavern, the home
   town's menu, the governor and the city-route map (Enter closes it once the KeyMap is fresh), the tavern box,
   sailing (steering held keys), the pause menu and its options page, the load page, credits, the ship battle

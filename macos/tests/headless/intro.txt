@@ -1,0 +1,50 @@
+# The intro and logo movies (Bink), no /mode= and no key: the real start-up (run.sh intro <tag> <build>; see the line
+# below; any 1280x720 HOME with AudioSystem = 0). The movies follow the simulated clock in a /seed= run.
+# Timeline (simulated seconds): the Pirates! cinematic 0-5 s (letterboxed 4:3 inside the 16:9 window,
+# i00..i09), the Firaxis logo about 5-9 s, the 2K red tunnel then the 2K Games logo about 9-14 s (i18..i27), black, then
+# the models load: no frame is presented between about 14.5 and 18.5 s, so shots asked for then (j00..j03) are not
+# written; the main menu, no line hovered, from about 19 s (j04..j11). Shots every 500 ms to 14.5 s, then every second.
+# Run: HOME=<home> SDL_AUDIO_DRIVER=dummy BUILD_DIR=build/macos macos/run.sh /headlesstest /script=<this, @T@ replaced>
+#      /seed=1   (the same for intro, menus and newgame; shots land in build/det/<tag>_*.bmp)
+500 shot build/det/@T@_i00.bmp
+1000 shot build/det/@T@_i01.bmp
+1500 shot build/det/@T@_i02.bmp
+2000 shot build/det/@T@_i03.bmp
+2500 shot build/det/@T@_i04.bmp
+3000 shot build/det/@T@_i05.bmp
+3500 shot build/det/@T@_i06.bmp
+4000 shot build/det/@T@_i07.bmp
+4500 shot build/det/@T@_i08.bmp
+5000 shot build/det/@T@_i09.bmp
+5500 shot build/det/@T@_i10.bmp
+6000 shot build/det/@T@_i11.bmp
+6500 shot build/det/@T@_i12.bmp
+7000 shot build/det/@T@_i13.bmp
+7500 shot build/det/@T@_i14.bmp
+8000 shot build/det/@T@_i15.bmp
+8500 shot build/det/@T@_i16.bmp
+9000 shot build/det/@T@_i17.bmp
+9500 shot build/det/@T@_i18.bmp
+10000 shot build/det/@T@_i19.bmp
+10500 shot build/det/@T@_i20.bmp
+11000 shot build/det/@T@_i21.bmp
+11500 shot build/det/@T@_i22.bmp
+12000 shot build/det/@T@_i23.bmp
+12500 shot build/det/@T@_i24.bmp
+13000 shot build/det/@T@_i25.bmp
+13500 shot build/det/@T@_i26.bmp
+14000 shot build/det/@T@_i27.bmp
+14500 shot build/det/@T@_i28.bmp
+15000 shot build/det/@T@_j00.bmp
+16000 shot build/det/@T@_j01.bmp
+17000 shot build/det/@T@_j02.bmp
+18000 shot build/det/@T@_j03.bmp
+19000 shot build/det/@T@_j04.bmp
+20000 shot build/det/@T@_j05.bmp
+21000 shot build/det/@T@_j06.bmp
+22000 shot build/det/@T@_j07.bmp
+23000 shot build/det/@T@_j08.bmp
+24000 shot build/det/@T@_j09.bmp
+25000 shot build/det/@T@_j10.bmp
+26000 shot build/det/@T@_j11.bmp
+27000 quit

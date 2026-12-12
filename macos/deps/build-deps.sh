@@ -5,29 +5,17 @@
 #     SDL3/          dylib       release-3.4.22  (as linux/docker/Dockerfile)
 #     ffmpeg/        dylibs      n7.1.1          Bink decode only, LGPL, as the Dockerfile's configure line
 #     vkd3d-shader/  static .a   vkd3d-2.2       HLSL compiler behind linux/d3dx (D3DXCompileShader, .fx)
-#     moltenvk/      dylib+json  v1.4.2          OFFICIAL RELEASE ARTIFACT (sha256 pinned), thinned to arm64
-#     vulkan-loader/ dylib       sdk-1.4.363.0   built from source (small, plain CMake)
-#
-# DXVK is NOT in third_party: it is the one library we patch, so it is built at build time from the pinned commit +
-# macos/dxvk-macos.patch into build/macos-deps/dxvk (the cache; `build-deps.sh dxvk`, run by build.py --mac), keyed by a
-# hash of the pinned commit, the patch, the recipe (build_dxvk below) and the SDL3 commit. v3.2.1, d3d9 only, built
-# against third_party/macos-arm64/SDL3. Needs git, meson, ninja, glslang (Homebrew) and network on the first build.
 #
 # Layout: one directory per library with the usual include/ + lib/ (+ lib/pkgconfig with a relocatable prefix), so a
 # CMake/pkg-config consumer needs only the directory. In the repo (like third_party/SDL3 etc.) so a clone builds
 # without running this; this script is how they were made. Everything is arm64, minos 12.0, dylibs have install
 # name @rpath/<name>, nothing links /opt/homebrew.
 #
-# MoltenVK: official release artifact, not a source build. The source build needs full Xcode, its own dependency
-# fetch (external/ cloned at pinned revisions) and takes long; the release is built by the MoltenVK authors from the
-# same tag, is checksummed here, already has minos 12.0 and the install name @rpath/libMoltenVK.dylib. Only the
-# arm64 slice is kept (lipo -thin).
-#
 # Prerequisites (Homebrew): bison (system bison 2.3 is too old; /opt/homebrew/opt/bison/bin is used), meson, ninja,
 # cmake, autoconf, automake, pkg-config. Xcode command line tools. Not linked against: nothing from Homebrew goes
 # into the outputs. Sources and scratch go to build/macos-deps/ (gitignored). Each library is idempotent via a stamp.
 #
-# usage: macos/deps/build-deps.sh [lib ...]      (default: all but dxvk; libs: sdl3 ffmpeg widl vkd3d moltenvk vkloader; dxvk on request)
+# usage: macos/deps/build-deps.sh [lib ...]      (default: all; libs: sdl3 ffmpeg widl vkd3d)
 #        macos/deps/build-deps.sh verify         (only the checks)
 set -euo pipefail
 
@@ -36,7 +24,6 @@ HERE="$ROOT/macos/deps"
 OUT="$ROOT/third_party/macos-arm64"
 WORK="$ROOT/build/macos-deps"
 SRC="$WORK/src"
-DXVK_OUT="${DXVK_OUT:-$WORK/dxvk}"
 STAMPS="$WORK/stamps"
 JOBS="$(sysctl -n hw.ncpu)"
 
@@ -52,12 +39,9 @@ export CMAKE_IGNORE_PREFIX_PATH="/opt/homebrew;/usr/local"
 SDL_TAG=release-3.4.22;         SDL_SHA=4efb4a0d95e8187a77f2574d197e6843e483c5bf
 FFMPEG_TAG=n7.1.1;              FFMPEG_SHA=db69d06eeeab4f46da15030a80d539efb4503ca8
 VKD3D_TAG=vkd3d-2.2;            VKD3D_SHA=ba11b4a87a784f1f7fc0f1ec24e7cd2f9152582e
-DXVK_TAG=v3.2.1;                DXVK_SHA=83247ae03db742faee609d31619a86dcdbfe0a3e
-VKLOADER_TAG=vulkan-sdk-1.4.363.0; VKLOADER_SHA=fa218055ff4948b159f31d43f800c808a13d51df
+VKHEADERS_TAG=vulkan-sdk-1.4.363.0
 VKHEADERS_SHA=6802bb4733b63ed5efd3adb308a6c885ef180ea1
 SPIRVHEADERS_SHA=496543121ce6419f23d6fa5d7194ba66c36212d2   # same sdk tag
-MVK_VER=v1.4.2
-MVK_SHA256=f95765a6229cb7b915990a2890ce12ebe36a730b021545d3d52ae69ce4c4024e
 WINE_VER=9.0
 WINE_SHA256=7cfd090a5395f5b76d95bb5defac8a312c8de4c070c1163b8b58da38330ca6ee
 
@@ -153,13 +137,12 @@ build_widl() {
 }
 
 # ---------------------------------------------------------------- Vulkan + SPIR-V headers (build-time only, not installed)
-# vkd3d-shader needs vulkan/vulkan.h and spirv/unified1/spirv.h (the Dockerfile gets them from apt); the loader needs
-# the Vulkan ones. Both from the pinned SDK tag, installed to the scratch prefix $WORK/vkheaders.
+# vkd3d-shader needs vulkan/vulkan.h and spirv/unified1/spirv.h (the Dockerfile gets them from apt). Both from the pinned SDK tag, installed to the scratch prefix $WORK/vkheaders.
 build_vkheaders() {
   local key="$VKHEADERS_SHA-$SPIRVHEADERS_SHA"
   need vkheaders "$key" "$WORK/vkheaders/include" || return 0
-  clone https://github.com/KhronosGroup/Vulkan-Headers "$VKLOADER_TAG" "$VKHEADERS_SHA" "$SRC/vulkan-headers"
-  clone https://github.com/KhronosGroup/SPIRV-Headers "$VKLOADER_TAG" "$SPIRVHEADERS_SHA" "$SRC/spirv-headers"
+  clone https://github.com/KhronosGroup/Vulkan-Headers "$VKHEADERS_TAG" "$VKHEADERS_SHA" "$SRC/vulkan-headers"
+  clone https://github.com/KhronosGroup/SPIRV-Headers "$VKHEADERS_TAG" "$SPIRVHEADERS_SHA" "$SRC/spirv-headers"
   rm -rf "$WORK/vkheaders"
   for h in vulkan-headers spirv-headers; do
     cmake -S "$SRC/$h" -B "$SRC/$h/b" -G Ninja -DCMAKE_INSTALL_PREFIX="$WORK/vkheaders"
@@ -191,75 +174,6 @@ build_vkd3d() {
   done_ vkd3d "$key"
 }
 
-# ---------------------------------------------------------------- DXVK (d3d9 only) against our SDL3
-build_dxvk() {
-  local m; for m in git meson ninja glslangValidator; do
-    command -v "$m" >/dev/null || { echo "dxvk: '$m' not found (brew install meson ninja glslang git)" >&2; exit 1; }
-  done
-  [ -f "$OUT/SDL3/lib/pkgconfig/sdl3.pc" ] || build_sdl3
-  # key: pinned commit, patch content, this recipe (the text of this function), the SDL3 it links
-  local recipe; recipe="$(sed -n '/^build_dxvk() {/,/^}/p' "${BASH_SOURCE[0]}" | shasum -a 256 | cut -c1-12)"
-  local key="$DXVK_SHA-$(shasum -a 256 "$HERE/../dxvk-macos.patch" | cut -c1-12)-$recipe-$SDL_SHA" dest="$DXVK_OUT"
-  need dxvk "$key" "$dest/lib" || return 0
-  clone https://github.com/doitsujin/dxvk "$DXVK_TAG" "$DXVK_SHA" "$SRC/dxvk" --recurse-submodules --shallow-submodules
-  rm -rf "$dest"
-  ( cd "$SRC/dxvk"
-    git apply "$HERE/../dxvk-macos.patch"
-    # Only our SDL3 (pkg-config), not Homebrew's. macOS-12 deployment target via the env/flags above.
-    # The patch's hash goes into DXVK's shader-cache version so a cache written by an older patch is discarded.
-    local pkey; pkey="$(shasum -a 256 "$HERE/../dxvk-macos.patch" | cut -c1-12)"
-    PKG_CONFIG_PATH="$OUT/SDL3/lib/pkgconfig" \
-    meson setup b --buildtype=release --prefix="$dest" --libdir=lib \
-      -Dnative_sdl3=enabled -Dnative_sdl2=disabled -Dnative_glfw=disabled \
-      -Denable_d3d8=false -Denable_d3d9=true -Denable_d3d10=false -Denable_d3d11=false -Denable_dxgi=false \
-      -Dc_args="$MINVER" -Dcpp_args="$MINVER -DPIRATES_DXVK_KEY=\\\"$pkey\\\"" -Dc_link_args="$MINVER" -Dcpp_link_args="$MINVER -framework CoreFoundation"
-    ninja -C b
-    ninja -C b install )
-  for f in "$dest"/lib/*.dylib; do [ -L "$f" ] || fix_id "$f"; done
-  relocate_pc "$dest"
-  done_ dxvk "$key"
-}
-
-# ---------------------------------------------------------------- MoltenVK (official release, arm64 slice)
-build_moltenvk() {
-  local key="$MVK_SHA256" dest="$OUT/moltenvk"
-  need moltenvk "$key" "$dest/lib" || return 0
-  mkdir -p "$SRC/dl-mvk"
-  local tar="$SRC/dl-mvk/MoltenVK-macos-$MVK_VER.tar"
-  [ -f "$tar" ] || curl -fsSL -o "$tar" \
-    "https://github.com/KhronosGroup/MoltenVK/releases/download/$MVK_VER/MoltenVK-macos.tar"
-  echo "$MVK_SHA256  $tar" | shasum -a 256 -c - >/dev/null || { echo "sha256 mismatch for MoltenVK-macos.tar" >&2; exit 1; }
-  rm -rf "$SRC/mvk" "$dest"; mkdir -p "$SRC/mvk" "$dest/lib"
-  tar -xf "$tar" -C "$SRC/mvk" MoltenVK/MoltenVK/dynamic
-  local d="$SRC/mvk/MoltenVK/MoltenVK/dynamic/dylib/macOS"
-  lipo "$d/libMoltenVK.dylib" -thin arm64 -output "$dest/lib/libMoltenVK.dylib"
-  fix_id "$dest/lib/libMoltenVK.dylib"
-  codesign --force -s - "$dest/lib/libMoltenVK.dylib"   # install_name_tool invalidates the signature (arm64 needs one)
-  cp "$d/MoltenVK_icd.json" "$dest/lib/"                 # library_path ./libMoltenVK.dylib: keep the two together
-  done_ moltenvk "$key"
-}
-
-# ---------------------------------------------------------------- Vulkan loader
-build_vkloader() {
-  local key="$VKLOADER_SHA-$VKHEADERS_SHA" dest="$OUT/vulkan-loader"
-  need vkloader "$key" "$dest/lib" || return 0
-  build_vkheaders
-  clone https://github.com/KhronosGroup/Vulkan-Loader "$VKLOADER_TAG" "$VKLOADER_SHA" "$SRC/vulkan-loader"
-  rm -rf "$dest"
-  cmake -S "$SRC/vulkan-loader" -B "$SRC/vulkan-loader/b" -G Ninja -DCMAKE_BUILD_TYPE=Release \
-    -DCMAKE_INSTALL_PREFIX="$dest" -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_DEPLOYMENT_TARGET=12.0 \
-    -DCMAKE_INSTALL_NAME_DIR=@rpath -DCMAKE_IGNORE_PREFIX_PATH="/opt/homebrew;/usr/local" \
-    -DVULKAN_HEADERS_INSTALL_DIR="$WORK/vkheaders" -DBUILD_TESTS=OFF -DENABLE_WERROR=OFF
-  cmake --build "$SRC/vulkan-loader/b" -j"$JOBS"
-  cmake --install "$SRC/vulkan-loader/b"
-  # the real file is libvulkan.1.4.363.dylib; the soname consumers dlopen/link is libvulkan.1.dylib
-  install_name_tool -id @rpath/libvulkan.1.dylib "$dest"/lib/libvulkan.1.*.*.dylib
-  rm -rf "$dest/loader"        # vulkan.framework: the loader has no option to skip it; we use libvulkan.1.dylib
-  rm -rf "$dest/include"       # Vulkan headers come with DXVK / the loader consumer's own; not part of this package
-  relocate_pc "$dest"
-  done_ vkloader "$key"
-}
-
 # ---------------------------------------------------------------- verification
 verify() {
   local bad=0 f
@@ -275,7 +189,7 @@ verify() {
     awk -v m="$minos" 'BEGIN{split(m,a,".");exit !(a[1]+0<12 || (a[1]+0==12 && a[2]+0==0))}' || { echo "  BAD minos"; bad=1; }
     case "$id" in @rpath/*) ;; *) echo "  BAD install name"; bad=1;; esac
     if otool -L "$f" | tail -n +2 | grep -E '/opt/homebrew|/usr/local|/Users/' ; then echo "  BAD links a non-system path"; bad=1; fi
-  done < <(find "$OUT" $( [ -d "$DXVK_OUT/lib" ] && echo "$DXVK_OUT" ) -name '*.dylib')
+  done < <(find "$OUT" -name '*.dylib')
   while IFS= read -r f; do
     local arch minos
     arch="$(lipo -archs "$f")"
@@ -290,11 +204,11 @@ verify() {
   [ $bad = 0 ] && echo "verify: OK" || { echo "verify: FAILED"; return 1; }
 }
 
-targets=("$@"); [ ${#targets[@]} -gt 0 ] || targets=(sdl3 ffmpeg vkd3d moltenvk vkloader verify)
+targets=("$@"); [ ${#targets[@]} -gt 0 ] || targets=(sdl3 ffmpeg vkd3d verify)
 for t in "${targets[@]}"; do
   case "$t" in
-    sdl3) build_sdl3;; ffmpeg) build_ffmpeg;; widl) build_widl;; vkd3d) build_vkd3d;; dxvk) build_dxvk;;
-    moltenvk) build_moltenvk;; vkloader) build_vkloader;; verify) verify;;
+    sdl3) build_sdl3;; ffmpeg) build_ffmpeg;; widl) build_widl;; vkd3d) build_vkd3d;;
+    verify) verify;;
     *) echo "unknown target $t" >&2; exit 2;;
   esac
 done

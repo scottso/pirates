@@ -1,0 +1,26 @@
+# Ship battle in open water (the test menu's ship battle simulator, /mode=shipbattle): both ships under way, the
+# player's ship's wake while it turns, a broadside. The main menu's Play is hovered by `hold down` at 21 s (the title
+# screen is skipped by the Enter at 12 s; there is NO third Enter: it was taken as Play at 2560x1440 and not at 1280x720,
+# so the old script reached the list at one size only) and taken at 22 s, which opens the test menu. The difficulty
+# list is picked by hovering ("click" only hovers) and Enter; the battle starts about 3 s later. Left turns the ship
+# (the wake curves), space fires the broadside. Click coordinates are written for 1280x720 and run.sh scales them
+# by the HOME's WindowHeight / 720 for this scene (the menus lay out by height: Argh! is at y 450 at 720p, 900 at 1440p).
+# Runs are not alike: the opponent and the frame phase differ between runs (about two variants), so compare runs
+# whose first shot (sbr1) matches. A HOME with custom/wake3unique.dds of a solid colour finds the wake pixels.
+9000 key enter
+12000 key enter
+21000 hold down 200
+22000 key enter
+27000 click 460 450
+28000 key enter
+33000 shot build/det/@T@_sbr1.bmp
+36000 hold left 2500
+39000 shot build/det/@T@_sbr2.bmp
+41000 shot build/det/@T@_sbr3.bmp
+43000 key space
+43250 shot build/det/@T@_sbr4.bmp
+43600 shot build/det/@T@_sbr5.bmp
+44000 shot build/det/@T@_sbr6.bmp
+45000 shot build/det/@T@_sbr7.bmp
+47000 quit
+

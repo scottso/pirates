@@ -1,0 +1,73 @@
+# The front-end menus, no /mode= (the real main menu; run.sh menus <tag> <build> runs it;
+# HOME with WindowWidth/Height 1280x720 and AudioSystem = 0, its own copy: the Controls toggle writes Config.ini and a
+# load list shows the HOME's saves, so copy a HOME that has one save, "arrival"). Intro movies skipped by Enter at 9, 12
+# and 15 s; the main menu is up from 16 s. A menu line is hovered with `move` and taken with Enter (a click only
+# hovers; an Enter with nothing hovered does nothing). Never take the Firaxis website or Hall of Champions lines
+# (main menu y 248 and 280 at 1280x720): they open the browser.
+#   20 s  main menu, Load A Game hovered (m00) -> Enter: the Load page (a map, 18 slot names; m01; the hover on
+#         "arrival" m02) -> Escape -> back (m03)
+#   30 s  View Credits (y 310): the scrolling credits at 32/36/40 s (m04..m06), Escape (m07)
+#   44 s  Change Your System Options (y 220): the options page (m08); Video Settings (m09, hovers on the resolution
+#         slider and Display Mode m10 m11: no Enter on them, a change would write the resolution), Audio Settings (m12),
+#         Controls: Numpad toggled to WASD (m13) and back (m14), Controller Layout (the "Sailing Controls" page, m15),
+#         Controls and Timing (m16), Gameplay Fixes (the list box, m17), Challenge Settings (m18); each screen is left
+#         with Escape and the options page is shot again (m19..), the last Escape goes to the main menu (m30).
+# Shot names stay under 31 characters.
+9000 key enter
+12000 key enter
+15000 key enter
+20000 move 700 188
+20500 shot build/det/@T@_m00.bmp
+21000 key enter
+24000 shot build/det/@T@_m01.bmp
+25000 move 270 504
+26000 shot build/det/@T@_m02.bmp
+27000 key escape
+29000 shot build/det/@T@_m03.bmp
+30000 move 700 310
+30500 key enter
+32000 shot build/det/@T@_m04.bmp
+36000 shot build/det/@T@_m05.bmp
+40000 shot build/det/@T@_m06.bmp
+42000 key escape
+44000 shot build/det/@T@_m07.bmp
+45000 move 700 220
+46000 key enter
+48000 shot build/det/@T@_m08.bmp
+49000 move 700 160
+49500 key enter
+51000 shot build/det/@T@_m09.bmp
+52000 move 700 282
+53000 shot build/det/@T@_m10.bmp
+54000 move 700 318
+55000 shot build/det/@T@_m11.bmp
+56000 key escape
+57500 move 700 200
+58000 key enter
+60000 shot build/det/@T@_m12.bmp
+61000 key escape
+62500 move 700 278
+63000 key enter
+64000 shot build/det/@T@_m13.bmp
+65000 key enter
+66000 shot build/det/@T@_m14.bmp
+67000 move 700 316
+67500 key enter
+69000 shot build/det/@T@_m15.bmp
+70000 key escape
+71500 move 700 356
+72000 key enter
+74000 shot build/det/@T@_m16.bmp
+75000 key escape
+76500 move 700 434
+77000 key enter
+79000 shot build/det/@T@_m17.bmp
+80000 key escape
+81500 move 700 472
+82000 key enter
+84000 shot build/det/@T@_m18.bmp
+85000 key escape
+87000 shot build/det/@T@_m19.bmp
+88000 key escape
+90000 shot build/det/@T@_m30.bmp
+91000 quit

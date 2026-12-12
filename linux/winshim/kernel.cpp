@@ -5,6 +5,9 @@
 #include <SDL3/SDL.h>
 
 #include <ctype.h>
+#ifdef __APPLE__
+#include <dlfcn.h>
+#endif
 #include <fcntl.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -105,7 +108,7 @@ struct ThreadObject : HandleObject {
 };
 
 struct TimerObject : HandleObject {
-    Uint64 due;  // on NanosecondsNow's clock
+    Uint64 due;  // on RealNanosecondsNow's clock
     bool set;
     TimerObject() : HandleObject(HANDLE_Timer), due(0), set(false) {}
 };
@@ -722,13 +725,185 @@ BOOL WINAPI UnmapViewOfFile(LPCVOID address) {
 
 // ---- Time
 
+#ifdef __APPLE__
+// ---- The simulated clock (/headlesstest /seed=N), macOS only
+//
+// A scripted run that is to give the same pictures every time cannot read the machine's clock: the game seeds its RNG
+// from it and runs its animation and simulation on the frames' lengths. With a simulated clock every time call
+// (GetTickCount, timeGetTime, QueryPerformanceCounter, and so the game's own clocks) answers from a counter that
+// stands still until the game's thread has finished a frame (SimClockFrame, from the headless harness's capture hook)
+// and then moves on by one fixed step. Only the game's thread (the one that called SimClockStart) moves it; other
+// threads (streaming, Miles) read the same value. A game's thread that reads the clock more than SIM_READS_PER_STEP
+// times in one frame is waiting for the time to pass, and is given a step.
+//
+// The script's thread (HeadlessScript.cpp) runs on this clock too, in lockstep: SimClockFrame does not return until
+// the script has done what is due at the new time and gone back to sleep, so a key press reaches the game's queue at
+// the same frame every run. The script's thread is the only one that sleeps on the simulated clock.
+static const long long SIM_STEP_NS = 1000000000LL / 60;
+static const unsigned SIM_READS_PER_STEP = 100000;
+static const int SIM_SETTLE_MS = 2000;  // a script thread stuck in something else gives the frame up after this
+static bool s_simClock;
+static long long s_simNanoseconds;  // moved by the game's thread only; read by all
+static long long s_simBase;         // the seed's milliseconds: GetTickCount's origin, so srand(GetTickCount()) takes it
+static SDL_ThreadID s_simThread;
+static unsigned s_simReads;
+static SDL_AtomicInt s_simScriptBusy;  // 1 while the script's thread runs; 0 asleep with s_simScriptWake in the future
+static SDL_AtomicInt s_simScriptWake;  // in ms of the simulated clock
+static bool s_simScript;
+static unsigned s_simSeed;
+static unsigned s_simRandState;  // the game's thread's rand stream (below)
+
+static long long SimNow() {
+    return __atomic_load_n(&s_simNanoseconds, __ATOMIC_ACQUIRE);
+}
+
+void SimClockStart(unsigned seed) {
+    s_simClock = true;
+    s_simThread = SDL_GetCurrentThreadID();
+    s_simBase = (long long)seed * 1000000LL;
+    s_simSeed = seed;
+    srand(seed);
+    s_simRandState = seed;
+}
+
+// glibc declares srand and rand with __THROW (noexcept in C++); a redeclaration must agree.
+#if defined(__GLIBC__) && defined(__THROW)
+#define SIM_LIBC_THROW __THROW
+#else
+#define SIM_LIBC_THROW
+#endif
+
+// A simulated run's srand takes the run's seed and not the game's, which is a clock reading (Application.cpp seeds from
+// GetTickCount, the sailing's city shuffle from the elapsed time): how many steps the clock had made by then depends on
+// how many times the game's thread slept waiting for its window.
+extern "C" void srand(unsigned seed) SIM_LIBC_THROW {
+    static void (*const s_librarySrand)(unsigned) = (void (*)(unsigned))dlsym(RTLD_NEXT, "srand");
+    bool game = s_simClock && SDL_GetCurrentThreadID() == s_simThread;
+    if (game) {
+        s_simRandState = s_simSeed;
+    }
+    s_librarySrand(game ? s_simSeed : seed);
+}
+
+// The C runtime's rand of a simulated run. Windows' keeps one state a thread (each starting at 1), the C library's here
+// keeps one for the program: the game's loading threads (particle systems made while a scene's models load) and its own
+// thread then take turns from the same stream in whatever order the threads run, and the scene's random picks (dance
+// costumes, sneak town, battle map) differ every run. So in a simulated run the game's thread keeps the library's stream
+// (srand's seed) and any other thread has a stream of its own. Outside one it is the library's rand.
+extern "C" int rand(void) SIM_LIBC_THROW {
+    static int (*const s_libraryRand)(void) = (int (*)(void))dlsym(RTLD_NEXT, "rand");
+    if (!s_simClock || SDL_GetCurrentThreadID() == s_simThread) {
+        // The library's stream is the program's, and a library or a thread that is not the game's can draw from it
+        // between two of the game's draws (a run's first draw went to something else, in one run in four). The
+        // game's has a state of its own; rand_r is the same generator as rand on macOS; glibc's differs, but is as fixed.
+        return s_simClock ? rand_r(&s_simRandState) : s_libraryRand();
+    }
+    static thread_local unsigned t_state = 0x1234abcdu;
+    t_state = t_state * 214013u + 2531011u;
+    return (int)((t_state >> 16) & 0x7fff);
+}
+
+bool SimClockEnabled() {
+    return s_simClock;
+}
+
+static void SimClockAdvance(long long nanoseconds);
+
+// The simulated clock for linux/bink (which does not see the shim's headers).
+extern "C" bool PiratesSimClockNanoseconds(Uint64* nanoseconds) {
+    if (!s_simClock) {
+        return false;
+    }
+    // Counted as the game's other reads are: a movie that polls the clock without drawing is waiting for time to pass.
+    if (SDL_GetCurrentThreadID() == s_simThread && ++s_simReads > SIM_READS_PER_STEP) {
+        SimClockAdvance(SIM_STEP_NS);
+    }
+    *nanoseconds = (Uint64)SimNow();
+    return true;
+}
+
+static void SimClockAdvance(long long nanoseconds) {
+    s_simReads = 0;
+    long long now = SimNow() + nanoseconds;
+    __atomic_store_n(&s_simNanoseconds, now, __ATOMIC_RELEASE);
+    if (!s_simScript) {
+        return;
+    }
+    // Wake the script's thread if it is due, and wait for it to be asleep again.
+    int ms = (int)(now / 1000000LL);
+    if (SDL_GetAtomicInt(&s_simScriptBusy) == 0 && SDL_GetAtomicInt(&s_simScriptWake) <= ms) {
+        SDL_CompareAndSwapAtomicInt(&s_simScriptBusy, 0, 1);
+    }
+    Uint64 begin = SDL_GetTicks();
+    while (SDL_GetAtomicInt(&s_simScriptBusy) != 0 && SDL_GetTicks() - begin < SIM_SETTLE_MS) {
+        SDL_DelayNS(50000);
+    }
+    if (SDL_GetAtomicInt(&s_simScriptBusy) != 0) {
+        static bool s_logged;
+        if (!s_logged) {
+            s_logged = true;
+            fprintf(stderr, "simclock: the script's thread did not settle in %d ms; the frame goes on without it\n", SIM_SETTLE_MS);
+        }
+    }
+}
+
+void SimClockFrame() {
+    if (s_simClock) {
+        SimClockAdvance(SIM_STEP_NS);
+    }
+}
+
+// The script's thread: begins running, sleeps on the simulated clock, ends. Begin is called by the thread's creator,
+// before CreateThread, so the lockstep is armed before the game's thread can run another frame.
+void SimClockScriptBegin() {
+    SDL_SetAtomicInt(&s_simScriptBusy, 1);
+    SDL_SetAtomicInt(&s_simScriptWake, 0);
+    s_simScript = true;
+}
+
+void SimClockScriptEnd() {
+    SDL_SetAtomicInt(&s_simScriptWake, 0x7fffffff);
+    SDL_SetAtomicInt(&s_simScriptBusy, 0);
+}
+
+unsigned SimClockScriptNow() {
+    return (unsigned)(SimNow() / 1000000LL);
+}
+
+void SimClockScriptSleep(unsigned milliseconds) {
+    int wake = (int)SimClockScriptNow() + (int)milliseconds;
+    SDL_SetAtomicInt(&s_simScriptWake, wake);
+    SDL_SetAtomicInt(&s_simScriptBusy, 0);
+    // Only SimClockAdvance gives the thread back (busy 0 to 1, once the clock has reached the wake time), at the end of
+    // a frame, so the next action never runs mid-frame, even when the wake time was already behind the clock.
+    while (SDL_GetAtomicInt(&s_simScriptBusy) == 0) {
+        SDL_DelayNS(100000);
+    }
+}
+
+#endif  // __APPLE__
+
 // Nanoseconds since the first call, which never go back. Not SDL_GetTicksNS: that starts again at SDL_Quit, and
 // the game's global objects are destroyed after it.
-static Uint64 NanosecondsNow() {
+static Uint64 RealNanosecondsNow() {
     static const Uint64 s_frequency = SDL_GetPerformanceFrequency();
     static const Uint64 s_start = SDL_GetPerformanceCounter();
     Uint64 elapsed = SDL_GetPerformanceCounter() - s_start;
     return elapsed / s_frequency * SDL_NS_PER_SECOND + elapsed % s_frequency * SDL_NS_PER_SECOND / s_frequency;
+}
+
+// What the game's time calls answer: the machine's clock, or the simulated one. The waits' timeouts and the timers
+// (WaitForMultipleObjects, SetWaitableTimer) stay on the machine's: a thread waiting a period must not wait for the game.
+static Uint64 NanosecondsNow() {
+#ifdef __APPLE__
+    if (s_simClock) {
+        if (SDL_GetCurrentThreadID() == s_simThread && ++s_simReads > SIM_READS_PER_STEP) {
+            SimClockAdvance(SIM_STEP_NS);
+        }
+        return (Uint64)(SimNow() + s_simBase);
+    }
+#endif
+    return RealNanosecondsNow();
 }
 
 static const Uint64 s_startTime = NanosecondsNow();
@@ -756,6 +931,13 @@ BOOL WINAPI QueryPerformanceCounter(LARGE_INTEGER* counter) {
 }
 
 void WINAPI Sleep(DWORD milliseconds) {
+#ifdef __APPLE__
+    if (s_simClock && milliseconds != 0 && SDL_GetCurrentThreadID() == s_simThread) {
+        // The game's thread waiting for the time to pass (a key, with nothing drawn; or for another thread, which the
+        // clock cannot tell from it): the next read of the clock finds a step gone by, as after SIM_READS_PER_STEP reads.
+        s_simReads = SIM_READS_PER_STEP;
+    }
+#endif
     // Sleep(0) gives the rest of the time slice away; SDL's shortest sleep does as much.
     SDL_Delay(milliseconds);
 }
@@ -1066,7 +1248,7 @@ BOOL WINAPI SetWaitableTimer(HANDLE handle, const LARGE_INTEGER* dueTime, LONG, 
     if (timer == NULL || dueTime->QuadPart > 0) {
         return FALSE;
     }
-    Uint64 due = NanosecondsNow() + (Uint64)(-dueTime->QuadPart) * 100;
+    Uint64 due = RealNanosecondsNow() + (Uint64)(-dueTime->QuadPart) * 100;
     WaitLock lock;
     timer->due = due;
     timer->set = true;
@@ -1125,14 +1307,14 @@ DWORD WINAPI WaitForMultipleObjects(DWORD count, const HANDLE* handles, BOOL wai
                 due = timer->due;
                 timer->set = false;
             }
-            Uint64 now = NanosecondsNow();
+            Uint64 now = RealNanosecondsNow();
             if (due > now) {
                 SDL_DelayPrecise(due - now);
             }
             return WAIT_OBJECT_0;
         }
     }
-    Uint64 deadline = NanosecondsNow() + SDL_MS_TO_NS((Uint64)milliseconds);
+    Uint64 deadline = RealNanosecondsNow() + SDL_MS_TO_NS((Uint64)milliseconds);
     WaitLock lock;
     for (;;) {
         if (!waitAll) {
@@ -1162,7 +1344,7 @@ DWORD WINAPI WaitForMultipleObjects(DWORD count, const HANDLE* handles, BOOL wai
             SDL_WaitCondition(Waiting().changed, Waiting().lock);
             continue;
         }
-        Uint64 now = NanosecondsNow();
+        Uint64 now = RealNanosecondsNow();
         if (now >= deadline) {
             return WAIT_TIMEOUT;
         }
@@ -1278,7 +1460,7 @@ BOOL WINAPI TlsSetValue(DWORD index, LPVOID value) {
 }
 
 // ---- Modules
-// The only library the game really loads is Direct3D 9, which is DXVK's shared object here. The rest (Steam's API,
+// The only library the game really loads is Direct3D 9, which is DXVK's shared object here (not on macOS, where it is linked in: d3d9metal). The rest (Steam's API,
 // the session notifications) are not there: the game carries on without each.
 
 struct ModuleObject {
@@ -1289,12 +1471,7 @@ static ModuleObject s_mainModule;
 
 HMODULE WINAPI LoadLibraryA(LPCSTR name) {
     if (SDL_strcasecmp(name, "d3d9.dll") == 0) {
-#if defined(PIRATES_MACOS)
-        // @rpath/libdxvk_d3d9.0.dylib is its install name; the executable's rpaths find it.
-        SDL_SharedObject* library = SDL_LoadObject("@rpath/libdxvk_d3d9.0.dylib");
-#else
         SDL_SharedObject* library = SDL_LoadObject("libdxvk_d3d9.so.0");
-#endif
         if (library == NULL) {
             fprintf(stderr, "pirates64: %s\n", SDL_GetError());
             SetLastError(ERROR_MOD_NOT_FOUND);

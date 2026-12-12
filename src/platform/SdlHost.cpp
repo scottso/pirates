@@ -15,6 +15,9 @@ static SDL_Window* s_window;
 static SDL_Window* s_hiddenWindow;  // "destroyed", waiting for SdlShutdown
 static bool s_bBordered;
 static bool s_bFullscreenDesktop;  // the window covers its monitor: SDL's desktop full screen
+#if defined(PIRATES_MACOS)
+static bool s_bFullscreenExclusive;  // macOS: the window has taken a display mode (SdlSetExclusiveFullscreen)
+#endif
 static bool s_bQuitPosted;
 static int s_quitCode;
 static DWORD s_messageTime;
@@ -600,6 +603,15 @@ void SdlPlaceWindow(int x, int y, int width, int height, bool move, bool resize)
         height = currentHeight;
     }
     if (!s_bBordered && CoversDisplay(x, y, width, height)) {
+#if defined(PIRATES_MACOS)
+        if (s_bFullscreenExclusive) {
+            // Out of an exclusive mode first: the desktop's own mode is borderless.
+            SDL_SetWindowFullscreen(s_window, false);
+            SDL_SyncWindow(s_window);
+            s_bFullscreenExclusive = false;
+            s_bFullscreenDesktop = false;
+        }
+#endif
         if (!s_bFullscreenDesktop) {
             SDL_SetWindowPosition(s_window, x, y);
             SDL_SetWindowFullscreenMode(s_window, NULL);
@@ -608,6 +620,13 @@ void SdlPlaceWindow(int x, int y, int width, int height, bool move, bool resize)
         }
         return;
     }
+#if defined(PIRATES_MACOS)
+    if (s_bFullscreenExclusive) {
+        SDL_SetWindowFullscreen(s_window, false);
+        SDL_SyncWindow(s_window);
+        s_bFullscreenExclusive = false;
+    }
+#endif
     if (s_bFullscreenDesktop) {
         SDL_SetWindowFullscreen(s_window, false);
         s_bFullscreenDesktop = false;
@@ -649,10 +668,15 @@ HWND SdlCreateWindow(const char* title, const RECT* frame, bool bordered, bool r
     if (s_window != NULL) {
         return NULL;
     }
+#if defined(PIRATES_MACOS)
+    // SDL_WINDOW_METAL: Direct3D is d3d9metal, which makes its CAMetalLayer view on this window.
+    SDL_WindowFlags flags = SDL_WINDOW_METAL | SDL_WINDOW_HIDDEN;
+#else
     // SDL_WINDOW_VULKAN: Direct3D is DXVK, which makes its Vulkan surface on this window.
     SDL_WindowFlags flags = SDL_WINDOW_VULKAN | SDL_WINDOW_HIDDEN;
+#endif
     // On macOS the game's sizes are pixels and SDL's are points: SdlPlaceWindow converts, and SdlGetClientRect and the
-    // mouse are in pixels (the drawable, which DXVK's swapchain takes the size of).
+    // mouse are in pixels (the drawable, which the swap chain takes the size of).
     flags |= SDL_WINDOW_HIGH_PIXEL_DENSITY;
     if (resizable) {
         flags |= SDL_WINDOW_RESIZABLE;
@@ -735,7 +759,7 @@ void SdlDestroyWindow() {
         s_textEntryDepth = 0;
         SDL_StopTextInput(s_window);
     }
-    // The game gives up its window before it releases Direct3D, and DXVK's swap chain still needs the window's
+    // The game gives up its window before it releases Direct3D, whose swap chain still needs the window's
     // connection to the display then.
     SDL_HideWindow(s_window);
     s_hiddenWindow = s_window;
@@ -1021,5 +1045,137 @@ bool SdlGetDesktopMode(HMONITOR monitor, int* width, int* height, int* refreshRa
     *refreshRate = (int)(mode->refresh_rate + 0.5f);
     return true;
 }
+
+#if defined(PIRATES_MACOS)
+// Sizes are in pixels in the game and, for a display mode, in points in SDL: w * pixel_density.
+static int ModePixels(int points, float density) {
+    return (int)lroundf((float)points * (density > 0.0f ? density : 1.0f));
+}
+
+int SdlGetMonitorModeSizes(HMONITOR monitor, int* widths, int* heights, int capacity) {
+    SDL_DisplayID display = monitor != NULL ? (SDL_DisplayID)(uintptr_t)monitor : SDL_GetPrimaryDisplay();
+    int count = 0;
+    auto add = [&](int width, int height) {
+        for (int i = 0; i < count; i++) {
+            if (widths[i] == width && heights[i] == height) {
+                return;
+            }
+        }
+        if (count < capacity) {
+            widths[count] = width;
+            heights[count] = height;
+            count++;
+        }
+    };
+    const SDL_DisplayMode* desktop = SDL_GetDesktopDisplayMode(display);
+    if (desktop != NULL) {
+        add(ModePixels(desktop->w, desktop->pixel_density), ModePixels(desktop->h, desktop->pixel_density));
+    }
+    int modeCount = 0;
+    SDL_DisplayMode** modes = SDL_GetFullscreenDisplayModes(display, &modeCount);
+    if (modes != NULL) {
+        // The sizes of the density 1 modes are real pixels; the others are the same sizes at half (or less) the
+        // points, or supersampled ones. Only when there is no density 1 mode are the others all there is.
+        bool anyDensityOne = false;
+        for (int i = 0; i < modeCount; i++) {
+            if (modes[i]->pixel_density <= 1.0f) {
+                anyDensityOne = true;
+                add(modes[i]->w, modes[i]->h);
+            }
+        }
+        if (!anyDensityOne) {
+            for (int i = 0; i < modeCount; i++) {
+                add(ModePixels(modes[i]->w, modes[i]->pixel_density), ModePixels(modes[i]->h, modes[i]->pixel_density));
+            }
+        }
+        SDL_free(modes);
+    }
+    return count;
+}
+
+// The mode of a display with this pixel size: the desktop's density first, then the refresh rate nearest the desktop's.
+static bool FindModeOfPixelSize(SDL_DisplayID display, int width, int height, SDL_DisplayMode* out) {
+    const SDL_DisplayMode* desktop = SDL_GetDesktopDisplayMode(display);
+    int modeCount = 0;
+    SDL_DisplayMode** modes = SDL_GetFullscreenDisplayModes(display, &modeCount);
+    if (modes == NULL) {
+        return false;
+    }
+    const SDL_DisplayMode* best = NULL;
+    float bestScore = 0.0f;
+    for (int i = 0; i < modeCount; i++) {
+        const SDL_DisplayMode* mode = modes[i];
+        if (ModePixels(mode->w, mode->pixel_density) != width || ModePixels(mode->h, mode->pixel_density) != height) {
+            continue;
+        }
+        float score = 0.0f;
+        if (desktop != NULL) {
+            score += (mode->pixel_density == desktop->pixel_density ? 0.0f : 1000.0f);
+            score += fabsf(mode->refresh_rate - desktop->refresh_rate);
+        }
+        if (best == NULL || score < bestScore) {
+            best = mode;
+            bestScore = score;
+        }
+    }
+    if (best != NULL) {
+        *out = *best;
+    }
+    SDL_free(modes);
+    return best != NULL;
+}
+
+// Exclusive full screen: the window takes the display mode whose pixel size is the back buffer's (the desktop's mode at
+// the desktop's size, which changes nothing). apply is false for a scripted run, which only logs the choice.
+bool SdlSetExclusiveFullscreen(HMONITOR monitor, int width, int height, bool apply) {
+    SDL_DisplayID display = monitor != NULL ? (SDL_DisplayID)(uintptr_t)monitor
+                            : s_window != NULL ? SDL_GetDisplayForWindow(s_window) : 0;
+    if (display == 0) {
+        display = SDL_GetPrimaryDisplay();
+    }
+    SDL_DisplayMode mode;
+    if (!FindModeOfPixelSize(display, width, height, &mode)) {
+        // A size the display has no mode of: the desktop's mode, the back buffer stretched to it.
+        const SDL_DisplayMode* desktop = SDL_GetDesktopDisplayMode(display);
+        if (desktop == NULL) {
+            return false;
+        }
+        mode = *desktop;
+    }
+    fprintf(stderr, "pirates64: exclusive %d x %d: display mode %d x %d points, density %.1f, %.0f Hz\n", width,
+            height, mode.w, mode.h, mode.pixel_density, mode.refresh_rate);
+    if (!apply || s_window == NULL) {
+        return true;
+    }
+    SDL_Rect bounds;
+    if (SDL_GetDisplayBounds(display, &bounds)) {
+        SDL_SetWindowPosition(s_window, bounds.x, bounds.y);
+    }
+    // A failed step leaves the window in the borderless desktop full screen (the mode of the desktop's size, which
+    // is what an exclusive mode of the desktop's size is anyway); the error is logged once.
+    bool modeSet = SDL_SetWindowFullscreenMode(s_window, &mode);
+    bool fullscreen = modeSet && SDL_SetWindowFullscreen(s_window, true);
+    if (!fullscreen) {
+        static bool s_logged;
+        if (!s_logged) {
+            s_logged = true;
+            fprintf(stderr, "pirates64: exclusive full screen failed (%s): %s; using desktop full screen\n",
+                    modeSet ? "SDL_SetWindowFullscreen" : "SDL_SetWindowFullscreenMode", SDL_GetError());
+        }
+        SDL_SetWindowFullscreenMode(s_window, NULL);
+        if (!SDL_SetWindowFullscreen(s_window, true)) {
+            return false;
+        }
+        SDL_SyncWindow(s_window);
+        s_bFullscreenDesktop = true;
+        s_bFullscreenExclusive = false;
+        return false;
+    }
+    SDL_SyncWindow(s_window);
+    s_bFullscreenDesktop = false;
+    s_bFullscreenExclusive = true;
+    return true;
+}
+#endif
 
 #endif  // PIRATES_LINUX or PIRATES_MACOS

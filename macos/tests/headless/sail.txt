@@ -1,0 +1,36 @@
+# The spyglass lens (SpyGlass, render/Sky.cpp): quickstart, the mansion's scene, the town menu, the tavern, a click on the
+# barmaid (the fifth of the screen at x 0.7). `cmd wanted Spanish 5000` puts a bounty on the player so her rumour may be
+# the bounty one (PIC_BOUNTY: a flag in the lens); her other rumour with a picture is a rich ship (PIC_SHIP_CLASS), the
+# rest have none. Which she tells is random and differs run to run (the game's rand is not repeatable from the mansion on),
+# so run each renderer a few times and compare the runs whose lens shows the same picture (lens region: x 165-335, y 520-690
+# at 1280x720; use a HOME_DIR with WindowWidth = 1280 and WindowHeight = 720).
+9000 key enter
+12000 key enter
+15000 key enter
+19000 key down
+20000 key enter
+38000 key down
+39000 key enter
+44000 key enter
+45500 key enter
+47000 key enter
+48500 key enter
+50000 key enter
+51500 key enter
+53000 key enter
+54500 key enter
+56000 key enter
+57500 key enter
+59000 key enter
+60500 key enter
+62000 key enter
+66000 cmd wanted Spanish 5000
+78000 key down
+79000 key down
+80000 key enter
+88000 click 896 360
+91000 shot build/det/@T@_h0.bmp
+93500 shot build/det/@T@_h1.bmp
+96000 shot build/det/@T@_h2.bmp
+98500 shot build/det/@T@_h3.bmp
+102000 quit

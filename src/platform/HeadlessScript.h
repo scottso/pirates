@@ -43,6 +43,10 @@
 // A relative /script= path is taken against the folder the game was launched from (the winshim makes it absolute
 // before it enters the game folder); a script that cannot be opened is a script error (exit code 3). The paths
 // inside the script stay relative to the game folder: `shot` files, and /FXSLOAD.
+// /seed=<n> (macOS only, with /headlesstest): a run that repeats. The game's time calls answer from a
+// simulated clock that moves one fixed 1/60 s step a frame (linux/winshim/kernel.cpp; the step comes from
+// HeadlessCaptureFrame), srand takes <n>, and the script runs on that clock: <ms> below is simulated milliseconds
+// (a frame is 16.7 of them) and each action happens at the same frame every run. See docs/features/macos_port.md.
 // <ms> is the time since the script started; "+<ms>" is the time after the previous action. Actions run in file
 // order, so the times must not go backwards (equal is fine): on macOS and Linux a time before the previous line's is
 // a script error naming the line and both times (exit code 3), not a silent wait. Each action is

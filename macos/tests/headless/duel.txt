@@ -1,0 +1,81 @@
+# Duel (/mode=duel, MMA_DuelTest): the sword trails (FTrail). The test menu's pages are picked with down/Enter up to
+# 43 s (the first stage, Ship Deck 1); then a chop (home = numpad 7) at 48 s and a slash (end = numpad 1) at 52 s, each
+# followed by 30 shots 34 ms apart. A fighter's trail is on during the chop, slash and stair-advance animations and
+# lives 0.1 s, so it is a thin pale ribbon behind the blade in a few of the shots (bmpdiff a run against one whose HOME
+# has a custom/fx_sword_trail.dds of another colour to find it). Runs are not always alike: the same renderer gives one
+# of a few different duels (camera, fighters' positions), so compare runs whose first shot (e00) matches.
+9000 key enter
+12000 key enter
+18000 key down
+20000 key enter
+26000 hold down 200
+28000 key enter
+32000 hold down 200
+33000 key enter
+37000 hold down 200
+38000 key enter
+42000 hold down 200
+43000 key enter
+48000 hold home 100
+48100 shot build/det/@T@_e00.bmp
+48134 shot build/det/@T@_e01.bmp
+48168 shot build/det/@T@_e02.bmp
+48202 shot build/det/@T@_e03.bmp
+48236 shot build/det/@T@_e04.bmp
+48270 shot build/det/@T@_e05.bmp
+48304 shot build/det/@T@_e06.bmp
+48338 shot build/det/@T@_e07.bmp
+48372 shot build/det/@T@_e08.bmp
+48406 shot build/det/@T@_e09.bmp
+48440 shot build/det/@T@_e10.bmp
+48474 shot build/det/@T@_e11.bmp
+48508 shot build/det/@T@_e12.bmp
+48542 shot build/det/@T@_e13.bmp
+48576 shot build/det/@T@_e14.bmp
+48610 shot build/det/@T@_e15.bmp
+48644 shot build/det/@T@_e16.bmp
+48678 shot build/det/@T@_e17.bmp
+48712 shot build/det/@T@_e18.bmp
+48746 shot build/det/@T@_e19.bmp
+48780 shot build/det/@T@_e20.bmp
+48814 shot build/det/@T@_e21.bmp
+48848 shot build/det/@T@_e22.bmp
+48882 shot build/det/@T@_e23.bmp
+48916 shot build/det/@T@_e24.bmp
+48950 shot build/det/@T@_e25.bmp
+48984 shot build/det/@T@_e26.bmp
+49018 shot build/det/@T@_e27.bmp
+49052 shot build/det/@T@_e28.bmp
+49086 shot build/det/@T@_e29.bmp
+52000 hold end 100
+52100 shot build/det/@T@_f00.bmp
+52134 shot build/det/@T@_f01.bmp
+52168 shot build/det/@T@_f02.bmp
+52202 shot build/det/@T@_f03.bmp
+52236 shot build/det/@T@_f04.bmp
+52270 shot build/det/@T@_f05.bmp
+52304 shot build/det/@T@_f06.bmp
+52338 shot build/det/@T@_f07.bmp
+52372 shot build/det/@T@_f08.bmp
+52406 shot build/det/@T@_f09.bmp
+52440 shot build/det/@T@_f10.bmp
+52474 shot build/det/@T@_f11.bmp
+52508 shot build/det/@T@_f12.bmp
+52542 shot build/det/@T@_f13.bmp
+52576 shot build/det/@T@_f14.bmp
+52610 shot build/det/@T@_f15.bmp
+52644 shot build/det/@T@_f16.bmp
+52678 shot build/det/@T@_f17.bmp
+52712 shot build/det/@T@_f18.bmp
+52746 shot build/det/@T@_f19.bmp
+52780 shot build/det/@T@_f20.bmp
+52814 shot build/det/@T@_f21.bmp
+52848 shot build/det/@T@_f22.bmp
+52882 shot build/det/@T@_f23.bmp
+52916 shot build/det/@T@_f24.bmp
+52950 shot build/det/@T@_f25.bmp
+52984 shot build/det/@T@_f26.bmp
+53018 shot build/det/@T@_f27.bmp
+53052 shot build/det/@T@_f28.bmp
+53086 shot build/det/@T@_f29.bmp
+56000 quit

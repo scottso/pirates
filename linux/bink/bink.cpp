@@ -38,6 +38,21 @@ const double kSoundLateSeconds = 0.25;
 const S32 kNormalVolume = 32768;
 
 char s_error[256] = "";
+
+// The clock the movie follows: the machine's, or on macOS in a /seed= run the game's simulated one (linux/winshim/kernel.cpp,
+// which the Bink test does not link), so the number of polls a movie takes does not depend on how fast the machine was.
+#ifdef __APPLE__
+extern "C" bool PiratesSimClockNanoseconds(uint64_t* nanoseconds) __attribute__((weak));
+#endif
+uint64_t ClockNanoseconds() {
+#ifdef __APPLE__
+    uint64_t simulated;
+    if (PiratesSimClockNanoseconds != nullptr && PiratesSimClockNanoseconds(&simulated)) {
+        return simulated;
+    }
+#endif
+    return SDL_GetTicksNS();
+}
 // The Miles digital driver given to BinkSetSoundSystem; null (no call, or no driver) for silent movies.
 void* s_milesDriver = nullptr;
 
@@ -86,7 +101,7 @@ Movie* FromHandle(HBINK bnk) {
 }
 
 double SecondsPlayed(const Movie* movie) {
-    return movie->started ? (SDL_GetTicksNS() - movie->startNs) * 1e-9 : 0.0;
+    return movie->started ? (ClockNanoseconds() - movie->startNs) * 1e-9 : 0.0;
 }
 
 double FrameSeconds(const Movie* movie) {
@@ -327,7 +342,7 @@ S32 BinkDoFrame(HBINK bnk) {
         KeepSoundAhead(movie);
         movie->started = true;
         // As if the earlier frames had been shown on time, should the first frame decoded not be frame 1.
-        movie->startNs = SDL_GetTicksNS() - (uint64_t)((api.FrameNum - 1) * FrameSeconds(movie) * 1e9);
+        movie->startNs = ClockNanoseconds() - (uint64_t)((api.FrameNum - 1) * FrameSeconds(movie) * 1e9);
         MilesPcmStart(movie->voice);
     }
     while (api.LastFrameNum < api.FrameNum) {

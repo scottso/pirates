@@ -1,0 +1,16 @@
+9000 key enter
+12000 key enter
+15000 key enter
+19000 hold down 200
+20000 key enter
+30000 shot build/det/@T@_w2a.bmp
+32000 key down
+36000 key enter
+42000 key down
+44000 key enter
+60000 shot build/det/@T@_fa.bmp
+64000 shot build/det/@T@_fb.bmp
+68000 hold up 1500
+72000 shot build/det/@T@_fc.bmp
+76000 shot build/det/@T@_fd.bmp
+80000 quit

@@ -569,6 +569,14 @@ void LoadConfigFile(const char* fileName) {
     }
     s_windowedWidth = g_windowWidth;
     s_windowedHeight = g_windowHeight;
+    if (g_windowMode == WMODE_Exclusive) {
+        // Exclusive starts at the desktop's size in pixels, as borderless does: the saved size is the windowed one.
+        int widths[1], heights[1];
+        if (SdlGetMonitorModeSizes(GetGameMonitor(), widths, heights, 1) > 0) {
+            g_windowWidth = widths[0];
+            g_windowHeight = heights[0];
+        }
+    }
 #endif
     g_frustumWindowWidth = g_windowWidth;
 }
@@ -1481,7 +1489,10 @@ void SetResolution(int width, int height) {
         if (g_windowMode == WMODE_Windowed) {
             FitWindowToResolution(width, height);
         } else if (g_windowMode == WMODE_Exclusive) {
-#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
+#if defined(PIRATES_MACOS)
+            // The window takes the display mode of the back buffer's pixel size on its monitor.
+            SdlSetExclusiveFullscreen(SdlMonitorOfWindow(), width, height, !g_bHeadlessTest);
+#elif defined(PIRATES_LINUX)
             RECT monitor;
             if (!SdlGetMonitorRects(SdlMonitorOfWindow(), &monitor, NULL)) {
                 SetRect(&monitor, 0, 0, width, height);
@@ -1633,8 +1644,12 @@ void PiratesApp::OnActivate() {
     g_audioManager.Resume(true);
 #ifdef PIRATES_MODERN
     // The black frame covers the device's restore after an exclusive-mode switch; a windowed device is never lost
-    // on a switch, and the frame would only blink.
+    // on a switch, and the frame would only blink. macOS exclusive mode is a windowed device too.
+#if defined(PIRATES_MACOS)
+    if (false) {
+#else
     if (g_spSceneRoot != NULL && g_windowMode == WMODE_Exclusive) {
+#endif
 #else
     if (g_spSceneRoot != NULL) {
 #endif
@@ -1784,7 +1799,13 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
 #ifdef PIRATES_MODERN
     StartSteamPresence();
     // Borderless is a popup window (g_bFullscreen) over a windowed device: only exclusive mode makes a full-screen one.
+#if defined(PIRATES_MACOS)
+    // macOS: the window, not the device, takes the display (SdlSetExclusiveFullscreen): a windowed device on both
+    // renderers, as borderless has.
+    if (!InitEngine(g_app.m_hWnd, g_windowWidth, g_windowHeight, false, true)) {
+#else
     if (!InitEngine(g_app.m_hWnd, g_windowWidth, g_windowHeight, g_windowMode == WMODE_Exclusive, true)) {
+#endif
 #else
     if (!InitEngine(g_app.m_hWnd, g_windowWidth, g_windowHeight, g_bFullscreen, true)) {
 #endif
@@ -1815,6 +1836,10 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
     CreateShortcut("KeyMap", (GetUserGameDirectory() + "KeyMap.ini").m_chars);
 #endif
     if (!g_bSkipIntro) {
+#if defined(PIRATES_MACOS)
+        // Activation arrives asynchronously after the window is raised, and a movie started before it is skipped.
+        WaitWhileInactive();
+#endif
         PlayBikMovie("Firaxis_Logo.bik", 1.0f);
         PlayBikMovie("Logos.bik", 1.0f);
     }

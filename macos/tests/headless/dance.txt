@@ -1,0 +1,16 @@
+9000 key enter
+12000 key enter
+18000 key down
+20000 key enter
+26000 hold down 200
+28000 key enter
+34000 hold down 200
+36000 key enter
+46000 shot build/det/@T@_da3a.bmp
+50000 shot build/det/@T@_da3b.bmp
+52000 key left
+54000 key right
+56000 key up
+58000 shot build/det/@T@_da3c.bmp
+66000 shot build/det/@T@_da3d.bmp
+70000 quit

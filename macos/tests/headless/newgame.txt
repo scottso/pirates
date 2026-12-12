@@ -1,0 +1,51 @@
+# The front end's new-game flow, no /mode= (the real main menu: run.sh newgame <tag> <build> runs it on a copy of the HOME):
+# intro movies skipped by Enter at 9/12/15 s, the main menu (shot a00 with "Play" hovered after a `hold down`; an
+# Enter does nothing until a line is hovered), "Play Sid Meier's Pirates!" (Enter at 22 s) -> the story movie (shot at
+# 23.5 s, subtitle) skipped with Enter at 24 s -> "Crew Signups" (name, Experience, Skill, Start Date on one page; the
+# name box takes chars until Enter, then each list is a click then space: Journeyman, Gunnery (the hero's model gets the
+# rammer and cannonballs), 1620) -> Enter -> the tavern: barkeep cutscene, then the four captains' tables where a hover
+# shows "Sign aboard with the <nation>" (shots c0..c7 of the page, d* the tavern) and a click (not space) on a captain picks the nation (the English)
+# -> the cutscene of the voyage -> the first port's menu (shot f*). Pages are mouse driven: 1280x720 client coords.
+# Shot names stay under 31 characters.
+9000 key enter
+12000 key enter
+15000 key enter
+20000 hold down 200
+21000 shot build/det/@T@_a00.bmp
+22000 key enter
+23500 shot build/det/@T@_a01.bmp
+24000 key enter
+30000 shot build/det/@T@_c00.bmp
+30100 char J
+30200 char r
+31000 shot build/det/@T@_c01.bmp
+31500 key enter
+32500 move 640 227
+33000 shot build/det/@T@_c02.bmp
+33500 click 640 227
+34000 key space
+34500 shot build/det/@T@_c03.bmp
+35000 move 640 411
+35500 shot build/det/@T@_c04.bmp
+36000 click 640 411
+36500 key space
+37000 shot build/det/@T@_c05.bmp
+37500 click 700 589
+38000 key space
+38500 shot build/det/@T@_c06.bmp
+39500 key enter
+52000 move 301 267
+53000 shot build/det/@T@_d00.bmp
+54000 move 520 187
+55000 shot build/det/@T@_d01.bmp
+56000 move 827 213
+57000 shot build/det/@T@_d02.bmp
+58000 move 981 293
+59000 shot build/det/@T@_d03.bmp
+60000 click 981 293
+61000 shot build/det/@T@_f00.bmp
+63000 shot build/det/@T@_f01.bmp
+66000 shot build/det/@T@_f02.bmp
+70000 shot build/det/@T@_f03.bmp
+76000 shot build/det/@T@_f04.bmp
+82000 quit

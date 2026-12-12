@@ -20,6 +20,14 @@
 #include <unistd.h>
 #include <vector>
 
+// The game's simulated clock (linux/winshim) is not linked here: no simulated clock, the machine's. (bink.cpp refers to
+// this weakly, which Mach-O's linker does not accept without a definition.)
+#ifdef __APPLE__
+extern "C" bool PiratesSimClockNanoseconds(uint64_t*) {
+    return false;
+}
+#endif
+
 // The game's own (linux/winshim) also finds files whatever their letter case; the test uses the names on disk.
 extern "C" const char* PiratesUnixPath(const char* windowsPath) {
     static std::string path;

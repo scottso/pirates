@@ -1,0 +1,680 @@
+// SM1.x d3dbc -> MSL translator. Interface and binding layout: sm1_translate.h.
+//
+// The semantics of the individual instructions come from DXVK's SM3 converter
+// (subprojects/dxbc-spirv/sm3/sm3_converter.cpp, MIT licence, Copyright (c) 2025 Philip Rebohle; see LICENSES.md), which is the reference that is known to render this
+// game's shaders correctly: rcp/rsq/exp/log clamp to +-FLT_MAX instead of producing infinities (its
+// "fastFloatEmulation"), lit clamps the power to +-127.9961, mov to a0 floors (vs_1_x), cnd compares against 0.5 per
+// component (r0.a replicated in ps_1_x), texbem adds the stage's 2x2 bump matrix times the source's xy to the
+// stage's coordinates, texbeml additionally multiplies the sample by saturate(src.z * LSCALE + LOFFSET), texcoord
+// saturates the coordinates and sets w = 1, texkill discards when any of xyz is below zero. The code is written for
+// this backend; DXVK's structure is not copied.
+//
+// Decisions beyond DXVK, documented where they matter:
+//  * ps_1_x arithmetic runs in full float; there is no per-instruction clamp to the old fixed-point range (modern GPUs
+//    do not have one either). The things that are saturated: ps_1_x constants when read (Direct3D clamps them to
+//    [-1, 1] when they are set), the final colour, texcoord, and whatever _sat asks for.
+//  * oD0/oD1/oFog are saturated at the end of the vertex shader (Direct3D clamps them in the rasteriser).
+//  * c[a0.x + n] outside 0..255 reads zero (Direct3D 9).
+//  * Everything is computed as float4 and the write mask only selects what is stored.
+//  * Co-issued instructions (the "+" pairs of ps_1_x) read their sources before either result is written.
+#include "sm1_translate.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstring>
+#include <iomanip>
+#include <map>
+#include <set>
+#include <sstream>
+
+namespace {
+
+enum Op : uint32_t {
+    OP_NOP = 0, OP_MOV, OP_ADD, OP_SUB, OP_MAD, OP_MUL, OP_RCP, OP_RSQ, OP_DP3, OP_DP4, OP_MIN, OP_MAX, OP_SLT, OP_SGE,
+    OP_EXP, OP_LOG, OP_LIT, OP_DST, OP_LRP, OP_FRC, OP_M4x4, OP_M4x3, OP_M3x4, OP_M3x3, OP_M3x2,
+    OP_DCL = 31, OP_MOVA = 46,
+    OP_TEXCOORD = 64, OP_TEXKILL, OP_TEX, OP_TEXBEM, OP_TEXBEML,
+    OP_EXPP = 78, OP_LOGP, OP_CND, OP_DEF, OP_CMP = 88,
+    OP_PHASE = 0xFFFD, OP_COMMENT = 0xFFFE, OP_END = 0xFFFF,
+};
+
+enum RegType {
+    R_TEMP = 0, R_INPUT = 1, R_CONST = 2, R_ADDR = 3 /* = texture in a pixel shader */, R_RASTOUT = 4, R_ATTROUT = 5,
+    R_TEXCRDOUT = 6,
+};
+
+struct OpInfo { const char* name; bool dst; int src; };
+
+const OpInfo* GetOpInfo(uint32_t op) {
+    static const std::map<uint32_t, OpInfo> table = {
+        {OP_NOP, {"nop", false, 0}},   {OP_MOV, {"mov", true, 1}},     {OP_ADD, {"add", true, 2}},
+        {OP_SUB, {"sub", true, 2}},    {OP_MAD, {"mad", true, 3}},     {OP_MUL, {"mul", true, 2}},
+        {OP_RCP, {"rcp", true, 1}},    {OP_RSQ, {"rsq", true, 1}},     {OP_DP3, {"dp3", true, 2}},
+        {OP_DP4, {"dp4", true, 2}},    {OP_MIN, {"min", true, 2}},     {OP_MAX, {"max", true, 2}},
+        {OP_SLT, {"slt", true, 2}},    {OP_SGE, {"sge", true, 2}},     {OP_EXP, {"exp", true, 1}},
+        {OP_LOG, {"log", true, 1}},    {OP_LIT, {"lit", true, 1}},     {OP_DST, {"dst", true, 2}},
+        {OP_LRP, {"lrp", true, 3}},    {OP_FRC, {"frc", true, 1}},     {OP_M4x4, {"m4x4", true, 2}},
+        {OP_M4x3, {"m4x3", true, 2}},  {OP_M3x4, {"m3x4", true, 2}},   {OP_M3x3, {"m3x3", true, 2}},
+        {OP_M3x2, {"m3x2", true, 2}},  {OP_MOVA, {"mova", true, 1}},   {OP_EXPP, {"expp", true, 1}},
+        {OP_LOGP, {"logp", true, 1}},  {OP_CND, {"cnd", true, 3}},     {OP_CMP, {"cmp", true, 3}},
+        {OP_TEXCOORD, {"texcoord", true, 0}}, {OP_TEXKILL, {"texkill", true, 0}}, {OP_TEX, {"tex", true, 0}},
+        {OP_TEXBEM, {"texbem", true, 1}},     {OP_TEXBEML, {"texbeml", true, 1}},
+    };
+    auto it = table.find(op);
+    return it == table.end() ? nullptr : &it->second;
+}
+
+struct Dst {
+    int type = 0, idx = 0;
+    uint32_t mask = 0xF;   // bit 0 = x
+    bool sat = false;
+    int shift = 0;
+};
+
+struct Src {
+    int type = 0, idx = 0;
+    bool rel = false;
+    uint8_t swz[4] = {0, 1, 2, 3};
+    int mod = 0;
+};
+
+struct Inst {
+    uint32_t op = 0;
+    bool coissue = false;
+    Dst dst;
+    Src src[3];
+    int nsrc = 0;
+};
+
+std::string Float(float v) {
+    if (!std::isfinite(v)) {
+        uint32_t bits;
+        std::memcpy(&bits, &v, 4);
+        std::ostringstream o;
+        o << "as_type<float>(0x" << std::hex << bits << "u)";
+        return o.str();
+    }
+    std::ostringstream o;
+    o << std::setprecision(9) << v;
+    std::string s = o.str();
+    if (s.find_first_of(".en") == std::string::npos) s += ".0";
+    return s + "f";
+}
+
+std::string Num(int v) { return std::to_string(v); }
+
+const char* kComp[4] = {"x", "y", "z", "w"};
+
+std::string MaskString(uint32_t mask) {
+    std::string s;
+    for (int i = 0; i < 4; ++i)
+        if (mask & (1u << i)) s += kComp[i];
+    return s;
+}
+
+const char* kInterfaceMsl =
+    "#include <metal_stdlib>\n"
+    "using namespace metal;\n"
+    "struct Sm1VsExtra { float2 halfPixel; float pointSize; float pad; };\n"
+    "struct Sm1PsExtra { float4 bumpMat[8]; float2 bumpLum[8]; float4 fogColor; float4 fogParams; uint4 misc; };\n"
+    "struct Sm1VsOut {\n"
+    "    float4 pos [[position]];\n"
+    "    float4 d0 [[user(d0)]]; float4 d1 [[user(d1)]];\n"
+    "    float4 t0 [[user(t0)]]; float4 t1 [[user(t1)]]; float4 t2 [[user(t2)]]; float4 t3 [[user(t3)]];\n"
+    "    float4 t4 [[user(t4)]]; float4 t5 [[user(t5)]]; float4 t6 [[user(t6)]]; float4 t7 [[user(t7)]];\n"
+    "    float fog [[user(fog)]];\n"
+    "    float pts [[point_size]];\n"
+    "};\n"
+    "struct Sm1PsIn {\n"
+    "    float4 pos [[position]];\n"
+    "    float4 d0 [[user(d0)]]; float4 d1 [[user(d1)]];\n"
+    "    float4 t0 [[user(t0)]]; float4 t1 [[user(t1)]]; float4 t2 [[user(t2)]]; float4 t3 [[user(t3)]];\n"
+    "    float4 t4 [[user(t4)]]; float4 t5 [[user(t5)]]; float4 t6 [[user(t6)]]; float4 t7 [[user(t7)]];\n"
+    "    float fog [[user(fog)]];\n"
+    "};\n"
+    // What a pixel shader reads of its per-draw block that decides which code runs. A build for one draw state
+    // (SM1_SPECIALISED, the device's) has it as a function constant: with it in the block, every pixel paid for the
+    // fog, the alpha test (and its discard) and the projected divides of states it does not use.
+    "#ifdef SM1_SPECIALISED\n"
+    "constant uint kSm1Spec [[function_constant(0)]];\n"
+    "#define SM1_PROJECTED (kSm1Spec & 0xffu)\n"
+    "#define SM1_ALPHAFUNC ((kSm1Spec >> 8) & 0xfu)\n"
+    "#define SM1_FOGMODE ((kSm1Spec >> 12) & 7u)\n"
+    "#define SM1_FOGZ ((kSm1Spec >> 15) & 1u)\n"
+    "#else\n"
+    "#define SM1_PROJECTED ex.misc.z\n"
+    "#define SM1_ALPHAFUNC ex.misc.x\n"
+    "#define SM1_FOGMODE uint(ex.fogParams.w)\n"
+    "#define SM1_FOGZ ex.misc.w\n"
+    "#endif\n"
+    "inline float sm1_rcp(float x) { return min(1.0f / x, FLT_MAX); }\n"
+    "inline float sm1_rsq(float x) { return min(rsqrt(fabs(x)), FLT_MAX); }\n"
+    "inline float sm1_exp(float x) { return min(exp2(x), FLT_MAX); }\n"
+    "inline float sm1_log(float x) { return max(log2(fabs(x)), -FLT_MAX); }\n"
+    "inline float4 sm1_expp(float x) { return float4(min(exp2(floor(x)), FLT_MAX), x - floor(x), min(exp2(x), FLT_MAX), 1.0f); }\n"
+    "inline float4 sm1_lit(float4 s) {\n"
+    "    float p = clamp(s.w, -127.9961f, 127.9961f);\n"
+    "    float z = (s.x >= 0.0f && s.y >= 0.0f) ? pow(s.y, p) : 0.0f;\n"
+    "    return float4(1.0f, max(s.x, 0.0f), z, 1.0f);\n"
+    "}\n"
+    "inline float4 sm1_rel(constant float4* c, int i) { return (i >= 0 && i < 256) ? c[i] : float4(0.0f); }\n"
+    "inline float2 sm1_bump(float2 uv, float4 m, float2 d) {\n"
+    "    return float2(uv.x + m.x * d.x + m.z * d.y, uv.y + m.y * d.x + m.w * d.y);\n"
+    "}\n";
+
+class Translator {
+public:
+    Translator(const Sm1Options& o, Sm1Result* r, std::string* e) : opt(o), res(r), err(e) {}
+
+    bool Run(const uint32_t* t, size_t n);
+
+private:
+    const Sm1Options& opt;
+    Sm1Result* res;
+    std::string* err;
+    bool vs = true;
+    int major = 0, minor = 0;
+    std::vector<Inst> insts;
+    std::map<int, Sm1Def> defs;
+    std::map<int, std::pair<int, int>> dcls;   // register -> usage, index
+    std::set<int> inputsUsed, constsUsed;
+    int relBase = -1;                          // lowest base of a relative constant read
+    int maxTemp = -1, maxTex = -1;
+    bool usesA0 = false;
+    uint32_t outTexMask = 0;
+    bool wPos = false, wFog = false, wPts = false, wD0 = false, wD1 = false;
+    std::string body;
+    int tmpCounter = 0;
+
+    bool Fail(const std::string& m) {
+        if (err) *err = m;
+        return false;
+    }
+
+    bool Parse(const uint32_t* t, size_t n);
+    bool ParseDst(uint32_t tok, Dst* d);
+    bool ParseSrc(const uint32_t* t, size_t n, size_t* pos, Src* s);
+    bool EmitGroup(size_t first, size_t last);
+    bool SrcExpr(const Src& s, int rowOffset, std::string* out);
+    bool Compute(const Inst& in, const std::vector<std::string>& s, std::string* value, std::string* pre);
+    bool Store(const Inst& in, const std::string& var, std::string* out);
+    std::string Sample(int stage, const std::string& coordExpr);
+    std::string Finish();
+};
+
+bool Translator::ParseDst(uint32_t tok, Dst* d) {
+    d->type = ((tok & 0x70000000) >> 28) | ((tok & 0x1800) >> 8);
+    d->idx = tok & 0x7FF;
+    d->mask = (tok >> 16) & 0xF;
+    if (!d->mask) d->mask = 0xF;
+    int mod = (tok >> 20) & 0xF;
+    d->sat = (mod & 1) != 0;
+    int shift = (tok >> 24) & 0xF;
+    d->shift = shift >= 8 ? shift - 16 : shift;
+    return true;
+}
+
+bool Translator::ParseSrc(const uint32_t* t, size_t n, size_t* pos, Src* s) {
+    if (*pos >= n) return Fail("truncated source parameter");
+    uint32_t tok = t[(*pos)++];
+    s->type = ((tok & 0x70000000) >> 28) | ((tok & 0x1800) >> 8);
+    s->idx = tok & 0x7FF;
+    s->rel = (tok & 0x2000) != 0;
+    for (int i = 0; i < 4; ++i) s->swz[i] = (tok >> (16 + 2 * i)) & 3;
+    s->mod = (tok >> 24) & 0xF;
+    // vs_1_x: relative addressing is always a0.x and has no token of its own (the extra token starts with vs_2_0)
+    if (s->rel && !vs) return Fail("relative addressing in a pixel shader");
+    return true;
+}
+
+bool Translator::Parse(const uint32_t* t, size_t n) {
+    if (n < 1) return Fail("empty shader");
+    uint32_t hi = t[0] >> 16;
+    if (hi != 0xFFFE && hi != 0xFFFF) return Fail("bad version token");
+    vs = hi == 0xFFFE;
+    major = (t[0] >> 8) & 0xFF;
+    minor = t[0] & 0xFF;
+    if (major != 1 || (vs && minor > 1) || (!vs && minor > 3))
+        return Fail(std::string("unsupported shader version ") + (vs ? "vs_" : "ps_") + Num(major) + "_" + Num(minor));
+    size_t pos = 1;
+    while (pos < n) {
+        uint32_t tok = t[pos];
+        uint32_t op = tok & 0xFFFF;
+        if (op == OP_END) break;
+        if (op == OP_COMMENT) {
+            pos += 1 + ((tok >> 16) & 0x7FFF);
+            continue;
+        }
+        if (op == OP_PHASE) {
+            ++pos;
+            continue;
+        }
+        bool coissue = (tok & 0x40000000) != 0;
+        ++pos;
+        if (op == OP_DCL) {
+            if (pos + 2 > n) return Fail("truncated dcl");
+            uint32_t usageTok = t[pos++];
+            Dst d;
+            ParseDst(t[pos++], &d);
+            if (d.type == R_INPUT) dcls[d.idx] = {int(usageTok & 0x1F), int((usageTok >> 16) & 0xF)};
+            continue;
+        }
+        if (op == OP_DEF) {
+            if (pos + 5 > n) return Fail("truncated def");
+            Dst d;
+            ParseDst(t[pos++], &d);
+            if (d.type != R_CONST) return Fail("def of a non-constant register");
+            Sm1Def def{};
+            def.reg = uint16_t(d.idx);
+            for (int i = 0; i < 4; ++i) std::memcpy(&def.value[i], &t[pos++], 4);
+            defs[d.idx] = def;
+            continue;
+        }
+        const OpInfo* info = GetOpInfo(op);
+        if (!info) return Fail("unsupported opcode " + Num(int(op)));
+        Inst in;
+        in.op = op;
+        in.coissue = coissue;
+        if (info->dst) {
+            if (pos >= n) return Fail(std::string("truncated ") + info->name);
+            ParseDst(t[pos++], &in.dst);
+        }
+        in.nsrc = info->src;
+        for (int i = 0; i < info->src; ++i)
+            if (!ParseSrc(t, n, &pos, &in.src[i])) return false;
+        bool isPsOp = op >= OP_TEXCOORD && op <= OP_TEXBEML;
+        if (isPsOp && vs) return Fail(std::string(info->name) + " in a vertex shader");
+        if ((op == OP_CND || op == OP_CMP) && vs) return Fail(std::string(info->name) + " in a vertex shader");
+        if ((op == OP_EXPP || op == OP_LOGP || op == OP_LIT || op == OP_DST || op == OP_RCP || op == OP_RSQ ||
+             op == OP_EXP || op == OP_LOG || op == OP_FRC || op == OP_SLT || op == OP_SGE || op == OP_MOVA ||
+             (op >= OP_M4x4 && op <= OP_M3x2)) && !vs)
+            return Fail(std::string(info->name) + " in a pixel shader");
+        insts.push_back(in);
+    }
+    return true;
+}
+
+// float4 expression of a source operand: register, swizzle, then modifier.
+bool Translator::SrcExpr(const Src& s, int rowOffset, std::string* out) {
+    std::string base;
+    int idx = s.idx + rowOffset;
+    switch (s.type) {
+    case R_TEMP:
+        maxTemp = std::max(maxTemp, idx);
+        base = "r" + Num(idx);
+        break;
+    case R_INPUT:
+        if (vs) {
+            if (idx > 15) return Fail("input register out of range");
+            inputsUsed.insert(idx);
+            base = "in.v" + Num(idx);
+        } else {
+            if (idx > 1) return Fail("colour register v" + Num(idx) + " is not in ps_1_x");
+            base = "in.d" + Num(idx);
+        }
+        break;
+    case R_CONST:
+        if (s.rel) {
+            if (idx > 255) return Fail("relative constant base out of range");
+            usesA0 = true;
+            relBase = relBase < 0 ? idx : std::min(relBase, idx);
+            base = "sm1_rel(c, a0 + " + Num(idx) + ")";
+        } else if (idx >= int(vs ? kSm1VsConstCount : kSm1PsConstCount)) {
+            return Fail("constant register c" + Num(idx) + " out of range");
+        } else if (auto d = defs.find(idx); d != defs.end()) {
+            std::ostringstream o;
+            o << "float4(";
+            for (int i = 0; i < 4; ++i) {
+                float v = d->second.value[i];
+                if (!vs && opt.clampPsConstants) v = std::min(1.0f, std::max(-1.0f, v));
+                o << (i ? ", " : "") << Float(v);
+            }
+            o << ")";
+            base = o.str();
+        } else {
+            constsUsed.insert(idx);
+            base = vs || !opt.clampPsConstants ? "c[" + Num(idx) + "]" : "clamp(c[" + Num(idx) + "], -1.0f, 1.0f)";
+        }
+        break;
+    case R_ADDR:   // t# in a pixel shader
+        if (vs) return Fail("address register as a source");
+        if (idx > 7) return Fail("texture register out of range");
+        maxTex = std::max(maxTex, idx);
+        base = "t" + Num(idx);
+        break;
+    default:
+        return Fail("unsupported source register type " + Num(s.type));
+    }
+    std::string e = base;
+    if (s.swz[0] != 0 || s.swz[1] != 1 || s.swz[2] != 2 || s.swz[3] != 3) {
+        e += ".";
+        for (int i = 0; i < 4; ++i) e += kComp[s.swz[i]];
+    }
+    switch (s.mod) {
+    case 0: break;
+    case 1: e = "(-" + e + ")"; break;                                 // neg
+    case 2: e = "(" + e + " - 0.5f)"; break;                           // bias
+    case 3: e = "(-(" + e + " - 0.5f))"; break;                       // bias + neg
+    case 4: e = "((" + e + " - 0.5f) * 2.0f)"; break;                 // sign (bx2)
+    case 5: e = "(-((" + e + " - 0.5f) * 2.0f))"; break;              // sign + neg
+    case 6: e = "(1.0f - " + e + ")"; break;                           // comp
+    case 7: e = "(" + e + " * 2.0f)"; break;                           // x2
+    case 8: e = "(-(" + e + " * 2.0f))"; break;                       // x2 + neg
+    case 11: e = "abs(" + e + ")"; break;
+    case 12: e = "(-abs(" + e + "))"; break;
+    default: return Fail("unsupported source modifier " + Num(s.mod));
+    }
+    *out = e;
+    return true;
+}
+
+std::string Translator::Sample(int stage, const std::string& coord) {
+    // coord: a float4 expression of the stage's (unprojected) coordinates
+    res->samplerMask |= 1u << stage;
+    res->coordMask |= 1u << stage;
+    std::string c = "(((SM1_PROJECTED >> " + Num(stage) + "u) & 1u) != 0u ? " + coord + " / " + coord + ".w : " + coord + ")";
+    std::string at = opt.samplerType[stage] == Sm1SamplerType::Tex2D ? c + ".xy" : c + ".xyz";
+    return "tex" + Num(stage) + ".sample(smp" + Num(stage) + ", " + at + ")";
+}
+
+// The float4 value of the instruction (before the destination modifiers) from its sources s[].
+bool Translator::Compute(const Inst& in, const std::vector<std::string>& s, std::string* v, std::string* pre) {
+    auto rows = [&](int count, int width, std::string* out) {
+        // dot products of s[0] with the rows c[n + i]
+        std::string comp[4] = {"0.0f", "0.0f", "0.0f", "0.0f"};
+        for (int i = 0; i < count; ++i) {
+            std::string row;
+            if (!SrcExpr(in.src[1], i, &row)) return false;
+            std::string a = s[0], rowVar = "m" + Num(tmpCounter) + "_" + Num(i);
+            *pre += "float4 " + rowVar + " = " + row + ";\n";
+            comp[i] = width == 4 ? "dot(" + a + ", " + rowVar + ")" : "dot(" + a + ".xyz, " + rowVar + ".xyz)";
+        }
+        *out = "float4(" + comp[0] + ", " + comp[1] + ", " + comp[2] + ", " + comp[3] + ")";
+        return true;
+    };
+    switch (in.op) {
+    case OP_MOV: *v = s[0]; return true;
+    case OP_MOVA: *v = s[0]; return true;
+    case OP_ADD: *v = s[0] + " + " + s[1]; return true;
+    case OP_SUB: *v = s[0] + " - " + s[1]; return true;
+    case OP_MUL: *v = s[0] + " * " + s[1]; return true;
+    case OP_MAD: *v = s[0] + " * " + s[1] + " + " + s[2]; return true;
+    case OP_DP3: *v = "float4(dot(" + s[0] + ".xyz, " + s[1] + ".xyz))"; return true;
+    case OP_DP4: *v = "float4(dot(" + s[0] + ", " + s[1] + "))"; return true;
+    case OP_RCP: *v = "float4(sm1_rcp(" + s[0] + ".x))"; return true;
+    case OP_RSQ: *v = "float4(sm1_rsq(" + s[0] + ".x))"; return true;
+    case OP_MIN: *v = "min(" + s[0] + ", " + s[1] + ")"; return true;
+    case OP_MAX: *v = "max(" + s[0] + ", " + s[1] + ")"; return true;
+    case OP_SLT: *v = "select(float4(0.0f), float4(1.0f), " + s[0] + " < " + s[1] + ")"; return true;
+    case OP_SGE: *v = "select(float4(0.0f), float4(1.0f), " + s[0] + " >= " + s[1] + ")"; return true;
+    case OP_EXP: *v = "float4(sm1_exp(" + s[0] + ".x))"; return true;
+    case OP_LOG:
+    case OP_LOGP: *v = "float4(sm1_log(" + s[0] + ".x))"; return true;
+    case OP_EXPP: *v = "sm1_expp(" + s[0] + ".x)"; return true;
+    case OP_LIT: *v = "sm1_lit(" + s[0] + ")"; return true;
+    case OP_DST: *v = "float4(1.0f, " + s[0] + ".y * " + s[1] + ".y, " + s[0] + ".z, " + s[1] + ".w)"; return true;
+    case OP_FRC: *v = "fract(" + s[0] + ")"; return true;
+    case OP_LRP: *v = s[0] + " * (" + s[1] + " - " + s[2] + ") + " + s[2]; return true;
+    case OP_CND: *v = "select(" + s[2] + ", " + s[1] + ", " + s[0] + " > 0.5f)"; return true;
+    case OP_CMP: *v = "select(" + s[2] + ", " + s[1] + ", " + s[0] + " >= 0.0f)"; return true;
+    case OP_M4x4: return rows(4, 4, v);
+    case OP_M4x3: return rows(3, 4, v);
+    case OP_M3x4: return rows(4, 3, v);
+    case OP_M3x3: return rows(3, 3, v);
+    case OP_M3x2: return rows(2, 3, v);
+    default: break;
+    }
+    // pixel shader texture instructions; the destination register number is the stage
+    int n = in.dst.idx;
+    if (in.dst.type != R_ADDR || n > 7) return Fail("texture instruction with a non-texture destination");
+    maxTex = std::max(maxTex, n);
+    std::string coord = "in.t" + Num(n);
+    switch (in.op) {
+    case OP_TEX: *v = Sample(n, coord); return true;
+    case OP_TEXCOORD:
+        res->coordMask |= 1u << n;
+        *v = "float4(clamp(" + coord + ".xyz, 0.0f, 1.0f), 1.0f)";
+        return true;
+    case OP_TEXKILL:
+        res->coordMask |= 1u << n;
+        res->usesTexkill = true;
+        *pre += "if (any(" + coord + ".xyz < 0.0f)) discard_fragment();\n";
+        *v = "";
+        return true;
+    case OP_TEXBEM:
+    case OP_TEXBEML: {
+        res->bumpMask |= 1u << n;
+        res->samplerMask |= 1u << n;
+        res->coordMask |= 1u << n;
+        std::string proj = "(((SM1_PROJECTED >> " + Num(n) + "u) & 1u) != 0u ? " + coord + " / " + coord + ".w : " + coord + ")";
+        *pre += "float4 bc = " + proj + ";\n";
+        *pre += "bc.xy = sm1_bump(bc.xy, ex.bumpMat[" + Num(n) + "], " + s[0] + ".xy);\n";
+        std::string at = opt.samplerType[n] == Sm1SamplerType::Tex2D ? "bc.xy" : "bc.xyz";
+        std::string sample = "tex" + Num(n) + ".sample(smp" + Num(n) + ", " + at + ")";
+        if (in.op == OP_TEXBEM) {
+            *v = sample;
+        } else {
+            res->lumMask |= 1u << n;
+            *v = sample + " * saturate(" + s[0] + ".z * ex.bumpLum[" + Num(n) + "].x + ex.bumpLum[" + Num(n) + "].y)";
+        }
+        return true;
+    }
+    default: break;
+    }
+    return Fail("unsupported instruction");
+}
+
+// The statement(s) that write variable 'var' into the destination.
+bool Translator::Store(const Inst& in, const std::string& var, std::string* out) {
+    const Dst& d = in.dst;
+    std::string m = MaskString(d.mask);
+    std::string reg;
+    switch (d.type) {
+    case R_TEMP:
+        maxTemp = std::max(maxTemp, d.idx);
+        reg = "r" + Num(d.idx);
+        break;
+    case R_ADDR:
+        if (vs) {
+            usesA0 = true;
+            // vs_1_x mov a0 floors (what DXVK does against the documentation); mova rounds to nearest even
+            *out = "a0 = int(" + std::string(in.op == OP_MOVA ? "rint(" : "floor(") + var + ".x));\n";
+            return true;
+        }
+        maxTex = std::max(maxTex, d.idx);
+        reg = "t" + Num(d.idx);
+        break;
+    case R_RASTOUT:
+        if (!vs) return Fail("rasteriser output in a pixel shader");
+        if (d.idx == 0) { reg = "o_pos"; wPos = true; }
+        else if (d.idx == 1) { reg = "o_fog"; wFog = true; }
+        else if (d.idx == 2) { reg = "o_pts"; wPts = true; }
+        else return Fail("bad rasteriser output register");
+        break;
+    case R_ATTROUT:
+        if (!vs || d.idx > 1) return Fail("bad colour output register");
+        reg = "o_d" + Num(d.idx);
+        (d.idx ? wD1 : wD0) = true;
+        break;
+    case R_TEXCRDOUT:
+        if (!vs || d.idx > 7) return Fail("bad texture coordinate output register");
+        reg = "o_t" + Num(d.idx);
+        outTexMask |= 1u << d.idx;
+        break;
+    default:
+        return Fail("unsupported destination register type " + Num(d.type));
+    }
+    *out = reg + "." + m + " = " + var + (m.size() == 4 ? "" : "." + m) + ";\n";
+    return true;
+}
+
+bool Translator::EmitGroup(size_t first, size_t last) {
+    // [first, last]: one instruction, or an instruction with its co-issued followers. Sources of all are read before
+    // any result is written.
+    std::string computes, stores;
+    for (size_t i = first; i <= last; ++i) {
+        const Inst& in = insts[i];
+        if (in.op == OP_NOP) continue;
+        std::vector<std::string> s;
+        std::string pre;
+        for (int k = 0; k < in.nsrc; ++k) {
+            std::string e;
+            if (!SrcExpr(in.src[k], 0, &e)) return false;
+            std::string name = "s" + Num(int(i - first)) + "_" + Num(k);
+            computes += "float4 " + name + " = " + e + ";\n";
+            s.push_back(name);
+        }
+        std::string value;
+        ++tmpCounter;
+        if (!Compute(in, s, &value, &pre)) return false;
+        computes += pre;
+        if (value.empty()) continue;   // texkill
+        std::string var = "v" + Num(int(i - first));
+        std::string e = value;
+        if (in.dst.shift) {
+            float k = in.dst.shift > 0 ? float(1 << in.dst.shift) : 1.0f / float(1 << -in.dst.shift);
+            e = "(" + e + ") * " + Float(k);
+        }
+        if (in.dst.sat) e = "clamp(" + e + ", 0.0f, 1.0f)";
+        computes += "float4 " + var + " = " + e + ";\n";
+        std::string st;
+        if (!Store(in, var, &st)) return false;
+        stores += st;
+    }
+    body += "{\n" + computes + stores + "}\n";
+    return true;
+}
+
+std::string Translator::Finish() {
+    std::ostringstream o;
+    std::string entry = opt.entryName ? opt.entryName : (vs ? "vs_main" : "ps_main");
+    res->entry = entry;
+    o << Sm1InterfaceMsl();
+    if (vs) {
+        // reflection
+        for (int r : inputsUsed) {
+            Sm1Input in{uint8_t(r), 0xFF, 0};
+            auto d = dcls.find(r);
+            if (d != dcls.end()) {
+                in.usage = uint8_t(d->second.first);
+                in.usageIndex = uint8_t(d->second.second);
+            }
+            res->inputs.push_back(in);
+        }
+        if (!inputsUsed.empty()) {
+            o << "struct Sm1VsIn {\n";
+            for (int r : inputsUsed) o << "    float4 v" << r << " [[attribute(" << r << ")]];\n";
+            o << "};\n";
+        }
+        o << "vertex Sm1VsOut " << entry << "(";
+        if (!inputsUsed.empty()) o << "Sm1VsIn in [[stage_in]], ";
+        o << "constant float4* c [[buffer(" << kSm1VsConstBuffer << ")]], constant Sm1VsExtra& ex [[buffer("
+          << kSm1VsExtraBuffer << ")]]) {\n";
+        for (int i = 0; i <= maxTemp; ++i) o << "float4 r" << i << " = float4(0.0f);\n";
+        o << "int a0 = 0;\n"
+             "float4 o_pos = float4(0.0f), o_d0 = float4(0.0f), o_d1 = float4(0.0f), o_fog = float4(1.0f), "
+             "o_pts = float4(ex.pointSize);\n"
+             "float4 o_t0 = float4(0.0f), o_t1 = float4(0.0f), o_t2 = float4(0.0f), o_t3 = float4(0.0f), "
+             "o_t4 = float4(0.0f), o_t5 = float4(0.0f), o_t6 = float4(0.0f), o_t7 = float4(0.0f);\n";
+        o << body;
+        o << "Sm1VsOut out;\n"
+             "out.pos = o_pos;\n"
+             "out.pos.xy += float2(ex.halfPixel.x, -ex.halfPixel.y) * o_pos.w;\n"
+             "out.d0 = clamp(o_d0, 0.0f, 1.0f); out.d1 = clamp(o_d1, 0.0f, 1.0f);\n"
+             "out.t0 = o_t0; out.t1 = o_t1; out.t2 = o_t2; out.t3 = o_t3; out.t4 = o_t4; out.t5 = o_t5; "
+             "out.t6 = o_t6; out.t7 = o_t7;\n"
+             "out.fog = clamp(o_fog.x, 0.0f, 1.0f);\n"
+             "out.pts = o_pts.x;\n"
+             "return out;\n}\n";
+        res->writesFog = wFog;
+        res->writesPts = wPts;
+        res->writesD0 = wD0;
+        res->writesD1 = wD1;
+        res->texcoordOutMask = outTexMask;
+    } else {
+        o << "fragment float4 " << entry << "(Sm1PsIn in [[stage_in]], constant float4* c [[buffer("
+          << kSm1PsConstBuffer << ")]], constant Sm1PsExtra& ex [[buffer(" << kSm1PsExtraBuffer << ")]]";
+        for (int n = 0; n < int(kSm1MaxStages); ++n) {
+            if (!(res->samplerMask & (1u << n))) continue;
+            const char* type = opt.samplerType[n] == Sm1SamplerType::Tex2D     ? "texture2d<float>"
+                               : opt.samplerType[n] == Sm1SamplerType::TexCube ? "texturecube<float>"
+                                                                               : "texture3d<float>";
+            o << ", " << type << " tex" << n << " [[texture(" << n << ")]], sampler smp" << n << " [[sampler(" << n
+              << ")]]";
+        }
+        o << ") {\n";
+        for (int i = 0; i <= std::max(maxTemp, 1); ++i) o << "float4 r" << i << " = float4(0.0f);\n";
+        for (int i = 0; i <= maxTex; ++i) o << "float4 t" << i << " = in.t" << i << ";\n";
+        o << body;
+        o << "float4 outc = clamp(r0, 0.0f, 1.0f);\n"
+             "uint af = SM1_ALPHAFUNC;\n"
+             "if (af != 0u && af != 8u) {\n"
+             "    float a = rint(outc.a * 255.0f), ref = float(ex.misc.y);\n"
+             "    bool pass = af == 1u ? false : af == 2u ? a < ref : af == 3u ? a == ref : af == 4u ? a <= ref :\n"
+             "                af == 5u ? a > ref : af == 6u ? a != ref : a >= ref;\n"
+             "    if (!pass) discard_fragment();\n"
+             "}\n"
+             "uint fm = SM1_FOGMODE;\n"
+             "if (fm != 0u) {\n"
+             "    float z = SM1_FOGZ != 0u ? in.pos.z : 1.0f / in.pos.w, f;\n"
+             "    if (fm == 1u) f = in.fog;\n"
+             "    else if (fm == 2u) f = exp(-ex.fogParams.z * z);\n"
+             "    else if (fm == 3u) f = exp(-(ex.fogParams.z * z) * (ex.fogParams.z * z));\n"
+             "    else f = (ex.fogParams.y - z) / (ex.fogParams.y - ex.fogParams.x);\n"
+             "    outc.rgb = mix(ex.fogColor.rgb, outc.rgb, saturate(f));\n"
+             "}\n"
+             "return outc;\n}\n";
+    }
+    return o.str();
+}
+
+bool Translator::Run(const uint32_t* t, size_t n) {
+    if (!Parse(t, n)) return false;
+    res->stage = vs ? Sm1Stage::Vertex : Sm1Stage::Pixel;
+    res->major = uint8_t(major);
+    res->minor = uint8_t(minor);
+    for (size_t i = 0; i < insts.size();) {
+        size_t last = i;
+        while (last + 1 < insts.size() && insts[last + 1].coissue) ++last;
+        if (!EmitGroup(i, last)) return false;
+        i = last + 1;
+    }
+    res->msl = Finish();
+
+    // constant ranges
+    std::set<int> used = constsUsed;
+    if (relBase >= 0) {
+        res->relativeConstants = true;
+        for (int i = relBase; i < int(kSm1VsConstCount); ++i) used.insert(i);
+    }
+    for (auto it = used.begin(); it != used.end();) {
+        int first = *it, count = 0;
+        while (it != used.end() && *it == first + count) {
+            ++count;
+            ++it;
+        }
+        res->constRanges.push_back({uint16_t(first), uint16_t(count)});
+    }
+    for (auto& d : defs) res->defs.push_back(d.second);
+    return true;
+}
+
+}  // namespace
+
+const char* Sm1InterfaceMsl() { return kInterfaceMsl; }
+
+uint32_t Sm1PixelSpec(const Sm1PsExtra& extra, uint32_t coordMask) {
+    uint32_t alpha = extra.misc[0];
+    alpha = alpha == 8 ? 0 : alpha > 8 ? 7 : alpha;   // the shader's test treats any function above 8 as GREATEREQUAL
+    uint32_t mode = (uint32_t)extra.fogParams[3];
+    mode = mode > 4 ? 0 : mode;
+    uint32_t fogZ = mode >= 2 && (extra.misc[3] & 1) != 0 ? 1u : 0u;   // vertex fog (1) takes no depth
+    return (extra.misc[2] & coordMask & 0xffu) | alpha << 8 | mode << 12 | fogZ << 15;
+}
+
+bool Sm1Translate(const uint32_t* tokens, size_t count, const Sm1Options& options, Sm1Result* out, std::string* error) {
+    *out = Sm1Result();
+    if (error) error->clear();
+    Translator t(options, out, error);
+    return t.Run(tokens, count);
+}

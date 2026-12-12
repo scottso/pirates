@@ -1,0 +1,39 @@
+# Ship battle soak (/mode=shipbattle): the shipbattle.txt start (see there: hover Play at 21 s, Enter at 22 s, the difficulty hovered at 27 s,
+# Enter at 28 s), then about 60 s of fighting (alternating turns, a broadside every 5 s), shots at 38, 58, 78 and 98 s (the battle's
+# progress; a main-menu shot means the battle was over). Used for the 30-battle soak (seeds 1..30). Click coordinates are 1280x720 ones,
+# scaled by run.sh to the HOME's WindowHeight.
+9000 key enter
+12000 key enter
+21000 hold down 200
+22000 key enter
+27000 click 460 450
+28000 key enter
+38000 shot build/det/@T@_soak1.bmp
+39000 hold left 2500
+42000 key space
+44000 hold left 2500
+47000 key space
+49000 hold right 2500
+52000 key space
+54000 hold right 2500
+57000 key space
+58000 shot build/det/@T@_soak2.bmp
+59000 hold left 2500
+62000 key space
+64000 hold left 2500
+67000 key space
+69000 hold right 2500
+72000 key space
+74000 hold right 2500
+77000 key space
+78000 shot build/det/@T@_soak3.bmp
+79000 hold left 2500
+82000 key space
+84000 hold left 2500
+87000 key space
+89000 hold right 2500
+92000 key space
+94000 hold right 2500
+97000 key space
+98000 shot build/det/@T@_soak4.bmp
+100000 quit

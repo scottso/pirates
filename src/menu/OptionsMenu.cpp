@@ -297,9 +297,25 @@ int BuildModeList(DisplayMode** table)
         }
     }
     // The adapter's modes, the size in use and the end marker.
+#if defined(PIRATES_MACOS)
+    // macOS: the monitor's sizes in pixels from SDL (SdlGetMonitorModeSizes), the desktop's first, the same on both
+    // renderers: the adapter lists SDL's sizes in points, and what each renderer reports for a HiDPI mode differs.
+    int macWidths[256];
+    int macHeights[256];
+    adapterModes = SdlGetMonitorModeSizes(GetGameMonitor(), macWidths, macHeights, 256);
+#endif
     DisplayMode* modes = new DisplayMode[adapterModes + 2];
     int count = 0;
     for (unsigned int i = 0; i < adapterModes; i++) {
+#if defined(PIRATES_MACOS)
+        if (macWidths[i] < 640 || macHeights[i] < 480) {
+            continue;
+        }
+        DisplayMode candidate;
+        candidate.adapterMode = 0xffffffff;
+        candidate.width = macWidths[i];
+        candidate.height = macHeights[i];
+#else
         const NiDX9AdapterDesc::ModeDesc* mode = adapter->GetMode(i);
         if (mode == NULL || mode->m_eD3DFormat != D3DFMT_X8R8G8B8 || mode->m_uiWidth < 640 || mode->m_uiHeight < 480) {
             continue;
@@ -308,6 +324,7 @@ int BuildModeList(DisplayMode** table)
         candidate.adapterMode = i;
         candidate.width = mode->m_uiWidth;
         candidate.height = mode->m_uiHeight;
+#endif
         int at = count;
         while (at > 0 && IsDisplayModeBefore(candidate, modes[at - 1])) {
             at--;
@@ -345,7 +362,15 @@ int BuildModeList(DisplayMode** table)
         int dmPelsHeight;
         int rate;
     } desktop;
+#if defined(PIRATES_MACOS)
+    // The desktop's size in pixels (the first the list was made of).
+    desktop.rate = 0;
+    desktop.dmPelsWidth = adapterModes > 0 ? macWidths[0] : 0;
+    desktop.dmPelsHeight = adapterModes > 0 ? macHeights[0] : 0;
+    if (adapterModes > 0) {
+#else
     if (SdlGetDesktopMode(NULL, &desktop.dmPelsWidth, &desktop.dmPelsHeight, &desktop.rate)) {
+#endif
 #else
     DEVMODEA desktop;
     memset(&desktop, 0, sizeof(desktop));
@@ -657,8 +682,13 @@ bool IsOptionDisabled(int row)
         return !s_hasCustomEmblems;
 #ifdef PIRATES_MODERN
     case OPT_Gamma:
-        // The gamma ramp works on a full-screen device only (render/Renderer's SetGamma).
+        // The gamma ramp works on a full-screen device only (render/Renderer's SetGamma). On macOS exclusive full
+        // screen is a windowed device (SdlSetExclusiveFullscreen), so it never works.
+#if defined(PIRATES_MACOS)
+        return true;
+#else
         return g_windowMode != WMODE_Exclusive;
+#endif
     case OPT_ClipCursor:
         // A window's cursor is never confined (platform/Application's ClipCursorToWindow).
         return g_windowMode == WMODE_Windowed;

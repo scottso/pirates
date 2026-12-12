@@ -1,0 +1,22 @@
+# The shipwright (the world glow, AL=1): quickstart, the town menu, the first line (Talk to the Governor) hovered with
+# `move`, then 3 x Down (Tavern, Merchant, Shipwright), Enter. The move is in 1280x720 coordinates, scaled by run.sh to
+# the HOME's WindowHeight; it is there because the highlight the hidden cursor starts on differs with the size (Sail away
+# at 720p, Check Status at 1440p) and so do the lines (Talk to the Governor is at y 175 at 720p and 187 at 1440p in
+# half-scale, so 181 is inside both; hovering the Shipwright line directly missed at one size or the other).
+# Same start as shipbattle.txt: Enter at 9 and 12 s, no third Enter (at 2560x1440 it was taken as Play and the 20 s Enter
+# as the town menu's Sail away, so the old script ran the sea prompt there and the Governor's talk at 1280x720).
+# The town menu is up by 52 s at both sizes (tw0).
+9000 key enter
+12000 key enter
+21000 hold down 200
+22000 key enter
+52000 shot build/det/@T@_tw0.bmp
+54000 move 400 181
+55000 key down
+56000 key down
+57000 key down
+60000 key enter
+72000 shot build/det/@T@_sw1.bmp
+76000 shot build/det/@T@_sw2.bmp
+80000 shot build/det/@T@_sw3.bmp
+84000 quit
