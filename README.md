@@ -54,17 +54,33 @@ With `run_id` and no `tag` the version check is skipped (dry runs only; a real r
 newest verified tag run is used. A real run of a specific tag: `-f tag=v1.2.3` (and optionally `-f run_id=...`); it still
 needs the approval and is checked against the upstream tag.
 
-## Test mode (temporary)
+## Test mode
 
-<!-- TEST MODE: remove with the workflow's test_release pieces after the first real release is signed -->
-Upstream has no `v*` release yet, so the real path cannot run on a tag. `test_release` runs the real `sign` job (environment approval,
-secrets, temporary keychain, team pin, notarization, all post-checks) on a non-tag upstream run:
+A manual end-to-end check, kept permanently. Upstream releases are tagged `v*`, but this runs the real `sign` job (environment approval,
+secrets, temporary keychain, team pin, notarization, all post-checks) on a non-tag upstream run without publishing a real release.
+Run it after:
 
-    gh workflow run sign-macos.yml --repo scottso/pirates --ref signing -f run_id=<upstream release.yml run id> -f test_release=true
+- renewing the certificate (the current one expires January 2028);
+- rotating the .p12 or the notarization key;
+- runner image changes;
+- upstream changes to `release.yml`.
+
+Steps:
+
+1. Pick a recent upstream `release.yml` run with an unexpired macos artifact. Run artifacts expire after 14 days, so it must be recent.
+2. Start it:
+
+       gh workflow run sign-macos.yml --repo scottso/pirates --ref signing -f run_id=<an upstream release.yml run with an unexpired macos artifact> -f test_release=true
+
+3. Approve the run in the `signing` environment.
+4. Verify the prerelease `signing-test-<run_id>` (titled "TEST ONLY").
+5. Delete it:
+
+       gh release delete signing-test-<run_id> --repo scottso/pirates --cleanup-tag -y
 
 It needs `run_id` and excludes `dry_run` and `tag`. Still checked: the run is in Pannoniae/pirates, is `release.yml`, its macOS job succeeded,
 the bundle id and the ad hoc signature. Skipped: push event, tag commit and version-equals-tag. The input is the run's artifact only (no release fallback).
-The result is a PRERELEASE `signing-test-<run_id>` titled "TEST ONLY", never a `v*` tag, so detection ignores it. Delete it afterwards.
+The result is a PRERELEASE, never a `v*` tag, so detection ignores it.
 Every test-mode piece in the workflow sits between `TEST MODE` and `END TEST MODE` comments.
 
 ## Security model

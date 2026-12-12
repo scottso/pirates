@@ -22,7 +22,7 @@ on:
         required: false
         type: boolean
         default: false
-      # TEST MODE — remove after the first real release is signed
+      # TEST MODE: manual end-to-end check (see README)
       test_release:
         description: 'TEST ONLY: really sign (environment, secrets, notarization) a non-tag upstream run (needs run_id; not with tag or dry_run); publishes a prerelease signing-test-<run_id>'
         required: false
@@ -48,7 +48,7 @@ jobs:
       tag: ${{ steps.pick.outputs.tag }}
       run_id: ${{ steps.pick.outputs.run_id }}
       source: ${{ steps.pick.outputs.source }}
-      # TEST MODE — remove after the first real release is signed
+      # TEST MODE: manual end-to-end check (see README)
       test: ${{ steps.pick.outputs.test }}
       # END TEST MODE
     steps:
@@ -60,7 +60,7 @@ jobs:
           IN_TAG: ${{ inputs.tag }}
           IN_RUN: ${{ inputs.run_id }}
           DRY: ${{ inputs.dry_run }}
-          # TEST MODE — remove after the first real release is signed
+          # TEST MODE: manual end-to-end check (see README)
           TESTREL: ${{ inputs.test_release }}
           # END TEST MODE
         run: |
@@ -102,7 +102,7 @@ jobs:
           tag_re='^v[0-9]+(\.[0-9]+)*$'
 
           if [ "$DRY" != true ]; then DRY=false; fi
-          # TEST MODE — remove after the first real release is signed
+          # TEST MODE: manual end-to-end check (see README)
           if [ "$TESTREL" != true ]; then TESTREL=false; fi
           if [ "$TESTREL" = true ]; then
             [ "$EVENT" = workflow_dispatch ] || fail "test_release is for manual runs only"
@@ -122,7 +122,7 @@ jobs:
               run=$(release_runs | jq -r --arg t "$tag" '[.[] | select(.head_branch == $t)][0].id // empty')
               [ -n "$run" ] || fail "no completed release.yml push run for $tag"
             fi
-            # TEST MODE — remove after the first real release is signed
+            # TEST MODE: manual end-to-end check (see README)
             if [ "$TESTREL" = true ]; then
               # Kept: the run is upstream's, is release.yml, and its macOS job succeeded. Skipped: push event, tag head_sha, version = tag.
               info=$(gh api "repos/$UPSTREAM/actions/runs/$run" --jq '[.path, .repository.full_name] | join(" ")') || fail "cannot read run $run"
@@ -203,7 +203,7 @@ jobs:
       TAG: ${{ needs.detect.outputs.tag }}
       RUN_ID: ${{ needs.detect.outputs.run_id }}
       SOURCE: ${{ needs.detect.outputs.source }}
-      # TEST MODE — remove after the first real release is signed
+      # TEST MODE: manual end-to-end check (see README)
       TESTREL: ${{ needs.detect.outputs.test }}
       # END TEST MODE
     steps:
@@ -220,7 +220,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/in"
           source=$SOURCE
           # The artifact can expire while the run waits for approval: fall back to the published release.
-          # TEST MODE — remove after the first real release is signed
+          # TEST MODE: manual end-to-end check (see README)
           if [ "$TESTREL" = true ] && [ "$source" != artifact ]; then echo "::error::test mode takes the run's artifact only"; exit 1; fi
           # In test mode a missing artifact is an error: TAG is not an upstream release, so there is no fallback.
           if [ "$TESTREL" = true ]; then
@@ -261,7 +261,7 @@ jobs:
           [ "$(printf '%s\n' "$app" | grep -c .)" = 1 ] || { echo "::error::expected exactly one .app"; exit 1; }
           ver=$(plutil -extract CFBundleShortVersionString raw -o - "$app/Contents/Info.plist")
           bid=$(plutil -extract CFBundleIdentifier raw -o - "$app/Contents/Info.plist")
-          # TEST MODE — remove after the first real release is signed
+          # TEST MODE: manual end-to-end check (see README)
           if [ "$TESTREL" != true ]; then
             [ "$ver" = "${TAG#v}" ] || { echo "::error::bundle version $ver is not the tag ${TAG#v}"; exit 1; }
           fi
@@ -367,7 +367,7 @@ jobs:
           - Input: $IN_ASSET, SHA-256 \`$IN_SHA\`
           - Output: $OUT_ASSET, SHA-256 \`$out_sha\`
           NOTES
-          # TEST MODE — remove after the first real release is signed
+          # TEST MODE: manual end-to-end check (see README)
           if [ "$TESTREL" = true ]; then
             # A prerelease on a signing-test-<run_id> tag, never a v* tag: detection ignores it.
             case "$TAG" in signing-test-[0-9]*) ;; *) echo "::error::test mode refuses the tag $TAG"; exit 1;; esac
