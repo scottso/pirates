@@ -1,6 +1,8 @@
 # The engine port is a patch against CRLF sources: its bytes must not be normalised. Nor are the vendored libraries'
 # (the patch applies to the engine source as it is stored).
 third_party/** -text
+linux/gamebryo-linux.patch -text
+macos/gamebryo-macos.patch -text
 
 # The game's sources are stored with LF, whatever an editor or script wrote. Nothing else is normalised: the
 # unpacked assets and the key maps must keep their bytes.

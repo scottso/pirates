@@ -4895,3 +4895,36 @@ except the sneak's, which stands at the "You leave town" box at that point of th
 earlier in the scene differs (the guards and townspeople in motion). Not checked by eye: the dolphins (the smoke does
 not sail), and that the poses now change on every frame above 1000 frames a second (that is what the types give; no
 per-frame capture was made).
+
+
+## 2026-12-12: PR #6 merged (macOS on Metal), issue #7's vanilla bugs
+
+**PR #6** (scottso, macOS renders through `macos/d3d9metal`, DXVK / MoltenVK / the Vulkan loader leave the Mac build).
+Reviewed here: the shared changes only (`src/`, `linux/`, `build.py`, the docs); the renderer itself is the Mac
+maintainer's and was not reviewed. Every `src/` change is under `PIRATES_MACOS`; the Linux changes are the winshim's
+`RealNanosecondsNow` for waits and timers (same clock as before off a seeded run) and an `__APPLE__`-only weak clock
+hook in `linux/bink`. Checked on Windows after the merge: `build.py --dev -p x64` links, and a 90 s headless run under
+cdb (`run64.ps1 -GameArgs /script=newgame.txt`) had no fault. Not checked: anything on macOS or Linux. Decided with the
+user: the CLAUDE.md rule now says shared code checks caps and falls back, and the Mac catches up (d3d9metal has no
+multisampling, which the AA work, pirates64 #3, will meet first); the `/seed=` harness stays Mac-only in `src/`.
+
+**Issue #7** (Tamamo-no-Bae, found porting the Director's Cut mod), checked against our source:
+
+1. `SpawnDeliveryMissionsNearPlayer` (game/MonthlyUpdate): `citiesPerNation[NAT_Pirate + 1]` indexed by
+   `g_cityStats[i].nation`, so an Indian (5) or Jesuit (6) major town wrote past it (in the original exe, onto the
+   return address: their report of a crash about 20 s after loading). The later read `citiesPerNation[city.nation]`
+   also read [-1] for a `NAT_None` town, and that town's nation then went to `PickNationAtWarWith`. Vanilla gives
+   those owners no major town. Class 1, `PIRATES_BUGFIX`: sized `NATION_SLOTS`, the read guarded after the `rand1`
+   (the draws unchanged). Whether a major town can be `NAT_None` at that point was not checked.
+2. `PickNationAtWarWith` (quest/DeliveryMissions) draws until it finds a nation at war with the owner: an owner at
+   war with none of 0..4 hangs. Class 1: checked before drawing, `NAT_Pirate` when there is none, so the draws are the
+   original's whenever an enemy exists. `NAT_Pirate` means "no attack" in MonthlyUpdate (it acts on nations below
+   4) and a pirate escort in the two TownLeaders calls; our choice, the original has no answer.
+3. `SpeakToAbbot` (town/TownLeaders): two paths showed no box after the visit's cooldown was set: the abbot's
+   errand not finished (`escortOrAttackMission != 0`) and the refugees' offer with no colony in reach. Class 2,
+   `PIRATES_BUGFIX`: the abbot's existing "Back so soon?" line (user: no new lines). Possibly worse than reported,
+   not confirmed: `Missions.cpp`'s mission end sets the field to -1 for any city but the mission's own, which would
+   leave that abbot silent for good.
+4. The career screen's Letter of Marque row shows no bounty when that nation is hostile (`CareerScreen.cpp`, the
+   map icon is where the bounty text goes). Confirmed; left as it is (user: no change).
+   Item 2 of the issue (the artifact's town type) is `FIX_ArtifactVillages` already.

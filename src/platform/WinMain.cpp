@@ -1646,10 +1646,11 @@ void PiratesApp::OnActivate() {
     // The black frame covers the device's restore after an exclusive-mode switch; a windowed device is never lost
     // on a switch, and the frame would only blink. macOS exclusive mode is a windowed device too.
 #if defined(PIRATES_MACOS)
-    if (false) {
+    const bool exclusiveDevice = false;
 #else
-    if (g_spSceneRoot != NULL && g_windowMode == WMODE_Exclusive) {
+    const bool exclusiveDevice = g_windowMode == WMODE_Exclusive;
 #endif
+    if (g_spSceneRoot != NULL && exclusiveDevice) {
 #else
     if (g_spSceneRoot != NULL) {
 #endif

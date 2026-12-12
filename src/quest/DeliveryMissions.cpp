@@ -34,6 +34,17 @@ static const int s_deliveryCanoeUpgrades = ~(int)SU_GunUpgrades;
 
 eNation PickNationAtWarWith(int nation)
 {
+#ifdef PIRATES_BUGFIX
+    // An owner at war with none of the nations drawn (a mod's, or an edited save's) drew for ever. Checked before
+    // drawing, so the draws are the original's whenever there is an enemy.
+    bool anyEnemy = false;
+    for (int candidate = 0; candidate <= s_deliveryColonialNations; ++candidate) {
+        anyEnemy |= g_warPeace[nation * 8 + candidate] == WP_War;
+    }
+    if (!anyEnemy) {
+        return NAT_Pirate;
+    }
+#endif
     int draws = 0;
     int enemy;
     do {
