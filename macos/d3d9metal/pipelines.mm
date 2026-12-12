@@ -191,8 +191,10 @@ void SetFormats(MTLRenderPipelineDescriptor* descriptor, Texture* color, Texture
 
 // PIRATES_D3D9METAL_KEYS=<file>: appends the row (prewarm.inc's format) of each new fixed-function pipeline, to record the
 // list below. Row: 10 vertex words, 17 pixel words, element count, 4 numbers per element, 8 strides, then colour format,
-// depth format, blend enable, srcColor, dstColor, opColor, srcAlpha, dstAlpha, opAlpha, write mask, target has alpha (hex).
-void RecordKey(const FFKey& key, const VertexLayout& layout, const PsoKey& pso) {
+// depth format, blend enable, srcColor, dstColor, opColor, srcAlpha, dstAlpha, opAlpha, write mask, target has alpha,
+// then 1 if the target is the back buffer, else 0 (hex). A row without the last number (the first rows were recorded
+// before it existed) is not known to be either: Prewarm builds it for both.
+void RecordKey(const FFKey& key, const VertexLayout& layout, const PsoKey& pso, bool backBuffer) {
     static FILE* file = getenv("PIRATES_D3D9METAL_KEYS") != nullptr ? fopen(getenv("PIRATES_D3D9METAL_KEYS"), "a") : nullptr;
     if (file == nullptr) {
         return;
@@ -206,7 +208,7 @@ void RecordKey(const FFKey& key, const VertexLayout& layout, const PsoKey& pso) 
     }
     for (uint32_t s : layout.strides) fprintf(file, "%x ", s);
     for (unsigned v : {pso.colorFormat, pso.depthFormat, pso.blendEnable, pso.srcColor, pso.dstColor, pso.opColor, pso.srcAlpha,
-                       pso.dstAlpha, pso.opAlpha, pso.writeMask, pso.targetHasAlpha}) {
+                       pso.dstAlpha, pso.opAlpha, pso.writeMask, pso.targetHasAlpha, (uint8_t)(backBuffer ? 1 : 0)}) {
         fprintf(file, "%x ", v);
     }
     fprintf(file, "\n");
@@ -220,6 +222,7 @@ MTLRenderPipelineDescriptor* FixedPipelineDescriptor(id<MTLFunction> vertex, id<
     descriptor.fragmentFunction = fragment;
     descriptor.vertexDescriptor = MakeVertexDescriptor(layout);
     SetFormats(descriptor, color, depth);
+    descriptor.rasterSampleCount = std::max<NSUInteger>(1, key.sampleCount);
     SetBlend(descriptor.colorAttachments[0], key);
     return descriptor;
 }
@@ -236,7 +239,7 @@ static const char kPrewarmRows[] =
 // path still makes its own, from the cache, in about 0.1 ms for a row listed exactly (about 1 ms for an unlisted
 // vertex/pixel pairing). Nothing is handed over, so drawing cannot change. A row that no longer matches only wastes
 // background work. Captures the device and library, never the Device.
-void Prewarm(Device* d) {
+void Prewarm(Device* d, unsigned samples) {
     if (getenv("PIRATES_D3D9METAL_NOPREWARM") != nullptr) {
         return;
     }
@@ -291,6 +294,10 @@ void Prewarm(Device* d) {
                                        &pso.srcAlpha, &pso.dstAlpha, &pso.opAlpha, &pso.writeMask, &pso.targetHasAlpha}) {
                         *v = (uint8_t)read();
                     }
+                    while (*cursor == ' ') cursor++;
+                    // The back-buffer flag, if the row has one (it ends the line); without, build for both.
+                    bool known = *cursor != '\n' && *cursor != 0;
+                    bool backBuffer = known && read() != 0;
                     while (*cursor == '\n' || *cursor == ' ') cursor++;
                     id<MTLFunction> vertex = specialised("ffVertex", key.vs, 0, FF_VS_WORDS);
                     id<MTLFunction> fragment = specialised("ffFragment", key.ps, FF_VS_WORDS, FF_PS_WORDS);
@@ -302,9 +309,21 @@ void Prewarm(Device* d) {
                     color.format = (PixFmt)pso.colorFormat;
                     depth.format = (PixFmt)pso.depthFormat;
                     depth.hasStencil = depth.format == PixFmt::Depth32Stencil8;
-                    MTLRenderPipelineDescriptor* descriptor = FixedPipelineDescriptor(vertex, fragment, layout, &color,
-                                                                                      pso.depthFormat != 0 ? &depth : nullptr, pso);
-                    [device newRenderPipelineStateWithDescriptor:descriptor error:nil];
+                    // Texture render targets (reflection, shadow, glow) stay single-sample; the back buffer's states are
+                    // built at its sample count.
+                    unsigned counts[2] = {samples, 1};
+                    unsigned countCount = samples == 1 || (known && backBuffer) ? 1 : known ? 0 : 2;
+                    if (known && !backBuffer && samples != 1) {
+                        counts[0] = 1;
+                        countCount = 1;
+                    }
+                    for (unsigned i = 0; i < countCount; i++) {
+                        unsigned count = counts[i];
+                        pso.sampleCount = (uint8_t)count;
+                        MTLRenderPipelineDescriptor* descriptor = FixedPipelineDescriptor(
+                            vertex, fragment, layout, &color, pso.depthFormat != 0 ? &depth : nullptr, pso);
+                        [device newRenderPipelineStateWithDescriptor:descriptor error:nil];
+                    }
                 }
             }
         }
@@ -312,7 +331,8 @@ void Prewarm(Device* d) {
 }
 
 id<MTLRenderPipelineState> GetPipeline(Device* d, const DrawCall& draw, Texture* color, Texture* depth) {
-    PsoKey key = MakePsoKey(draw, color->hasAlpha, (uint8_t)color->format, depth != nullptr ? (uint8_t)depth->format : 0);
+    PsoKey key = MakePsoKey(draw, color->hasAlpha, (uint8_t)color->format, depth != nullptr ? (uint8_t)depth->format : 0,
+                              PassSamples(color, depth));
     auto found = d->pipelines.find(key);
     if (found != d->pipelines.end()) {
         return found->second;
@@ -322,7 +342,7 @@ id<MTLRenderPipelineState> GetPipeline(Device* d, const DrawCall& draw, Texture*
     id<MTLFunction> fragment = draw.ps != nullptr ? PixelFunction(d, draw.ps, key.pixelSpec)
         : SpecialisedFunction(d, "ffFragment", draw.key.ps, FF_VS_WORDS, FF_PS_WORDS, d->fragmentFunctions);
     if (draw.vs == nullptr && draw.ps == nullptr) {
-        RecordKey(draw.key, draw.layout, key);
+        RecordKey(draw.key, draw.layout, key, color == d->backBuffer);
     }
     id<MTLRenderPipelineState> state = nil;
     if (vertex != nil && fragment != nil) {
@@ -348,6 +368,7 @@ id<MTLRenderPipelineState> GetUtilityPipeline(Device* d, int kind, Texture* colo
     key.colorFormat = color != nullptr ? (uint8_t)color->format : 0;
     key.depthFormat = depth != nullptr ? (uint8_t)depth->format : 0;
     key.writeMask = writeMask;
+    key.sampleCount = (uint8_t)PassSamples(color, depth);
     auto found = d->pipelines.find(key);
     if (found != d->pipelines.end()) {
         return found->second;
@@ -356,6 +377,7 @@ id<MTLRenderPipelineState> GetUtilityPipeline(Device* d, int kind, Texture* colo
     descriptor.vertexFunction = [d->library newFunctionWithName:kind == 1 ? @"clearVertex" : @"blitVertex"];
     descriptor.fragmentFunction = [d->library newFunctionWithName:kind == 1 ? @"clearFragment" : @"blitFragment"];
     SetFormats(descriptor, color, depth);
+    descriptor.rasterSampleCount = key.sampleCount;
     descriptor.colorAttachments[0].writeMask = WriteMask(writeMask);
     NSError* error = nil;
     id<MTLRenderPipelineState> state = [d->device newRenderPipelineStateWithDescriptor:descriptor error:&error];

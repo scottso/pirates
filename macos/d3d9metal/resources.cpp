@@ -85,11 +85,12 @@ void UploadLevel(DeviceLink* link, mtl::Texture* gpu, const FormatInfo& info, Le
     }
 }
 
-mtl::Texture* MakeGpu(DeviceLink* link, const FormatInfo& info, UINT width, UINT height, UINT levels, bool target) {
+mtl::Texture* MakeGpu(DeviceLink* link, const FormatInfo& info, UINT width, UINT height, UINT levels, bool target,
+                      unsigned samples = 1) {
     if (link->metal == nullptr || info.gpu == mtl::PixFmt::None) {
         return nullptr;
     }
-    mtl::TextureDesc desc = {info.gpu, info.swizzle, width, height, levels, target};
+    mtl::TextureDesc desc = {info.gpu, info.swizzle, width, height, levels, target, samples};
     return mtl::TextureCreate(link->metal, desc);
 }
 
@@ -125,7 +126,7 @@ Surface::Surface(DeviceLink* link, const D3DSURFACE_DESC& desc, Kind kind, bool 
         return;
     }
     if (kind == Kind::RenderTarget || kind == Kind::DepthStencil) {
-        m_gpu = MakeGpu(link, *info, desc.Width, desc.Height, 1, true);
+        m_gpu = MakeGpu(link, *info, desc.Width, desc.Height, 1, true, SampleCountOf(desc.MultiSampleType));
     } else if (kind == Kind::Offscreen) {
         // The CPU copy is the contents; DEFAULT-pool ones get a GPU texture when something on the GPU reads them.
         m_store.shadow = (uint8_t*)calloc(1, SurfaceBytes(*info, desc.Width, desc.Height));

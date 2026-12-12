@@ -140,6 +140,10 @@ set_target_properties(stencilcheck PROPERTIES BUILD_RPATH "${SDL3_PREFIX}/lib;${
 add_executable(statecheck EXCLUDE_FROM_ALL tests/statecheck.cpp)
 target_link_libraries(statecheck PRIVATE win_compat winshim d3d9metal ${SDL3_LIBRARY})
 set_target_properties(statecheck PROPERTIES BUILD_RPATH "${SDL3_PREFIX}/lib;${CMAKE_CURRENT_BINARY_DIR}/d3d9metal")
+# Multisampling (4x through the present parameters, StretchRect and Clear onto the multisampled back buffer): --target msaacheck.
+add_executable(msaacheck EXCLUDE_FROM_ALL tests/msaacheck.mm)
+target_link_libraries(msaacheck PRIVATE win_compat winshim d3d9metal ${SDL3_LIBRARY})
+set_target_properties(msaacheck PROPERTIES BUILD_RPATH "${SDL3_PREFIX}/lib;${CMAKE_CURRENT_BINARY_DIR}/d3d9metal")
 # ld64 resolves archives in any order, so no --start-group; libc++ is dynamic (-static-libstdc++ has no meaning here).
 target_link_libraries(pirates64 PRIVATE win_compat ${ENGINE_LIBS} winshim d3dx miles bink ${SDL3_LIBRARY} ${PIRATES_D3D9})
 set_target_properties(pirates64 PROPERTIES BUILD_RPATH "${PIRATES_RPATHS}" INSTALL_RPATH "@loader_path/lib")
