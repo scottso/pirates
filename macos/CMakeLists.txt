@@ -114,6 +114,12 @@ target_link_libraries(ffkeycheck PRIVATE win_compat winshim ${SDL3_LIBRARY})
 target_compile_options(ffkeycheck PRIVATE -fno-rtti -fexceptions)
 set_target_properties(ffkeycheck PROPERTIES CXX_STANDARD 20 CXX_EXTENSIONS ON BUILD_RPATH "${SDL3_PREFIX}/lib")
 
+# The SDL key table (src/platform/SdlKeys.h): the number pad is the Num-Lock-off keys. Build with --target keycheck.
+add_executable(keycheck EXCLUDE_FROM_ALL tests/keycheck.cpp)
+target_include_directories(keycheck PRIVATE ${ROOT}/src)
+target_link_libraries(keycheck PRIVATE win_compat winshim ${SDL3_LIBRARY})
+set_target_properties(keycheck PROPERTIES BUILD_RPATH "${SDL3_PREFIX}/lib")
+
 # Direct3DCreate9: d3d9metal, linked in.
 add_subdirectory(d3d9metal)
 set(PIRATES_D3D9 d3d9metal)

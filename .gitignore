@@ -22,6 +22,9 @@ __pycache__/
 
 # Build output and everything regenerable (the Ghidra project lives in build/ghidra)
 /build/
+# macos/run.sh links these from dist/ into the game folder
+/KeyMap_WASD.ini
+/pirates64_assets
 /out/
 /bin/
 # tools/modern/c4244.py's temporary copy of the project (it deletes it after each run)

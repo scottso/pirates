@@ -61,7 +61,8 @@ keeps its type; delete it (or use another `BUILD_DIR`) to change it.
 Unit checks (not built by default; build with the target name, then run the program from the build folder):
 
 ```sh
-cmake --build build/macos --target ffkeycheck sm1check stencilcheck statecheck cp1252check bmpdiff
+cmake --build build/macos --target keycheck ffkeycheck sm1check stencilcheck statecheck cp1252check bmpdiff
+build/macos/keycheck                   # the SDL key table (number pad = arrow block)
 build/macos/ffkeycheck                 # fixed-function pipeline keys
 build/macos/sm1check [game folder]     # the Shader Model 1 translator; with a folder, also the game's own shaders
 build/macos/stencilcheck               # stencil and cull rules through the device (run from the build folder)
