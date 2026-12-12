@@ -57,12 +57,14 @@ Single list of open items; update it when an item is done (tick it, add date) or
 
 **Phase 6 (packaging)**
 
-- **Deferred (2026-12-09):** Phase 6 is on hold until the open bugs are fixed. The work (bundle, rpaths, MoltenVK in the bundle, Resources lookup, ad hoc signing) is done on the local, unpushed branch `macos-app-packaging` (commit 2726a97); the items below describe the state of the repo without it.
-- [ ] `.app` bundle: `macos/Info.plist`, icon, `pirates64` in `Contents/MacOS`; SDL3, DXVK, MoltenVK, `KeyMap_WASD.ini`, `pirates64_assets` in `Frameworks` / `Resources`; no assets inside (→ Phase 6)
-- [ ] MoltenVK ICD (`MoltenVK_icd.json`, `VK_DRIVER_FILES`) and `libvulkan` inside the bundle, or MoltenVK linked directly (→ Phase 6, ICD and rpaths)
-- [ ] Replace the absolute dev-path rpaths (`third_party/macos-arm64/{SDL3,ffmpeg}/lib` and the DXVK build cache `build/macos-deps/dxvk/lib`) with bundle-relative ones; FFmpeg dylibs need an rpath from the consumer (→ Phase 2; Phase 6)
+- **Status:** the `.app` bundle is done (below); signing proper and the release workflow are open.
+- [x] `.app` bundle (`python3 build.py --mac --app`): `pirates64` in `Contents/MacOS`; SDL3, the five FFmpeg libraries and `libd3d9metal.dylib` in `Contents/Frameworks`; `d3d9metal.metallib`, `KeyMap_WASD.ini`, `Pirates64.icns`, `pirates64_assets`, `README.txt`, `THIRD_PARTY_MACOS.txt` and `licenses/` in `Contents/Resources`; no game data inside. Name `Pirates64.app`, bundle id `org.pirates64.Pirates64`
+- [x] ICD and Vulkan loader: none (the Mac build is Metal only)
+- [x] Dev rpaths replaced in the bundle: the executable's only rpath is `@executable_path/../Frameworks`; `macos/bundle.cmake` removes the libraries' absolute rpaths
+- [x] Self-containment check at install time (`macos/bundle.cmake`): fails when a bundled Mach-O names a non-system dylib outside `Frameworks` or keeps an absolute rpath
+- [x] Ad hoc signature, inside out (`PIRATES_SIGN_IDENTITY`, default `-`), and `Pirates64-macOS-arm64.zip` (`--target app-zip`); `codesign --verify --deep --strict` passes
 - [ ] Hardened runtime, Developer ID signing, notarization (→ Phase 6; Decisions, Signing)
-- [ ] Release workflow: macOS job building the dependencies with the `macos/` script and publishing the `.app` zip; later (→ Phase 6, Release workflow)
+- [ ] Release workflow: left to upstream. A macOS job (`macos-15`) needs only `python build.py --mac --app` and the zip; no secrets with ad hoc signing. Not yet run on `macos-15`
 
 **Linux and Windows machines**
 
@@ -124,7 +126,7 @@ Taken in discussion and kept (2026-12-08 unless noted):
 
 - **Per-OS code** (user): Windows code paths are unchanged; macOS-only code is selected by target OS.
 - **Binary**: arm64 only; no Intel, no universal. **Minimum macOS: macOS 12 Monterey** (user, 2026-12-08, after the DXVK test: Homebrew MoltenVK 1.4.2's `libMoltenVK.dylib` has `minos` 12.0; every Apple Silicon Mac runs 12); `CMAKE_OSX_DEPLOYMENT_TARGET=12.0`, `-mmacosx-version-min=12.0`.
-- **Signing**: the user has an Apple Developer ID; the build is signed and notarized (Xcode project from CMake, `-G Xcode`, or `codesign`/`notarytool` over the Ninja build; decide in Phase 6).
+- **Signing** (the plan; the bundle is ad hoc signed so far, see Phase 6): the user has an Apple Developer ID; the build is signed and notarized (Xcode project from CMake, `-G Xcode`, or `codesign`/`notarytool` over the Ninja build; decide in Phase 6).
 - **Steam**: no Steamworks on macOS; `SteamPresence` excluded (as Linux). Assets come from the Windows version of the game from any store, taken as identical; no hash check.
 - **Assets and folders**: a first-run folder picker (`SDL_ShowOpenFolderDialog`, validated by finding `Pak0.FPK`) whenever no valid folder is configured, saved to the config, hand-editable. Config and saves in `~/Library/Application Support/`, never in the game folder (read-only or inside a CrossOver bottle). The picker is new Mac work; Linux runs from the current directory or `PIRATES_GAME_DIR`.
 - **Defines** (user): the game's OS-neutral SDL/POSIX code that Linux put under `#ifdef PIRATES_LINUX` is written `#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)` at each site; no new umbrella define. `PIRATES_MACOS` also defines `PIRATES_MODERN` and `PIRATES_BUGFIX`. **Do not copy Linux's `_M_X64`/`_M_AMD64` definition for arm64**; anything that tests it gets a deliberate branch.
@@ -383,11 +385,12 @@ What still varies (confidence about 85%, four concurrent runs per scene on DXVK,
 
 ## Phase 6 — Packaging and release (≤1 week)
 
-**DEFERRED 2026-12-09** until the open bugs are fixed. A first pass (bundle, rpaths, MoltenVK linked directly, ad hoc signing) is committed on the local branch `macos-app-packaging` (2726a97, not pushed, not merged); this section is the original plan.
+**PARTLY DONE** (the bundle, rpaths, the self-containment check, ad hoc signing, the zip); signing proper and the release workflow are open.
 
-- `.app` bundle (`macos/Info.plist`, icon): `pirates64` in `Contents/MacOS`; SDL3, DXVK, MoltenVK, `KeyMap_WASD.ini`, `pirates64_assets` in `Contents/Frameworks` / `Resources`; hardened runtime, signed with the Developer ID, notarized, arm64 only, deployment target 12.0; `libMoltenVK` + ICD json (or MoltenVK linked) and `libvulkan` inside. No assets inside; the folder picker finds them.
-- **ICD and rpaths**: the Vulkan loader finds `MoltenVK_icd.json` (`library_path` `./libMoltenVK.dylib`) only through `VK_DRIVER_FILES` or its search paths; the bundle/launcher must arrange it (or link MoltenVK directly). The FFmpeg dylibs need an rpath from the consumer.
-- **Release workflow**: a macOS job (a `macos-14` runner or the user's machine) beside the existing release workflow, building the dependencies with the `macos/` script and publishing the `.app` zip. Later, after the first working build.
+- **Bundle**: `python3 build.py --mac --app` (or `cmake --build build/macos --target app`) makes `build/macos/app/Pirates64.app` from the `install(... COMPONENT app)` rules at the end of `macos/CMakeLists.txt`, `macos/bundle.cmake` and `macos/Info.plist.in` (`LSMinimumSystemVersion` 12.0, arm64). Layout as in the checklist above; no game data in it. Details: `macos/README.md`.
+- **Decisions** (scottso, 2026-12-12): name `Pirates64.app`, bundle id `org.pirates64.Pirates64` (cache variable `PIRATES_BUNDLE_ID`). The app icon is the original's `src/res/pirates.ico` (64x64) upscaled once offline (interior x4 twice with an ESRGAN model, outline re-traced from the original mask at 1024, smaller sizes box-downscaled), checked in as `macos/package/Pirates64.icns` and not generated at build time. Signing is ad hoc; hardened runtime, Developer ID and notarization are not done, so Gatekeeper refuses a downloaded copy (`macos/README.md` says how to open it). CI is left to upstream.
+- **Our own files are found in `Resources`**: `UnixPath` (`linux/winshim/crt.cpp`, macOS) falls back to `../Resources` of the executable for `KeyMap_WASD.ini` and `pirates64_assets` when they are not in the game folder; the dev build has no such folder and is unchanged.
+- **Release workflow**: a macOS job on `macos-15` beside `macos.yml`, running `python build.py --mac --app` and uploading the zip. Not written; not run on `macos-15`.
 
 ## Verification
 

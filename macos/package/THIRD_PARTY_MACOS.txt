@@ -1,0 +1,49 @@
+Third-party components in the macOS app
+=======================================
+
+Shipped in Contents/Frameworks (dynamic libraries):
+
+SDL 3.4.22 (libSDL3.0.dylib: the window, input, sound output, controllers)
+    https://github.com/libsdl-org/SDL            zlib licence (licenses/SDL3-LICENSE.txt)
+
+FFmpeg 7.1.1, the Bink decoders and demuxer only (libavformat, libavcodec, libavutil, libswscale, libswresample)
+    https://ffmpeg.org                           LGPL 2.1 or later (licenses/COPYING.LGPL-2.1.txt)
+    Source: tag n7.1.1 (commit db69d06eeeab4f46da15030a80d539efb4503ca8),
+    https://github.com/FFmpeg/FFmpeg/tree/n7.1.1, built unmodified (no patches) by macos/deps/build-deps.sh in the
+    project's repository (https://github.com/Pannoniae/pirates) with --disable-everything and the Bink decoders and
+    demuxer enabled, no --enable-gpl, no --enable-nonfree. The libraries are dynamic, so they can be replaced by a
+    build of your own. (The file is the generic LGPL 2.1 text, the same as FFmpeg's COPYING.LGPLv2.1.)
+
+libd3d9metal.dylib (this project's Direct3D 9 on Metal; Contents/Resources/d3d9metal.metallib holds its shaders)
+    Parts follow or are ported from DXVK (zlib/libpng licence) and dxbc-spirv (MIT licence); the notices are in
+    licenses/d3d9metal-LICENSES.md.
+
+Linked into the executable:
+
+Wine 11.0, parts of d3dx9_36 and d3dcompiler_43 (D3DX 9, the shader assembler)
+    https://www.winehq.org                       LGPL 2.1 or later (licenses/COPYING.LGPL-2.1.txt)
+    The changed sources are in the project's repository under linux/d3dx/wine, each change marked. Wine 9.0's
+    Windows SDK headers (also LGPL) are used to compile against.
+
+vkd3d 2.2, libvkd3d-shader (the HLSL compiler), built unmodified from tag vkd3d-2.2 as a static library
+    https://gitlab.winehq.org/wine/vkd3d         LGPL 2.1 or later, Copyright 2016-2026 the vkd3d project
+    authors (the project's COPYING; its LICENSE is the generic LGPL 2.1 text, licenses/COPYING.LGPL-2.1.txt)
+
+dr_wav, dr_mp3 by David Reid (sound decoding; in linux/miles/third_party)
+    https://github.com/mackron/dr_libs           public domain (Unlicense) or MIT-0, at your choice
+
+bcdec by Sergii Kudlai and stb_dxt by Sean Barrett (texture block compression; vendored by Wine in linux/d3dx)
+    https://github.com/iOrange/bcdec             MIT or public domain (Unlicense), at your choice
+    https://github.com/nothings/stb              MIT or public domain (Unlicense), at your choice
+    The MIT notices of these and the dr_libs are in licenses/EMBEDDED-SOURCES.txt.
+
+The LGPL parts linked statically (Wine's D3DX, vkd3d) are built from the public repository
+(https://github.com/Pannoniae/pirates, linux/ and macos/; macos/deps/build-deps.sh builds vkd3d), which is how to
+relink the program against changed versions of them. No zlib or libpng is linked into the program.
+
+Gamebryo (Emergent Game Technologies) is linked in, as in the Windows build. Miles Sound System and Bink Video
+(RAD Game Tools) are not used on macOS: linux/miles and linux/bink are this project's own code behind the same
+function names.
+
+Sid Meier's Pirates! is the property of Firaxis Games and 2K. This is an unofficial fan project, not affiliated
+with or endorsed by them. It contains none of the game's data: you need your own copy of the game to play.

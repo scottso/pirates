@@ -76,7 +76,8 @@ target_compile_definitions(win_compat INTERFACE
 target_compile_options(win_compat INTERFACE
   -include ${CMAKE_CURRENT_SOURCE_DIR}/compat/pirates_macos.h
   -fdeclspec -fshort-wchar -fno-strict-aliasing -fwrapv
-  -ffp-contract=off -fno-math-errno)
+  -ffp-contract=off -fno-math-errno
+  -ffile-prefix-map=${ROOT}=.)
 
 set(PIRATES_PLATFORM_ID macos)
 set(PIRATES_PLATFORM_LABEL macOS)
@@ -126,4 +127,71 @@ target_link_libraries(statecheck PRIVATE win_compat winshim d3d9metal ${SDL3_LIB
 set_target_properties(statecheck PROPERTIES BUILD_RPATH "${SDL3_PREFIX}/lib;${CMAKE_CURRENT_BINARY_DIR}/d3d9metal")
 # ld64 resolves archives in any order, so no --start-group; libc++ is dynamic (-static-libstdc++ has no meaning here).
 target_link_libraries(pirates64 PRIVATE win_compat ${ENGINE_LIBS} winshim d3dx miles bink ${SDL3_LIBRARY} d3d9metal)
-set_target_properties(pirates64 PROPERTIES BUILD_RPATH "${PIRATES_RPATHS}" INSTALL_RPATH "@loader_path/lib")
+set_target_properties(pirates64 PROPERTIES BUILD_RPATH "${PIRATES_RPATHS}")
+
+# ---- The .app bundle: cmake --build build/macos --target app  ->  build/macos/app/Pirates64.app
+#                      cmake --build build/macos --target app-zip  ->  build/macos/Pirates64-macOS-arm64.zip
+# Contents/MacOS/pirates64, Contents/Frameworks (SDL3, the five FFmpeg libraries and libd3d9metal, each under the
+# install name the rest of the build knows it by), Contents/Resources (d3d9metal.metallib, KeyMap_WASD.ini,
+# Pirates64.icns, pirates64_assets, readme, licences). The game's own data is never in it: the player's install is found as in the dev
+# build (linux/winshim/main.cpp). Signed ad hoc by default; hardened runtime, Developer ID and notarization are open
+# (docs/features/macos_port.md, Phase 6). macos/bundle.cmake fixes the rpaths, signs, and checks the result.
+set(PIRATES_BUNDLE_ID "org.pirates64.Pirates64" CACHE STRING "CFBundleIdentifier (decided 2026-12-12)")
+set(PIRATES_SIGN_IDENTITY "-" CACHE STRING "codesign identity for the bundle ('-' is ad hoc)")
+set(APP ${CMAKE_BINARY_DIR}/app/Pirates64.app)
+set(APP_ZIP ${CMAKE_BINARY_DIR}/Pirates64-macOS-arm64.zip)
+string(TIMESTAMP BUILD_DATE "%Y%m%d")
+configure_file(${CMAKE_CURRENT_SOURCE_DIR}/Info.plist.in ${CMAKE_BINARY_DIR}/Info.plist @ONLY)
+
+set_target_properties(pirates64 PROPERTIES INSTALL_RPATH "@executable_path/../Frameworks")
+install(TARGETS pirates64 RUNTIME DESTINATION Pirates64.app/Contents/MacOS COMPONENT app)
+install(FILES ${CMAKE_BINARY_DIR}/Info.plist DESTINATION Pirates64.app/Contents COMPONENT app)
+# Each library is installed under the name it is linked by (its install name, @rpath/<name>): the real file is copied
+# to that name, so the bundle holds no symlinks.
+set(PIRATES_BUNDLE_LIBS
+  ${SDL3_PREFIX}/lib/libSDL3.0.dylib
+  ${FFMPEG_PREFIX}/lib/libavformat.61.dylib ${FFMPEG_PREFIX}/lib/libavcodec.61.dylib ${FFMPEG_PREFIX}/lib/libavutil.59.dylib
+  ${FFMPEG_PREFIX}/lib/libswscale.8.dylib ${FFMPEG_PREFIX}/lib/libswresample.5.dylib
+  $<TARGET_FILE:d3d9metal>)
+foreach(lib IN LISTS PIRATES_BUNDLE_LIBS)
+  # a generator expression has no REALPATH at configure time; the third-party files are symlinks, d3d9metal's is not
+  if(lib MATCHES "^\\$<")
+    install(FILES ${lib} DESTINATION Pirates64.app/Contents/Frameworks COMPONENT app)
+  else()
+    get_filename_component(name ${lib} NAME)
+    get_filename_component(real ${lib} REALPATH)
+    install(FILES ${real} DESTINATION Pirates64.app/Contents/Frameworks RENAME ${name} COMPONENT app)
+  endif()
+endforeach()
+install(FILES ${CMAKE_CURRENT_BINARY_DIR}/d3d9metal/d3d9metal.metallib ${ROOT}/dist/KeyMap_WASD.ini
+        ${CMAKE_CURRENT_SOURCE_DIR}/package/Pirates64.icns
+        ${CMAKE_CURRENT_SOURCE_DIR}/package/README.txt ${CMAKE_CURRENT_SOURCE_DIR}/package/THIRD_PARTY_MACOS.txt
+        DESTINATION Pirates64.app/Contents/Resources COMPONENT app)
+install(DIRECTORY ${ROOT}/dist/pirates64_assets DESTINATION Pirates64.app/Contents/Resources COMPONENT app)
+# The licence texts: SDL3 (zlib), the LGPL 2.1 (FFmpeg, Wine, vkd3d), d3d9metal's DXVK and dxbc-spirv notices, and the MIT notices of the vendored bcdec, stb_dxt and dr_libs.
+install(FILES ${SDL3_PREFIX}/share/licenses/SDL3/LICENSE.txt
+        DESTINATION Pirates64.app/Contents/Resources/licenses RENAME SDL3-LICENSE.txt COMPONENT app)
+install(FILES ${LINUX}/d3dx/wine/COPYING.LIB
+        DESTINATION Pirates64.app/Contents/Resources/licenses RENAME COPYING.LGPL-2.1.txt COMPONENT app)
+install(FILES ${CMAKE_CURRENT_SOURCE_DIR}/d3d9metal/LICENSES.md
+        DESTINATION Pirates64.app/Contents/Resources/licenses RENAME d3d9metal-LICENSES.md COMPONENT app)
+install(FILES ${CMAKE_CURRENT_SOURCE_DIR}/package/licenses/EMBEDDED-SOURCES.txt
+        DESTINATION Pirates64.app/Contents/Resources/licenses COMPONENT app)
+# Last: rpaths, ad hoc signature (inside out), and the check that nothing outside the bundle is referenced.
+install(CODE "
+  set(APP_DIR \"\$ENV{DESTDIR}\${CMAKE_INSTALL_PREFIX}/Pirates64.app\")
+  set(SIGN_IDENTITY \"${PIRATES_SIGN_IDENTITY}\")
+  include(\"${CMAKE_CURRENT_SOURCE_DIR}/bundle.cmake\")
+" COMPONENT app)
+
+add_custom_target(app
+  COMMAND ${CMAKE_COMMAND} -E rm -rf ${APP}
+  COMMAND ${CMAKE_COMMAND} --install ${CMAKE_BINARY_DIR} --component app --prefix ${CMAKE_BINARY_DIR}/app
+  DEPENDS pirates64 d3d9metal
+  COMMENT "Pirates64.app" VERBATIM)
+# ditto keeps the code signature and the bundle's structure (zip(1) would store symlinks and attributes differently).
+add_custom_target(app-zip
+  COMMAND ${CMAKE_COMMAND} -E rm -f ${APP_ZIP}
+  COMMAND ditto -c -k --keepParent ${APP} ${APP_ZIP}
+  DEPENDS app
+  COMMENT "Pirates64-macOS-arm64.zip" VERBATIM)

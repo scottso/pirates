@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleDevelopmentRegion</key>
+	<string>en</string>
+	<key>CFBundleExecutable</key>
+	<string>pirates64</string>
+	<key>CFBundleIdentifier</key>
+	<!-- decided 2026-12-12 (scottso): org.pirates64.Pirates64 (docs/features/macos_port.md, Decisions) -->
+	<string>@PIRATES_BUNDLE_ID@</string>
+	<key>CFBundleIconFile</key>
+	<string>Pirates64</string>
+	<key>CFBundleInfoDictionaryVersion</key>
+	<string>6.0</string>
+	<key>CFBundleName</key>
+	<string>Pirates64</string>
+	<key>CFBundleDisplayName</key>
+	<string>Pirates64</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleShortVersionString</key>
+	<string>1.0.2</string>
+	<key>CFBundleVersion</key>
+	<string>@BUILD_DATE@</string>
+	<key>LSApplicationCategoryType</key>
+	<string>public.app-category.games</string>
+	<key>LSMinimumSystemVersion</key>
+	<string>12.0</string>
+	<key>LSArchitecturePriority</key>
+	<array>
+		<string>arm64</string>
+	</array>
+	<key>NSHighResolutionCapable</key>
+	<true/>
+	<key>NSPrincipalClass</key>
+	<string>NSApplication</string>
+	<key>NSHumanReadableCopyright</key>
+	<string>A reconstruction of Sid Meier's Pirates! (Firaxis, 2004). Needs your own copy of the game's data.</string>
+</dict>
+</plist>
