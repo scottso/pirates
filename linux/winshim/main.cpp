@@ -261,11 +261,11 @@ int main(int argc, char** argv) {
     // DXVK is told which of its window systems to use; the HWND it gets is the SDL window.
     setenv("DXVK_WSI_DRIVER", "SDL3", 0);
 #else
-    // MSAA default for the Mac (user, 2026-12-12): 8x, before libd3d9metal creates the device. Precedence: the user's
-    // PIRATES_D3D9METAL_MSAA (overwrite = 0; 1 means off), then this 8, which overrides the game's present parameters.
-    // The device lowers it to what the GPU supports. When the shared anti-aliasing option arrives (pirates64 #3) the
+    // MSAA default for the Mac (user, 2026-12-12): 4x (the most Apple GPUs support), before libd3d9metal creates the
+    // device. Precedence: the user's PIRATES_D3D9METAL_MSAA (overwrite = 0; 1 means off), then this 4, which overrides the
+    // game's present parameters. A larger value (8) is accepted and lowered to what the GPU supports. When the shared anti-aliasing option arrives (pirates64 #3) the
     // game's choice should replace this default: revisit then, or this would override an in-game "off".
-    setenv("PIRATES_D3D9METAL_MSAA", "8", 0);
+    setenv("PIRATES_D3D9METAL_MSAA", "4", 0);
 #endif
     // Direct3D draws into the window and the game reads controllers with SDL: one SDL for both.
     SDL_SetAppMetadata("Sid Meier's Pirates!", PIRATES_BUILD_ID, "pirates64");
