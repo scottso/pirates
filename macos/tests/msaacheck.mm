@@ -188,6 +188,7 @@ static void TestStretchAndClear(const char* label) {
 }
 
 // A multisampled render target (no depth) drawn into, then resolved by StretchRect into a plain one.
+static void AlphaGradient();
 static void TestMultisampledTarget() {
     IDirect3DSurface9* samples = nullptr;
     IDirect3DSurface9* plain = nullptr;
@@ -216,12 +217,25 @@ static void TestMultisampledTarget() {
         CHECK(Near(pixels[5 * EDGE + 5], 0xffffff), "resolved inside is white: %06x", (unsigned)pixels[5 * EDGE + 5]);
         int edge = Intermediate(pixels);
         CHECK(edge >= 30, "resolved target: %d intermediate edge pixels", edge);
-        // A mismatched depth buffer (4x colour, depth bound with the back buffer's count) must not crash or fail validation.
+        // A real mismatch: a 1x render target with the 4x automatic depth bound. Clear (colour and depth) and Draw must work
+        // (the depth is not used for the draw), and the colour must be right.
+        g_device->SetRenderTarget(0, plain);
         g_device->SetDepthStencilSurface(depth);
         g_device->SetRenderState(D3DRS_ZENABLE, TRUE);
         g_device->BeginScene();
+        hr = g_device->Clear(0, nullptr, D3DCLEAR_TARGET | D3DCLEAR_ZBUFFER, 0x000000, 1.0f, 0);
+        CHECK(SUCCEEDED(hr), "Clear of a 1x target with the 4x depth bound: %08x", (unsigned)hr);
         Triangle(0xff00ff00);
         g_device->EndScene();
+        CHECK(ReadTarget(plain, pixels), "mismatch: target read");
+        CHECK(Near(pixels[5 * EDGE + 5], 0x00ff00), "mismatch: 1x target with 4x depth draws: %06x", (unsigned)pixels[5 * EDGE + 5]);
+        CHECK(Near(pixels[(EDGE - 2) * EDGE + EDGE - 2], 0x000000), "mismatch: outside the triangle is cleared: %06x",
+              (unsigned)pixels[(EDGE - 2) * EDGE + EDGE - 2]);
+        // Alpha test on a 1x target: no alpha-to-coverage, a hard cut.
+        AlphaGradient();
+        CHECK(ReadTarget(plain, pixels), "1x gradient read");
+        CHECK(Intermediate(pixels) == 0, "alpha test on a 1x target cuts hard (%d intermediate)", Intermediate(pixels));
+        g_device->SetRenderState(D3DRS_ALPHATESTENABLE, FALSE);
         g_device->SetDepthStencilSurface(depth);
     }
     g_device->SetRenderTarget(0, backBuffer);
@@ -260,6 +274,39 @@ static void AlphaGradient() {
     Clear(0x000000);
     g_device->DrawPrimitiveUP(D3DPT_TRIANGLESTRIP, 2, v, sizeof(V));
     g_device->EndScene();
+}
+
+// Constant alpha equal to ALPHAREF: GREATER discards (black), GREATEREQUAL keeps fully (white), with A2C as without.
+static void TestFlatAlpha() {
+    struct V {
+        float x, y, z, rhw;
+        DWORD color;
+    };
+    const float lo = -2.0f, hi = EDGE + 2.0f;
+    V v[4] = {{lo, lo, 0.5f, 1, 0x80ffffff}, {hi, lo, 0.5f, 1, 0x80ffffff},
+              {lo, hi, 0.5f, 1, 0x80ffffff}, {hi, hi, 0.5f, 1, 0x80ffffff}};
+    static DWORD pixels[EDGE * EDGE];
+    for (int i = 0; i < 2; i++) {
+        D3DCMPFUNC func = i == 0 ? D3DCMP_GREATER : D3DCMP_GREATEREQUAL;
+        g_device->SetRenderState(D3DRS_ALPHATESTENABLE, TRUE);
+        g_device->SetRenderState(D3DRS_ALPHABLENDENABLE, FALSE);
+        g_device->SetRenderState(D3DRS_ALPHAREF, 0x80);
+        g_device->SetRenderState(D3DRS_ALPHAFUNC, func);
+        g_device->SetTextureStageState(0, D3DTSS_COLOROP, D3DTOP_SELECTARG1);
+        g_device->SetTextureStageState(0, D3DTSS_COLORARG1, D3DTA_DIFFUSE);
+        g_device->SetTextureStageState(0, D3DTSS_ALPHAOP, D3DTOP_SELECTARG1);
+        g_device->SetTextureStageState(0, D3DTSS_ALPHAARG1, D3DTA_DIFFUSE);
+        g_device->SetFVF(D3DFVF_XYZRHW | D3DFVF_DIFFUSE);
+        g_device->BeginScene();
+        Clear(0x000000);
+        g_device->DrawPrimitiveUP(D3DPT_TRIANGLESTRIP, 2, v, sizeof(V));
+        g_device->EndScene();
+        CHECK(ReadBackBuffer(pixels), "flat alpha: read back");
+        DWORD expect = i == 0 ? 0x000000 : 0xffffff;
+        CHECK(Near(pixels[20 * EDGE + 20], expect), "flat alpha == ref, %s: %06x (want %06x)", i == 0 ? "GREATER" : "GREATEREQUAL",
+              (unsigned)pixels[20 * EDGE + 20], (unsigned)expect);
+    }
+    g_device->SetRenderState(D3DRS_ALPHATESTENABLE, FALSE);
 }
 
 static void TestAlphaToCoverage(bool hard) {
@@ -333,6 +380,7 @@ int main(int argc, char** argv) {
     }
     if (hard) {
         TestAlphaToCoverage(true);
+        TestFlatAlpha();
         std::printf("%d checks, %d failures\n", g_checks, g_failures);
         return g_failures == 0 ? 0 : 1;
     }
@@ -340,6 +388,7 @@ int main(int argc, char** argv) {
     TestStretchAndClear("4x");
     TestMultisampledTarget();
     TestAlphaToCoverage(false);
+    TestFlatAlpha();
     {
         std::printf("alpha test with PIRATES_D3D9METAL_A2C=0 (second process)\n");
         std::string command = std::string("PIRATES_D3D9METAL_A2C=0 '") + argv[0] + "' --hard";
