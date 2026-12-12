@@ -120,8 +120,9 @@ parent folder.
 ### Not working, not tested
 
 - No `.app` bundle, signing or notarization: the build is run from the build tree.
-- Not tried by hand: the folder dialog, Cmd as Ctrl, Cmd+Q and Cmd+W, real borderless full screen, render scales
-  other than 1.0 with a real mouse, multiple monitors and non-Retina displays.
+- Not tried by hand: the folder dialog, real borderless full screen, render scales other than 1.0 with a real mouse,
+  multiple monitors and non-Retina displays. Tried by hand on 2026-12-12 and working: the number pad (default scheme at
+  sea, in a duel, in a land battle and in the name field), the WASD scheme at sea, Cmd+W in a duel and Cmd+Q to quit.
   (Exclusive full screen on macOS is a windowed device; the gamma slider has no effect.)
 - Metal parity with the Direct3D 9 reference is checked by scripted scenes (`tests/headless/`); a full playthrough has not
   been done. Known difference from DXVK: far sea at the top of the duel view, which Metal clips as Direct3D 9 does
