@@ -119,13 +119,10 @@ int HeadlessVirtualKey(const char* name) {
         return 0;
     }
     if (_strnicmp(name, "numpad", 6) == 0 && name[6] >= '0' && name[6] <= '9') {
-#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
-        // The key the SDL pad posts (platform/SdlKeys.h), so scripts drive what real keys drive.
+        // The key the pad posts with Num Lock off, as the game keeps it (SetNumLock; platform/SdlKeys.h), so scripts
+        // drive what real keys drive. VK_NUMPADn is read by no game code.
         static const int padKeys[10] = {VK_INSERT, VK_END, VK_DOWN, VK_NEXT, VK_LEFT, VK_CLEAR, VK_RIGHT, VK_HOME, VK_UP, VK_PRIOR};
         return padKeys[name[6] - '0'];
-#else
-        return VK_NUMPAD0 + (name[6] - '0');
-#endif
     }
     if (name[0] != '\0' && name[1] == '\0') {
         char c = name[0];

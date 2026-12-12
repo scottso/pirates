@@ -4,8 +4,8 @@
 // and loses its key equivalent. Window > Close All (closeAll:, Option+Cmd+W, an alternate of Close) closes the window
 // the same way, so Option+Cmd+W (Ctrl+Alt+W in the game) would end the game; that item is removed, because an
 // alternate whose primary has no key shows as a stray item. Cmd+Q, Cmd+H and Cmd+M stay. SDL reads key events in
-// -[SDL3Application sendEvent:] before the menu's key equivalents run, so with Close unbound Cmd+W reaches SdlHost
-// as an ordinary key.
+// -[SDL3Application sendEvent:] before the menu's key equivalents run, so with Close unbound Cmd+W reaches SdlHost as
+// an ordinary key.
 #import <Cocoa/Cocoa.h>
 
 static void UnbindClose(NSMenu* menu) {
