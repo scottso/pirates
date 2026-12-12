@@ -1,6 +1,6 @@
 // libd3d9metal's one export, Direct3DCreate9, and IDirect3D9 on the Metal device. Plan: docs/features/macos_port.md
 // (Metal backend). The capability table follows DXVK's d3d9_adapter.cpp (zlib licence; Copyright (c) 2017 Philip
-// Rebohle, 2019 Joshua Ashton, 2019 Robin Kertels, 2023 Jeffrey Ellison and the DXVK contributors; see LICENSES.md), with what the plan changes: shader versions exactly 1.1, no multisampling, no
+// Rebohle, 2019 Joshua Ashton, 2019 Robin Kertels, 2023 Jeffrey Ellison and the DXVK contributors; see LICENSES.md), with what the plan changes: shader versions exactly 1.1, multisampling only on the back buffer, render targets and depth surfaces, no
 // cube or volume textures.
 #define INITGUID
 #include "direct3d.h"
@@ -250,13 +250,20 @@ HRESULT Direct3D::CheckDeviceFormat(UINT adapter, D3DDEVTYPE type, D3DFORMAT, DW
     return CheckFormat(usage, resourceType, checkFormat);
 }
 
-HRESULT Direct3D::CheckDeviceMultiSampleType(UINT adapter, D3DDEVTYPE, D3DFORMAT, BOOL, D3DMULTISAMPLE_TYPE multiSample,
+HRESULT Direct3D::CheckDeviceMultiSampleType(UINT adapter, D3DDEVTYPE, D3DFORMAT surfaceFormat, BOOL, D3DMULTISAMPLE_TYPE multiSample,
                                              DWORD* qualityLevels) {
     if (adapter != 0) {
         return D3DERR_INVALIDCALL;
     }
     if (multiSample != D3DMULTISAMPLE_NONE) {
-        return D3DERR_NOTAVAILABLE;
+        // 2, 4 and 8 samples for the back buffer's and render targets' formats and the depth formats, when the GPU has
+        // them; one quality level (MultiSampleQuality is ignored).
+        const FormatInfo* info = FindFormat(surfaceFormat);
+        unsigned samples = SampleCountOf(multiSample);
+        if (samples == 0 || info == nullptr || (!info->renderTarget && !info->depthStencil) ||
+            !mtl::SupportsSampleCount(samples)) {
+            return D3DERR_NOTAVAILABLE;
+        }
     }
     if (qualityLevels != nullptr) {
         *qualityLevels = 1;

@@ -15,6 +15,11 @@
 
 namespace d3d9metal {
 
+// Samples per pixel of a D3DMULTISAMPLE_TYPE: 1 for NONE, 2..8 for the counted types, 0 for the others (NONMASKABLE, 9 and up).
+inline unsigned SampleCountOf(D3DMULTISAMPLE_TYPE type) {
+    return type == D3DMULTISAMPLE_NONE ? 1u : (unsigned)type >= 2 && (unsigned)type <= 8 ? (unsigned)type : 0u;
+}
+
 // The base of every COM object here: an atomic reference count and nothing else.
 template <class Interface>
 class Refcounted : public Interface {

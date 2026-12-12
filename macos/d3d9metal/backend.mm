@@ -55,8 +55,34 @@ const char* DeviceName() {
     return s_name.c_str();
 }
 
-bool CreateBackBuffer(Device* d, int width, int height) {
-    TextureDesc desc = {PixFmt::BGRA8, Swizzle::None, (uint32_t)width, (uint32_t)height, 1, true};
+bool SupportsSampleCount(unsigned samples) {
+    if (samples <= 1) {
+        return true;
+    }
+    static id<MTLDevice> s_device = MTLCreateSystemDefaultDevice();
+    return s_device != nil && (samples == 2 || samples == 4 || samples == 8) &&
+           [s_device supportsTextureSampleCount:samples];
+}
+
+unsigned EffectiveSamples(unsigned requested) {
+    // Read once, with the other PIRATES_D3D9METAL_ variables.
+    static const unsigned s_forced = [] {
+        const char* value = getenv("PIRATES_D3D9METAL_MSAA");
+        unsigned n = value != nullptr ? (unsigned)atoi(value) : 0;
+        return n == 2 || n == 4 || n == 8 ? n : 0u;
+    }();
+    unsigned samples = s_forced != 0 ? s_forced : requested;
+    if (samples > 8) {
+        samples = 8;
+    }
+    while (samples > 1 && !SupportsSampleCount(samples)) {
+        samples >>= 1;
+    }
+    return samples < 2 ? 1 : samples;
+}
+
+bool CreateBackBuffer(Device* d, int width, int height, unsigned samples) {
+    TextureDesc desc = {PixFmt::BGRA8, Swizzle::None, (uint32_t)width, (uint32_t)height, 1, true, samples};
     Texture* texture = TextureCreate(d, desc);
     if (texture == nullptr) {
         return false;
@@ -70,6 +96,7 @@ bool CreateBackBuffer(Device* d, int width, int height) {
     d->backBuffer = texture;
     d->width = width;
     d->height = height;
+    d->samples = samples;
     return true;
 }
 
@@ -83,7 +110,8 @@ void EndEncoder(Device* d) {
     }
 }
 
-Device* Create(void* sdlWindow, int width, int height, unsigned presentInterval, char* error, size_t errorSize) {
+Device* Create(void* sdlWindow, int width, int height, unsigned samples, unsigned presentInterval, char* error,
+               size_t errorSize) {
     std::unique_ptr<Device> d(new Device());
     d->window = (SDL_Window*)sdlWindow;
     d->device = MTLCreateSystemDefaultDevice();
@@ -97,7 +125,7 @@ Device* Create(void* sdlWindow, int width, int height, unsigned presentInterval,
         SetError(error, errorSize, "d3d9metal.metallib not found (build it with the Metal toolchain; PIRATES_D3D9METAL_LIB)");
         return nullptr;
     }
-    Prewarm(d.get());
+    Prewarm(d.get(), samples);
     d->view = SDL_Metal_CreateView(d->window);
     if (d->view == nullptr) {
         SetError(error, errorSize, SDL_GetError());
@@ -116,7 +144,7 @@ Device* Create(void* sdlWindow, int width, int height, unsigned presentInterval,
     d->layer.maximumDrawableCount = kFramesInFlight;
     const char* serial = getenv("PIRATES_D3D9METAL_SERIAL");
     d->frames.Init(d->queue, serial != nullptr && serial[0] == '1');
-    if (!CreateBackBuffer(d.get(), width, height) || !CreatePresentPipelines(d.get())) {
+    if (!CreateBackBuffer(d.get(), width, height, samples) || !CreatePresentPipelines(d.get())) {
         SetError(error, errorSize, "could not create the back buffer or the present pipeline");
         return nullptr;
     }
@@ -134,7 +162,8 @@ Device* Create(void* sdlWindow, int width, int height, unsigned presentInterval,
     memset(d->zeroBuffer.contents, 0, 64);
     SamplerDesc nearest = {1, 1, 0, 3, 3, 1, 0, 0, 0};
     d->dummySampler = GetSampler(d.get(), nearest);
-    Log("Metal device \"%s\", back buffer %dx%d", d->device.name.UTF8String, width, height);
+    Log("Metal device \"%s\", back buffer %dx%d, %u sample%s", d->device.name.UTF8String, width, height, samples,
+        samples == 1 ? "" : "s");
     return d.release();
 }
 
@@ -149,10 +178,11 @@ void Destroy(Device* d) {
     delete d;
 }
 
-bool Resize(Device* d, int width, int height, unsigned presentInterval) {
+bool Resize(Device* d, int width, int height, unsigned samples, unsigned presentInterval) {
     EndEncoder(d);
     d->frames.WaitIdle();
-    bool made = width == d->width && height == d->height ? true : CreateBackBuffer(d, width, height);
+    bool same = width == d->width && height == d->height && samples == d->samples;
+    bool made = same ? true : CreateBackBuffer(d, width, height, samples);
     d->layer.displaySyncEnabled = presentInterval != 0x80000000u;
     return made;
 }

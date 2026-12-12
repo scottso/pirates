@@ -23,7 +23,8 @@ size_t SamplerKeyHash::operator()(const SamplerKey& key) const {
     return (size_t)HashBytes(&key, sizeof(key));
 }
 
-PsoKey MakePsoKey(const DrawCall& draw, bool targetHasAlpha, uint8_t colorFormat, uint8_t depthFormat) {
+PsoKey MakePsoKey(const DrawCall& draw, bool targetHasAlpha, uint8_t colorFormat, uint8_t depthFormat,
+                  uint32_t sampleCount) {
     PsoKey key;
     memset(&key, 0, sizeof(key));
     // A translated stage is its shader's id (high bit set); the fixed-function stage the hash of its key words.
@@ -44,6 +45,7 @@ PsoKey MakePsoKey(const DrawCall& draw, bool targetHasAlpha, uint8_t colorFormat
     }
     key.writeMask = draw.blend.writeMask;
     key.targetHasAlpha = targetHasAlpha;
+    key.sampleCount = (uint8_t)sampleCount;
     return key;
 }
 

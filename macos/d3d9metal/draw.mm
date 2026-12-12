@@ -11,8 +11,16 @@ id<MTLRenderCommandEncoder> EnsurePass(Device* d, Texture* color, Texture* depth
     EndEncoder(d);
     MTLRenderPassDescriptor* pass = [MTLRenderPassDescriptor renderPassDescriptor];
     if (color != nullptr) {
-        pass.colorAttachments[0].texture = color->tex;
-        pass.colorAttachments[0].storeAction = MTLStoreActionStore;
+        if (color->msaa != nil) {
+            // Draw into the samples; the pass ends with a resolve into the texture everything else reads. The samples are
+            // kept (Store as well), so a pass that continues the frame loads them.
+            pass.colorAttachments[0].texture = color->msaa;
+            pass.colorAttachments[0].resolveTexture = color->tex;
+            pass.colorAttachments[0].storeAction = MTLStoreActionStoreAndMultisampleResolve;
+        } else {
+            pass.colorAttachments[0].texture = color->tex;
+            pass.colorAttachments[0].storeAction = MTLStoreActionStore;
+        }
         if (color->clearColor) {
             pass.colorAttachments[0].loadAction = MTLLoadActionClear;
             pass.colorAttachments[0].clearColor = color->color;
@@ -52,6 +60,19 @@ id<MTLRenderCommandEncoder> EnsurePass(Device* d, Texture* color, Texture* depth
     d->drawnInPass = false;
     d->stats.passes++;
     return d->encoder;
+}
+
+Texture* MatchDepth(Texture* color, Texture* depth) {
+    if (color == nullptr || depth == nullptr || color->samples == depth->samples) {
+        return depth;
+    }
+    static bool s_logged = false;
+    if (!s_logged) {
+        s_logged = true;
+        Log("render target with %u samples and depth buffer with %u: no depth is used (invalid in Direct3D 9)", color->samples,
+            depth->samples);
+    }
+    return nullptr;
 }
 
 void FlushPendingClear(Device* d, Texture* t) {
@@ -115,6 +136,7 @@ void SetFullViewport(id<MTLRenderCommandEncoder> e, Texture* target) {
 
 void Clear(Device* d, Texture* color, Texture* depth, unsigned flags, uint32_t argb, float z, unsigned stencil,
            const int32_t* rects, unsigned rectCount) {
+    depth = MatchDepth(color, depth);
     bool doColor = (flags & kClearTarget) != 0 && color != nullptr;
     bool doDepth = (flags & kClearZ) != 0 && depth != nullptr;
     bool doStencil = (flags & kClearStencil) != 0 && depth != nullptr && depth->hasStencil;
@@ -201,7 +223,7 @@ void Draw(Device* d, const DrawCall& c) {
         }
     }
     Texture* color = c.color;
-    Texture* depth = c.depth;
+    Texture* depth = MatchDepth(color, c.depth);
     id<MTLRenderPipelineState> pipeline = GetPipeline(d, c, color, depth);
     if (pipeline == nil) {
         d->stats.drawsSkippedNoPso++;
@@ -374,6 +396,11 @@ bool CopyTexture(Device* d, Texture* source, unsigned sourceLevel, Texture* dest
     if (source == nullptr || destination == nullptr || source->format != destination->format) {
         return false;
     }
+    if (destination->msaa != nil) {
+        // No blit into samples: the quad path of StretchRect (the whole level; its source is a plain texture).
+        return sourceLevel == 0 && destinationLevel == 0 && source->width == destination->width &&
+               source->height == destination->height && StretchRect(d, source, nullptr, destination, nullptr, false);
+    }
     FlushPendingClear(d, source);
     FlushPendingClear(d, destination);
     EndEncoder(d);
@@ -410,13 +437,15 @@ bool StretchRect(Device* d, Texture* source, const int32_t* sourceRect, Texture*
     bool sameSize = (s[2] - s[0]) == (t[2] - t[0]) && (s[3] - s[1]) == (t[3] - t[1]);
     bool inside = t[0] >= 0 && t[1] >= 0 && t[2] <= (int)destination->width && t[3] <= (int)destination->height;
     if (Trace()) {
-        bool blit = source->format == destination->format && sameSize && inside;
+        bool blit = source->format == destination->format && sameSize && inside && destination->msaa == nil;
         TraceEvent("StretchRect src %ux%u PixFmt %d rect %dx%d -> dst %ux%u PixFmt %d rect %dx%d, %s, %s", source->width,
                    source->height, (int)source->format, s[2] - s[0], s[3] - s[1], destination->width, destination->height,
                    (int)destination->format, t[2] - t[0], t[3] - t[1], blit ? "blit" : "shader",
                    linear ? "linear" : "point");
     }
-    if (source->format == destination->format && sameSize && inside) {
+    // A blit cannot write a multisampled texture: the quad draws into the samples (its pass resolves when it ends). A
+    // multisampled source is read through its resolved texture, current because every pass ends with the resolve.
+    if (source->format == destination->format && sameSize && inside && destination->msaa == nil) {
         FlushPendingClear(d, destination);
         EndEncoder(d);
         id<MTLBlitCommandEncoder> blit = [d->frames.Current() blitCommandEncoder];

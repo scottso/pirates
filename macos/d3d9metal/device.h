@@ -45,6 +45,7 @@ private:
     HWND m_window;
     DWORD m_behavior;
     D3DPRESENT_PARAMETERS m_parameters;
+    unsigned m_samples = 1;   // of the back buffer and the automatic depth buffer (mtl::EffectiveSamples)
     DeviceLink* m_link;
     mtl::Device* m_metal = nullptr;
 
