@@ -608,7 +608,9 @@ fragment float4 ffFragment(FragmentIn in [[stage_in]], constant FFConstants& c [
                 // Alpha-to-coverage (GREATER or GREATEREQUAL, no blending, a multisampled target): no discard; the
                 // coverage ramps over about a pixel around the reference, so the cut stays at ALPHAREF.
                 float a = saturate(state.current.a);
-                state.current.a = saturate((a - reference / 255.0) / max(fwidth(a), 1e-4) + 0.5);
+                float w = fwidth(a);
+                // Where alpha is flat (no derivative) the ramp would give 0.5 on the reference: use the alpha test's own answer.
+                state.current.a = w < 1e-5 ? (pass ? 1.0 : 0.0) : saturate((a - reference / 255.0) / w + 0.5);
             } else if (!pass) {
                 discard_fragment();
             }

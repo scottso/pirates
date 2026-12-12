@@ -136,7 +136,14 @@ void SetFullViewport(id<MTLRenderCommandEncoder> e, Texture* target) {
 
 void Clear(Device* d, Texture* color, Texture* depth, unsigned flags, uint32_t argb, float z, unsigned stencil,
            const int32_t* rects, unsigned rectCount) {
-    depth = MatchDepth(color, depth);
+    Texture* matched = MatchDepth(color, depth);
+    if (matched != depth && (flags & (kClearZ | kClearStencil)) != 0) {
+        // A depth buffer whose sample count differs from the colour target is still bound in Direct3D 9 and still cleared:
+        // clear it on its own, then the colour without it.
+        Clear(d, nullptr, depth, flags & ~kClearTarget, argb, z, stencil, rects, rectCount);
+        flags &= ~(kClearZ | kClearStencil);
+    }
+    depth = matched;
     bool doColor = (flags & kClearTarget) != 0 && color != nullptr;
     bool doDepth = (flags & kClearZ) != 0 && depth != nullptr;
     bool doStencil = (flags & kClearStencil) != 0 && depth != nullptr && depth->hasStencil;
