@@ -13,17 +13,34 @@ Do not use "Sync fork" on this branch: it would merge upstream `main` into it.
 
 ## What it does
 
-Upstream's `release.yml` builds an ad hoc signed `Pirates64-macOS-arm64.zip` when a `v*` tag is pushed. Every 15 minutes
-the `detect` job (no secrets) looks for the newest successful upstream tag run that this fork has not signed yet, and
-checks that its macOS job succeeded (the run itself may have failed on Linux) and that it built exactly the commit the upstream tag names.
-Only plain `v1.2.3` tags (digits and dots) are signed, because the bundle version is the tag with anything else dropped. If there is one, the `sign` job starts and waits
-for your approval. After you approve it: it downloads the upstream artifact (or, when the 14-day artifact has expired,
-the zip from the published upstream release, checked against that release's `SHA256SUMS.txt`; this is weaker provenance, since a maintainer can replace
-a release asset, and the release notes say which input was used), checks the bundle (version equals the tag, bundle id, signature verifies),
-imports your certificate into a temporary keychain, runs `resign.sh` (sign, notarize, staple), checks the result
-(`spctl` says Notarized Developer ID, `stapler validate`, the team id equals the pinned one) and publishes a release on this
-fork, `Pirates64-macOS-arm64-signed.zip` plus `SHA256SUMS.txt`, whose notes give the upstream run, the input and output
-SHA-256, and that only signatures changed. Nothing is built here.
+Players download releases from `Pannoniae/pirates64`, a downloads-only repository (no workflows) whose releases are uploaded by
+hand. Its tags look like `1.2.4` (no `v`). Since 2026-12-12 a release can carry the ad hoc signed `Pirates64-macOS-arm64.zip`, which the
+`macos` job of `Pannoniae/pirates` `release.yml` builds. This workflow turns that zip into a Developer ID signed, notarized one.
+
+Every 15 minutes the `detect` job (no secrets) lists the newest published (non-draft) pirates64 releases and takes those whose tag is a plain
+version (`1.2.4` or `v1.2.4`, digits and dots) and that have an asset named exactly `Pirates64-macOS-arm64.zip`. It skips a tag whose release on this
+fork already has `Pirates64-macOS-arm64-signed.zip`, and skips everything while a signing run waits for approval. For each remaining tag
+it checks **provenance** before the gated job is ever queued:
+
+1. It downloads the pirates64 asset and computes its SHA-256.
+2. It lists the `release.yml` runs of `Pannoniae/pirates` created in the 14 days before the release's `published_at` (newest first, at most 10),
+   keeps those whose macOS job concluded `success` (the run itself may have failed on Linux) and whose `macos` artifact has not expired,
+   downloads each artifact and hashes the `Pirates64-macOS-arm64.zip` inside it.
+3. Only an exact SHA-256 match proceeds; detect then outputs the tag, the matched run id, that run's `head_sha` and the SHA-256.
+   No match: a `::warning::` is logged, that tag is skipped, and older tags are still tried; the run does not fail.
+
+If there is a match, the `sign` job starts and waits for your approval. After you approve it: it downloads the pirates64 asset again and checks
+it still has the SHA-256 detect found (so it signs exactly the matched file), checks the bundle (bundle id, signature verifies, version equals the tag
+or is `0.0.0`, see below), imports your certificate into a temporary keychain, runs `resign.sh` (sign, notarize, staple), checks the result
+(`spctl` says Notarized Developer ID, `stapler validate`, the team id equals the pinned one) and publishes a release on this fork with the
+**same tag** as the pirates64 release, titled "Pirates64 <tag> (macOS, Developer ID signed)", target `signing`: `Pirates64-macOS-arm64-signed.zip`
+plus `SHA256SUMS.txt`. The notes link the pirates64 release, the matched upstream run and commit, give the input and output SHA-256, the version
+note, and say that only signatures changed. Nothing is built here.
+
+Two limits to know. Upstream run artifacts expire after 14 days, so detect has to see a release within about 14 days of the run that built it
+(it ticks every 15 minutes). And upstream's manual `release.yml` runs pass `PIRATES_VERSION=main`; CMake reduces that to no digits and falls back
+to `0.0.0`, so the bundle of a hand-released zip reads `0.0.0`. The version check accepts the tag (without a leading `v`) or `0.0.0`, and in the
+`0.0.0` case the release notes say so. TODO in the workflow: make it strict (version must equal the tag) once upstream passes the version.
 
 ## One-time setup
 
@@ -48,16 +65,19 @@ SHA-256, and that only signatures changed. Nothing is built here.
 
 Ad hoc identity, no notarization, no environment, no secrets, no release; the result is a workflow artifact for 3 days.
 
-    gh workflow run sign-macos.yml --repo <you>/pirates --ref signing -f dry_run=true -f run_id=<upstream run id> [-f tag=v1.2.3]
+    gh workflow run sign-macos.yml --repo <you>/pirates --ref signing -f dry_run=true -f release=1.2.4
 
-With `run_id` and no `tag` the version check is skipped (dry runs only; a real run needs the tag). With neither input, the
-newest verified tag run is used. A real run of a specific tag: `-f tag=v1.2.3` (and optionally `-f run_id=...`); it still
-needs the approval and is checked against the upstream tag.
+`release` takes the same provenance check as detection (an explicit run that finds no match fails instead of warning); with `run_id` too, only that
+run is tried. With neither input, the newest matching release is used. A dry run with only `run_id=<a release.yml run>` takes that run's `macos`
+artifact directly, with no pirates64 release and no provenance check, and skips the version check.
+
+A real run of a specific release (re-signing included): `-f release=1.2.4`. It still needs the approval, and unlike detection it does not skip a
+release that is already signed.
 
 ## Test mode
 
-A manual end-to-end check, kept permanently. Upstream releases are tagged `v*`, but this runs the real `sign` job (environment approval,
-secrets, temporary keychain, team pin, notarization, all post-checks) on a non-tag upstream run without publishing a real release.
+A manual end-to-end check, kept permanently. Releases are pirates64 tags, but this runs the real `sign` job (environment approval,
+secrets, temporary keychain, team pin, notarization, all post-checks) on an upstream run that is not a release (no provenance check) without publishing a real release.
 Run it after:
 
 - renewing the certificate (the current one expires January 2028);
@@ -78,9 +98,9 @@ Steps:
 
        gh release delete signing-test-<run_id> --repo scottso/pirates --cleanup-tag -y
 
-It needs `run_id` and excludes `dry_run` and `tag`. Still checked: the run is in Pannoniae/pirates, is `release.yml`, its macOS job succeeded,
-the bundle id and the ad hoc signature. Skipped: push event, tag commit and version-equals-tag. The input is the run's artifact only (no release fallback).
-The result is a PRERELEASE, never a `v*` tag, so detection ignores it.
+It needs `run_id` and excludes `dry_run` and `release`. Still checked: the run is in Pannoniae/pirates, is `release.yml`, its macOS job succeeded,
+the bundle id and the ad hoc signature. Skipped: the pirates64 release, the provenance match and the version check. The input is the run's artifact only.
+The result is a PRERELEASE on a `signing-test-<run_id>` tag, which detection never takes (its tags are digits and dots only).
 Every test-mode piece in the workflow sits between `TEST MODE` and `END TEST MODE` comments.
 
 ## Security model
@@ -88,9 +108,11 @@ Every test-mode piece in the workflow sits between `TEST MODE` and `END TEST MOD
 - The upstream artifact is untrusted input. The only things taken from the fork's environment are the secrets, and only
   the `sign` job gets them: it needs the `signing` environment, which only runs from the `signing` branch and only after
   you approve. Nothing runs from a pull request or from upstream code; the checked-out code is this branch.
-- The job to approve names the tag and run. Look at the upstream run and tag before approving; approving means "sign
-  what upstream built for this tag". The detect step already verified that the run is a successful push run of a `v*` tag
-  and that its commit is the tag's commit.
+- The job to approve names the tag and the matched run. Approving means "sign this pirates64 zip, which `release.yml` demonstrably built". The
+  provenance check is what makes that true: a zip that someone uploaded to pirates64 by hand and that no `release.yml` run produced (an artifact
+  is only created by that workflow's run) never matches, so it is never queued. The match is on the SHA-256 of the exact bytes, and the `sign` job
+  re-downloads the asset and re-checks that SHA-256, so a replaced asset between detect and signing is refused. Weakness: whoever can run
+  `release.yml` upstream (a maintainer) can still produce a zip that matches; look at the run and commit linked in the job before approving.
 - `permissions: {}` at the top; `detect` has `contents: read`, `actions: read`; `sign` has `contents: write` (to
   publish the release); `dry` has `contents: read`.
 - Only `run:` steps and the two actions upstream pins (checkout, upload-artifact), at the same commit SHAs; checkout does not
@@ -108,5 +130,5 @@ Every test-mode piece in the workflow sits between `TEST MODE` and `END TEST MOD
 - Signing runs are serialised per tag (concurrency group on the sign job), so ticks and manual runs for different tags do not cancel each other;
   detection also skips while a run waits for approval. A manual run with explicit inputs does not skip.
 - If a release for the tag already exists on this fork as a draft, publishing fails rather than uploading into it.
-- A tag whose release on this fork already has `Pirates64-macOS-arm64-signed.zip` is skipped. A manual run re-uploads
+- A pirates64 tag whose release on this fork already has `Pirates64-macOS-arm64-signed.zip` is skipped. A manual run re-uploads
   over an existing release (`--clobber`).
