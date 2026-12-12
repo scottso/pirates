@@ -215,3 +215,7 @@ User: "Then merge, ok?" (scottso's native macOS arm64 build, PR #3), with its ch
 ## 2026-12-10: version numbers
 
 User: "OK, that's a shit numbering." (a minor bump per release, 1.1 and 1.2 a day apart) / "ye 1.2.1 is fine." Minor numbers are for milestones, everything else is a patch release (proposed by Claude, accepted with that answer; which milestone is next, e.g. the uncap, not decided). The FOV slider and the window-size fallback ship as 1.2.1.
+
+## 2026-12-12: MSAA on the Mac, alpha-to-coverage automatic
+
+Proposed by Claude, for macOS (`macos-msaa`): `libd3d9metal` reports and implements 2x/4x/8x MSAA so the shared anti-aliasing option (pirates64 issue 3) works there with no Mac code in `src/`; `PIRATES_D3D9METAL_MSAA` forces it until that option exists. (1) Back-buffer-only: only the back buffer and its automatic depth buffer are multisampled, every texture render target stays single-sample (Direct3D 9 cannot multisample a texture; Gamebryo's render-target depth is NONE). (2) Alpha-to-coverage is automatic, not driven by the NVIDIA `ATOC` hack the game never sends: on for a multisampled target with the alpha test GREATER or GREATEREQUAL and no blending, switched off with `PIRATES_D3D9METAL_A2C=0`; the alpha is sharpened around `ALPHAREF` instead of ignoring it. (3) `D3DRS_MULTISAMPLEANTIALIAS` is ignored, because Gamebryo sets it to FALSE and honouring it would turn MSAA off; `D3DRS_MULTISAMPLEMASK` is ignored. Defaults stay vanilla (no MSAA unless asked). Details: `macos_port.md`, "MSAA".

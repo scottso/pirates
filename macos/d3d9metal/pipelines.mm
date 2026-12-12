@@ -223,6 +223,7 @@ MTLRenderPipelineDescriptor* FixedPipelineDescriptor(id<MTLFunction> vertex, id<
     descriptor.vertexDescriptor = MakeVertexDescriptor(layout);
     SetFormats(descriptor, color, depth);
     descriptor.rasterSampleCount = std::max<NSUInteger>(1, key.sampleCount);
+    descriptor.alphaToCoverageEnabled = key.a2c != 0;
     SetBlend(descriptor.colorAttachments[0], key);
     return descriptor;
 }
@@ -320,9 +321,23 @@ void Prewarm(Device* d, unsigned samples) {
                     for (unsigned i = 0; i < countCount; i++) {
                         unsigned count = counts[i];
                         pso.sampleCount = (uint8_t)count;
+                        pso.a2c = 0;
                         MTLRenderPipelineDescriptor* descriptor = FixedPipelineDescriptor(
                             vertex, fragment, layout, &color, pso.depthFormat != 0 ? &depth : nullptr, pso);
                         [device newRenderPipelineStateWithDescriptor:descriptor error:nil];
+                        // The alpha-to-coverage variant of an alpha-tested state (UsesAlphaToCoverage).
+                        if (count > 1 && !pso.blendEnable && FfAlphaTestIsA2CFunc(key.ps[0]) && A2CEnvEnabled()) {
+                            uint32_t words[FF_PS_WORDS];
+                            memcpy(words, key.ps, sizeof(words));
+                            words[0] |= kFfA2CBit;
+                            id<MTLFunction> a2cFragment = specialised("ffFragment", words, FF_VS_WORDS, FF_PS_WORDS);
+                            if (a2cFragment != nil) {
+                                pso.a2c = 1;
+                                descriptor = FixedPipelineDescriptor(vertex, a2cFragment, layout, &color,
+                                                                     pso.depthFormat != 0 ? &depth : nullptr, pso);
+                                [device newRenderPipelineStateWithDescriptor:descriptor error:nil];
+                            }
+                        }
                     }
                 }
             }
@@ -339,8 +354,11 @@ id<MTLRenderPipelineState> GetPipeline(Device* d, const DrawCall& draw, Texture*
     }
     id<MTLFunction> vertex = draw.vs != nullptr ? VertexFunction(d, draw.vs)
         : SpecialisedFunction(d, "ffVertex", draw.key.vs, 0, FF_VS_WORDS, d->vertexFunctions);
-    id<MTLFunction> fragment = draw.ps != nullptr ? PixelFunction(d, draw.ps, key.pixelSpec)
-        : SpecialisedFunction(d, "ffFragment", draw.key.ps, FF_VS_WORDS, FF_PS_WORDS, d->fragmentFunctions);
+    uint32_t ffPs[FF_PS_WORDS];
+    memcpy(ffPs, draw.key.ps, sizeof(ffPs));
+    ffPs[0] |= key.a2c ? kFfA2CBit : 0;   // the alpha-to-coverage variant (the key's psId hashes these words)
+    id<MTLFunction> fragment = draw.ps != nullptr ? PixelFunction(d, draw.ps, key.pixelSpec | (uint32_t)key.a2c << 16)
+        : SpecialisedFunction(d, "ffFragment", ffPs, FF_VS_WORDS, FF_PS_WORDS, d->fragmentFunctions);
     if (draw.vs == nullptr && draw.ps == nullptr) {
         RecordKey(draw.key, draw.layout, key, color == d->backBuffer);
     }

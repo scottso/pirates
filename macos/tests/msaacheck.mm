@@ -16,6 +16,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <string>
 
 #undef printf
 
@@ -232,12 +233,62 @@ static void TestMultisampledTarget() {
     if (depth != nullptr) depth->Release();
 }
 
-// Alpha-to-coverage (plan section 7): the alpha-tested quad with a gradient must give intermediate coverage under A2C and a
-// hard cut with PIRATES_D3D9METAL_A2C=0. Not written until the A2C step lands.
-static void TestAlphaToCoverage() {
+// Alpha-to-coverage: an alpha-tested quad (ALPHAREF 0x80, GREATEREQUAL, no blending) whose vertex alpha runs from 0 to 255
+// across the target. Black where the alpha is below the reference, white above. With A2C the edge pixels get partial
+// coverage (the alpha is sharpened to about a pixel's ramp, and the discard is compiled out); with the discard, which
+// PIRATES_D3D9METAL_A2C=0 keeps, they do not. The variable is read once, so the hard cut runs in a second process
+// (this program with --hard).
+static void AlphaGradient() {
+    struct V {
+        float x, y, z, rhw;
+        DWORD color;
+    };
+    // Larger than the target, so no quad edge is visible (the pre-transformed half pixel would show in the first row).
+    const float lo = -2.0f, hi = EDGE + 2.0f;
+    V v[4] = {{lo, lo, 0.5f, 1, 0x00ffffff}, {hi, lo, 0.5f, 1, 0xffffffff},
+              {lo, hi, 0.5f, 1, 0x00ffffff}, {hi, hi, 0.5f, 1, 0xffffffff}};
+    g_device->SetRenderState(D3DRS_ALPHATESTENABLE, TRUE);
+    g_device->SetRenderState(D3DRS_ALPHABLENDENABLE, FALSE);
+    g_device->SetRenderState(D3DRS_ALPHAREF, 0x80);
+    g_device->SetRenderState(D3DRS_ALPHAFUNC, D3DCMP_GREATEREQUAL);
+    g_device->SetTextureStageState(0, D3DTSS_COLOROP, D3DTOP_SELECTARG1);
+    g_device->SetTextureStageState(0, D3DTSS_COLORARG1, D3DTA_DIFFUSE);
+    g_device->SetTextureStageState(0, D3DTSS_ALPHAOP, D3DTOP_SELECTARG1);
+    g_device->SetTextureStageState(0, D3DTSS_ALPHAARG1, D3DTA_DIFFUSE);
+    g_device->SetFVF(D3DFVF_XYZRHW | D3DFVF_DIFFUSE);
+    g_device->BeginScene();
+    Clear(0x000000);
+    g_device->DrawPrimitiveUP(D3DPT_TRIANGLESTRIP, 2, v, sizeof(V));
+    g_device->EndScene();
 }
 
-int main() {
+static void TestAlphaToCoverage(bool hard) {
+    const char* label = hard ? "A2C off" : "A2C";
+    AlphaGradient();
+    static DWORD pixels[EDGE * EDGE];
+    CHECK(ReadBackBuffer(pixels), "%s: read back", label);
+    CHECK(pixels[10 * EDGE + 2] == 0x000000, "%s: far below the reference is black: %06x", label, (unsigned)pixels[10 * EDGE + 2]);
+    CHECK(pixels[10 * EDGE + EDGE - 3] == 0xffffff, "%s: far above the reference is white: %06x", label,
+          (unsigned)pixels[10 * EDGE + EDGE - 3]);
+    int partial = Intermediate(pixels);
+    if (hard) {
+        CHECK(partial == 0, "%s: the alpha test cuts hard (%d intermediate pixels)", label, partial);
+    } else {
+        CHECK(partial >= EDGE / 2, "%s: the cut has partial coverage (%d intermediate pixels)", label, partial);
+        // The cut stays where ALPHAREF puts it (x = 32, where the alpha is 128): a column well to either side is not touched.
+        int stray = 0;
+        for (int y = 0; y < EDGE; y++) {
+            for (int x = 0; x < EDGE; x++) {
+                DWORD g = pixels[y * EDGE + x] & 0xff;
+                if (g > 2 && g < 253 && (x < 28 || x > 36)) stray++;
+            }
+        }
+        CHECK(stray == 0, "%s: partial pixels only around the reference (%d outside)", label, stray);
+    }
+    g_device->SetRenderState(D3DRS_ALPHATESTENABLE, FALSE);
+}
+
+int main(int argc, char** argv) {
     if (!SDL_Init(SDL_INIT_VIDEO)) {
         std::printf("SDL_Init: %s\n", SDL_GetError());
         return 2;
@@ -266,8 +317,9 @@ int main() {
     }
     g_device->CreateOffscreenPlainSurface(EDGE, EDGE, D3DFMT_X8R8G8B8, D3DPOOL_SYSTEMMEM, &g_readback, nullptr);
 
+    bool hard = argc > 1 && strcmp(argv[1], "--hard") == 0;
     std::printf("caps\n");
-    TestCaps();
+    if (!hard) TestCaps();
     std::printf("4x device\n");
     {
         IDirect3DSurface9* depth = nullptr;
@@ -279,10 +331,21 @@ int main() {
         }
         CHECK(desc.MultiSampleType == D3DMULTISAMPLE_4_SAMPLES, "the automatic depth buffer reports 4 samples: %d", (int)desc.MultiSampleType);
     }
+    if (hard) {
+        TestAlphaToCoverage(true);
+        std::printf("%d checks, %d failures\n", g_checks, g_failures);
+        return g_failures == 0 ? 0 : 1;
+    }
     TestTriangle(true);
     TestStretchAndClear("4x");
     TestMultisampledTarget();
-    TestAlphaToCoverage();
+    TestAlphaToCoverage(false);
+    {
+        std::printf("alpha test with PIRATES_D3D9METAL_A2C=0 (second process)\n");
+        std::string command = std::string("PIRATES_D3D9METAL_A2C=0 '") + argv[0] + "' --hard";
+        int status = std::system(command.c_str());
+        CHECK(status == 0, "the --hard run failed: %d", status);
+    }
 
     std::printf("Reset to 1x\n");
     g_pp.MultiSampleType = D3DMULTISAMPLE_NONE;
