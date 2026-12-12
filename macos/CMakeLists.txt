@@ -112,6 +112,19 @@ target_link_libraries(ffkeycheck PRIVATE win_compat winshim ${SDL3_LIBRARY})
 target_compile_options(ffkeycheck PRIVATE -fno-rtti -fexceptions)
 set_target_properties(ffkeycheck PROPERTIES CXX_STANDARD 20 CXX_EXTENSIONS ON BUILD_RPATH "${SDL3_PREFIX}/lib")
 
+# The SDL key table (src/platform/SdlKeys.h): the number pad is the Num-Lock-off keys. Build with --target keycheck.
+add_executable(keycheck EXCLUDE_FROM_ALL tests/keycheck.cpp)
+target_include_directories(keycheck PRIVATE ${ROOT}/src)
+target_link_libraries(keycheck PRIVATE win_compat winshim ${SDL3_LIBRARY})
+set_target_properties(keycheck PROPERTIES BUILD_RPATH "${SDL3_PREFIX}/lib")
+
+# Cmd+W reaches the game as Ctrl+W: SDL's Close menu item loses its key (macos/CocoaMenu.mm). Its own object library, as
+# Apple's headers must not see the game's compatibility prefix (win_compat).
+add_library(cocoa_menu OBJECT CocoaMenu.mm)
+target_compile_options(cocoa_menu PRIVATE -fobjc-arc)
+target_sources(pirates64 PRIVATE $<TARGET_OBJECTS:cocoa_menu>)
+target_link_libraries(pirates64 PRIVATE "-framework Cocoa")
+
 # Direct3DCreate9: d3d9metal's.
 set(PIRATES_RPATHS @loader_path/lib ${SDL3_PREFIX}/lib ${CMAKE_CURRENT_BINARY_DIR}/d3d9metal)
 add_subdirectory(d3d9metal)

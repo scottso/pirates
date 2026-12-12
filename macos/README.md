@@ -61,7 +61,8 @@ keeps its type; delete it (or use another `BUILD_DIR`) to change it.
 Unit checks (not built by default; build with the target name, then run the program from the build folder):
 
 ```sh
-cmake --build build/macos --target ffkeycheck sm1check stencilcheck statecheck cp1252check bmpdiff
+cmake --build build/macos --target keycheck ffkeycheck sm1check stencilcheck statecheck cp1252check bmpdiff
+build/macos/keycheck                   # the SDL key table (number pad = arrow block)
 build/macos/ffkeycheck                 # fixed-function pipeline keys
 build/macos/sm1check [game folder]     # the Shader Model 1 translator; with a folder, also the game's own shaders
 build/macos/stencilcheck               # stencil and cull rules through the device (run from the build folder)
@@ -181,11 +182,26 @@ For debugging:
 | `PIRATES_D3DX_RESYNC` | `0`, in a `/headlesstest` run: leave the engine's render-state cache as D3DX's state blocks leave it, as the original does |
 | `MTL_DEBUG_LAYER=1`, `MTL_SHADER_VALIDATION=1` | Apple's Metal API and shader validation (set them in the environment of the run) |
 
+## Keyboard
+
+Cmd counts as Ctrl. Cmd+Q quits. Cmd+W is the game's Ctrl+W (the WASD scheme's [Fight] forward-with-Ctrl binding), not
+Close: SDL's Cocoa menu has its Close item's key removed (`macos/CocoaMenu.mm`), and its Close All item (Option+Cmd+W,
+which closes the window the same way) is removed, so Option+Cmd+W reaches the game as Ctrl+Alt+W. Cmd+H and Cmd+M are
+macOS's (hide, minimize).
+
+Tried by hand on 2026-12-12 and working: the number pad (default scheme at sea, in a duel, in a land battle and in the
+name field), the WASD scheme at sea, Cmd+W in a duel, Option+Cmd+W doing nothing (the window stays open), and Cmd+Q to
+quit. Linux was not tried by hand. (The list under "Not working, not tested" predates this.)
+
+`run.sh` links `KeyMap_WASD.ini` and `pirates64_assets` from `dist/` into the game folder when they are absent. With an
+external `PIRATES_GAME_DIR` that puts links into that folder, pointing into this repository (a failed link does not stop
+the launch).
+
 ## Headless tests
 
 `macos/tests/headless/run.sh <scene> <tag> [build dir] [seed]` plays a scripted scene (`sneak`, `landbattle`, `dance`,
 `duel`, `shipbattle`, `mansion`, `seamap`, `intro`, `menus`, `newgame` and others; see the header of that file) with
 `/headlesstest /seed=N`, the sound off (`SDL_AUDIO_DRIVER=dummy`) and its own `HOME`, so your settings and saves are not
-touched. Screenshots go to `build/det/<tag>_<shot>.bmp`; compare two runs with `bmpdiff`.
+touched. Headless scenes load `pirates64_assets` (the HD fonts) since 2026-12-12, so shots from before that are not comparable with new ones. Screenshots go to `build/det/<tag>_<shot>.bmp`; compare two runs with `bmpdiff`.
 
 Requirements: `timeout` (not in stock macOS; `brew install coreutils`), and the game's files in the repository root, because the script passes a relative `/script=build/det/...` path and writes shots under `build/det/` in the game folder. `PIRATES_GAME_DIR` must therefore be unset for these runs.

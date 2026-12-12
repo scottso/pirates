@@ -769,7 +769,7 @@ bool AnySaveGameExists() {
 
 void SetNumLock(bool on) {
 #if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
-    // The number pad's keys are always the digits here (platform/SdlHost.h): there is no Num Lock to set.
+    // The number pad's keys are always the Num-Lock-off ones here (platform/SdlKeys.h): there is no Num Lock to set.
     (void)on;
 #else
 #ifdef PIRATES_MODERN
