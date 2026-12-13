@@ -161,6 +161,10 @@ fi
 
 # 6. Output
 rm -f "$OUT_ZIP"
-ditto -c -k --norsrc --noextattr --keepParent "$APP" "$OUT_ZIP"
+# The input zip's README.txt (next to the .app) travels on, unchanged; the app is copied in with ditto, signature intact
+mkdir "$TMP/stage"
+ditto --norsrc --noextattr "$APP" "$TMP/stage/$(basename "$APP")"
+if [ -f "$TMP/work/README.txt" ]; then cp "$TMP/work/README.txt" "$TMP/stage/README.txt"; fi
+ditto -c -k --norsrc --noextattr "$TMP/stage" "$OUT_ZIP"
 echo "output:    $OUT_ZIP"
 echo "sha256:    $(shasum -a 256 "$OUT_ZIP" | cut -d' ' -f1)"
