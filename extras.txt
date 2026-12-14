@@ -8,10 +8,11 @@
 #            listed under "already in upstream". A branch without a PR number is never treated as merged upstream.
 # internal: same format as includes:, for build plumbing that is not an end-user feature: ancestor-checked and named in the PiratesBuild
 #            label and the technical details, but left out of the user-facing lists in the notes.
+# Everything after a " | " in a line is a private note for this file: it never reaches the notes.
 # The second word of an includes: line is the PR number only when it is "#" and digits. Lines starting with # are ignored.
 merge: extras
 internal: extras-version-label   fork-only: the main menu's version line ends in the extras tag; never proposed upstream, not a PR
-includes: high-res-assets        optional higher-resolution textures, off by default, needs textures you build yourself (see the docs); rejected upstream, PR #15 closed
+includes: high-res-assets        optional higher-resolution textures, off by default, needs textures you build yourself (see the docs) | rejected upstream, PR #15 closed
 includes: macos-headphone-audio  #19 spatial audio for headphones on macOS
 includes: linux-headphone-audio  #29 spatial audio for headphones, Linux side (contains #19)
 includes: macos-zip-readme       #30 README.txt beside Pirates64.app in the macOS zip

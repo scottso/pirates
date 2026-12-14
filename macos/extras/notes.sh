@@ -32,7 +32,7 @@ group() {
   done < "$REPORT/report.tsv"
   if [ "$n" -gt 0 ]; then echo; fi
 }
-group "Not in upstream (rejected, or fork only):" other
+group "Not in upstream:" other
 group "Proposed upstream, not merged yet (if upstream merges one, it will be in the official release too):" pending
 skipped=$(awk -F'\t' '$1 == "in-upstream" || $1 == "in-release" {print}' "$REPORT/report.tsv")
 if [ -n "$skipped" ]; then

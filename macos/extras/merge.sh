@@ -90,7 +90,7 @@ if [ ! -f "$PLAN" ]; then
     fi
     sha=$(fetch_branch "$b") || die "the branch $b has no commit"
     git merge-base --is-ancestor "$sha" "$tsha" || die "$target is behind $b (its commit $sha is not in $target): merge $b into $target and push, then run again"
-    comment=$(printf '%s' "$comment" | tr '\t' ' ' | sed -e 's/^ *//' -e 's/^— *//' -e 's/^- *//' -e 's/ *$//'); [ -n "$comment" ] || comment=-
+    comment=$(printf '%s' "$comment" | tr '\t' ' ' | sed -e 's/^ *//' -e 's/ *|.*$//' -e 's/^— *//' -e 's/^- *//' -e 's/ *$//'); [ -n "$comment" ] || comment=-
     printf '%s\t%s\t%s\t%s\t%s\n' "$b" "$sha" "$pr" "$state" "$comment" >> "$PLAN.tmp"
   done < "$EXTRAS_FILE"
   mv "$PLAN.tmp" "$PLAN"
