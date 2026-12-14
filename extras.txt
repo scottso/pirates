@@ -1,0 +1,9 @@
+# Fork branches merged into the upstream release commit for the "extras" macOS release, one per line, in this order
+# (see README.md, "Extras release"). Format:  <branch> [#<upstream PR number>] <what it is, in plain words (goes into the release notes)>
+# A line that starts with # and empty lines are ignored. The second word is taken as the PR number only when it is "#" and digits.
+# A branch whose upstream PR is merged, or whose commits the release already contains, is skipped and logged.
+extras-version-label   fork-only: the main menu's version line ends in the extras tag; never proposed upstream, not a PR, never skipped as merged
+high-res-assets        optional higher-resolution textures, off by default, needs textures you build yourself (see the docs); rejected upstream, PR #15 closed
+macos-headphone-audio  #19 spatial audio for headphones on macOS
+linux-headphone-audio  #29 spatial audio for headphones, Linux side (contains #19)
+macos-zip-readme       #30 README.txt beside Pirates64.app in the macOS zip
