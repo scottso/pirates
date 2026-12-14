@@ -126,6 +126,22 @@ target_compile_options(cocoa_menu PRIVATE -fobjc-arc)
 target_sources(pirates64 PRIVATE $<TARGET_OBJECTS:cocoa_menu>)
 target_link_libraries(pirates64 PRIVATE "-framework Cocoa")
 
+# Apple Spatial Audio for linux/miles (headphone audio, docs/features/headphone_audio.md): AUSpatialMixer through the
+# AudioToolbox C API, plain C++. Its own object library for the same reason, and linked into miles, which alone gets
+# PIRATES_MILES_APPLE_SPATIAL (the Linux miles compiles none of it).
+add_library(miles_spatial OBJECT miles_spatial.cpp)
+target_include_directories(miles_spatial PRIVATE ${LINUX}/miles/src)
+target_compile_options(miles_spatial PRIVATE -Wall -Wextra -fno-rtti -fno-exceptions)
+set_target_properties(miles_spatial PROPERTIES CXX_STANDARD 17 CXX_EXTENSIONS OFF)
+if(TARGET miles)
+  get_target_property(MILES_TYPE miles TYPE)
+  if(MILES_TYPE STREQUAL "STATIC_LIBRARY")
+    target_sources(miles PRIVATE $<TARGET_OBJECTS:miles_spatial>)
+    target_compile_definitions(miles PRIVATE PIRATES_MILES_APPLE_SPATIAL)
+    target_link_libraries(miles PUBLIC "-framework AudioToolbox" "-framework CoreAudio" "-framework CoreFoundation")
+  endif()
+endif()
+
 # Direct3DCreate9: d3d9metal's.
 set(PIRATES_RPATHS @loader_path/lib ${SDL3_PREFIX}/lib ${CMAKE_CURRENT_BINARY_DIR}/d3d9metal)
 add_subdirectory(d3d9metal)

@@ -4,6 +4,11 @@
 
 #include "audio/AudioControl.h"
 #include "audio/AudioDefines.h"
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
+#include <miles_ext.h>
+
+#include "audio/AudioDriver.h"
+#endif
 #include "audio/SharedSoundData.h"
 #include "core/AssetIndex.h"
 #include "platform/WinMain.h"
@@ -64,6 +69,45 @@ static void ReleaseContextVector(std::vector<int>& contexts) {
     std::vector<int>().swap(contexts);
 }
 
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
+// The reverb of the headphone audio (macOS) per scene: the room of the spatial back end's reverb and how much of what
+// the scene's sounds send reaches it (a sound's own send is in Sound.cpp and Sound3D.cpp, and the level it sends at is
+// that times this amount). A scene not here has no room (the open sea, ship battles, ramparts, land battles, decks).
+// The room is the top of the scene stack's, never the loaded sound contexts'.
+struct SceneReverb {
+    int scene;  // eAudioScene
+    int room;   // MilesRoom
+    float amount;
+};
+
+static const SceneReverb s_sceneReverbs[] = {
+    {AS_Town, MILES_ROOM_MediumChamber, 0.10f},      // the town sneak
+    {AS_DuelPool0, MILES_ROOM_MediumChamber, 0.15f},  // the courtyard
+    {AS_DuelPool1, MILES_ROOM_MediumChamber, 0.15f},  // the fountain
+    {AS_DuelTavern, MILES_ROOM_MediumRoom, 0.25f},
+    {AS_Dance, MILES_ROOM_MediumHall, 0.15f},
+    {AS_Carib, MILES_ROOM_LargeRoom, 0.05f},
+    {AS_Mansion, MILES_ROOM_MediumHall, 0.15f},
+    {AS_Tavern, MILES_ROOM_MediumRoom, 0.25f},
+    {AS_Opening, MILES_ROOM_MediumRoom, 0.25f},
+};
+
+static void ApplySceneReverb(const std::vector<int>& scenes) {
+    int room = -1;
+    float amount = 0.0f;
+    if (g_headphoneAudio != HEADPHONE_AUDIO_Off && !scenes.empty()) {
+        for (const SceneReverb& row : s_sceneReverbs) {
+            if (row.scene == scenes.back()) {
+                room = row.room;
+                amount = row.amount;
+                break;
+            }
+        }
+    }
+    MilesSetHeadphoneRoom(room, amount);
+}
+#endif
+
 // The sound handles the game keeps for the whole session; Init forgets them, Shutdown stops them.
 static __forceinline void PostSessionSoundCommand(AudioQueue& queue, int type, Sound2D** handle) {
     AudioCommand command;
@@ -88,6 +132,9 @@ AudioManager::~AudioManager() {
 bool AudioManager::Init() {
     ReleaseContextVector(m_loadedContexts);
     ReleaseContextVector(m_scenes);
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
+    ApplySceneReverb(m_scenes);
+#endif
     m_paused = false;
     m_unused274D = false;
     m_musicStarted = false;
@@ -206,6 +253,9 @@ void AudioManager::PushScene(int scene) {
         Sleep(AUDIO_QUEUE_POLL_MS);
     }
     m_scenes.push_back(scene);
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
+    ApplySceneReverb(m_scenes);
+#endif
     int context = GetSceneSoundContext(scene);
     if (context != -1) {
         g_audioManager.UnloadSoundContexts(g_audioSystem.m_contextMasks[SC_Generic], NULL);
@@ -226,6 +276,9 @@ void AudioManager::PopScene(int scene) {
     if (!m_scenes.empty()) {
         m_scenes.pop_back();
     }
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
+    ApplySceneReverb(m_scenes);
+#endif
     if (GetSceneSoundContext(scene) != -1) {
         g_audioManager.UnloadSoundContexts(g_audioSystem.m_contextMasks[SC_Generic], NULL);
 #ifdef PIRATES_BUGFIX
@@ -339,6 +392,11 @@ void AudioManager::PlayStreamed2D(bool queued, int script, int volume, int pan, 
         g_audioSystem.m_startPosition = -2;
     } else {
         *handle = sound;
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
+        // The streamed 2D sound is the scene music's channel (PrepareMusic): the narration, a leader's speech, the
+        // stingers and the jail's bed come this way, and the headphone audio leaves all of it on the stereo bypass, dry.
+        sound->SetHeadphoneDry();
+#endif
         if (fadeIn > 0.0f) {
             sound->FadeIn(fadeIn, -1.0f, 0.0f, -1.0f);
         }

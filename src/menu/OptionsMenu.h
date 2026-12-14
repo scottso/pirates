@@ -44,6 +44,10 @@ enum eOptionRow {
     OPT_SoundVolume,
     OPT_DanceMusicVolume,
     OPT_3DSoundDriver,
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
+    OPT_HeadphoneAudio,       // audio/AudioDriver.h's g_headphoneAudio, a choice; the next start. Shown only where
+                              // the audio has a 3D back end (MilesHeadphoneAudioAvailable)
+#endif
     OPT_ExitAudioSettings,
 #ifdef PIRATES_MODERN
     // The Challenge settings (game/Challenge.h), on two pages: headings (IsOptionHeading), check boxes and choices
