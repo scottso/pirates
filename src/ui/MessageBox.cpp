@@ -25,6 +25,9 @@
 #include "render/Widescreen.h"
 #include "sailing/WorldLocations.h"
 #include "ui/FFont.h"
+#if __has_include("build_version.h")
+#include "build_version.h"
+#endif
 #if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
 #include "platform/SdlHost.h"
 #endif
@@ -856,6 +859,15 @@ int ShowMessageBox(int x, int y, const char* image, unsigned int disabledOptions
                         s_copyrightTextSize, s_copyrightColour, HUD_ALIGN_WRAP | HUD_ALIGN_CENTRED,
                         s_copyrightWrapWidth, 0);
             String version;
+#ifdef PIRATES_MODERN
+#ifdef PIRATES_VERSION_LABEL
+            // The fork's extras build says so after the version (empty label: the line is unchanged).
+            if (PIRATES_VERSION_LABEL[0] != '\0') {
+                version.Format(g_app.m_version.major < 1 ? "Beta Version %s (%s)\n" : "Version %s (%s)\n",
+                               g_versionText.m_chars, PIRATES_VERSION_LABEL);
+            } else
+#endif
+#endif
             version.Format(g_app.m_version.major < 1 ? "Beta Version %s\n" : "Version %s\n",
                            g_versionText.m_chars);
             g_hudTextSize = s_copyrightTextSize;
