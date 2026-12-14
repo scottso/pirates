@@ -51,11 +51,15 @@ const HPROVIDER NO_3D_PROVIDER = (HPROVIDER)-1;
 // Config.ini's [Modern] HeadphoneAudio: how the 3D sounds are rendered (linux/miles/include/miles_ext.h).
 enum eHeadphoneAudio {
     HEADPHONE_AUDIO_Off,        // the plain stereo pan, the original's
-    HEADPHONE_AUDIO_Best,       // the best 3D back end the platform has
-    HEADPHONE_AUDIO_HrtfOnly,   // our own HRTF only, where there is one
+    HEADPHONE_AUDIO_Best,       // the best 3D back end the platform has (macOS: Apple Spatial Audio, else our HRTF)
+    HEADPHONE_AUDIO_HrtfOnly,   // our own HRTF (software, on the stereo output), whatever else there is
     HEADPHONE_AUDIO_COUNT,
 };
 extern int g_headphoneAudio;
+// What the Options row shows for a mode, and the mode its click selects next. On Linux the row is Off / On (the HRTF);
+// on macOS Off / Apple Spatial / HRTF (just Off / HRTF where the Apple back end is not there).
+const char* GetHeadphoneAudioName(int mode);
+int NextHeadphoneAudio(int mode);
 #endif
 
 // One of the driver's Miles handles and whether it is free to hand out.

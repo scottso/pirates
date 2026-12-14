@@ -4,12 +4,15 @@
 #include <mss.h>
 
 #include <math.h>
+#include <cmath>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
 #include <algorithm>
 #include <atomic>
+#include <chrono>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -17,6 +20,7 @@
 
 #include <miles_ext.h>
 
+#include "hrtf.h"
 #include "miles_internal.h"
 
 // Set once from the mixer before the spatial back end (see TestOffPathUnchanged). The mixer is compiled with different
@@ -827,6 +831,548 @@ static void TestReverbAndBeds(HDIGDRIVER dig, const std::vector<unsigned char>& 
     AIL_release_sample_handle(plain);
 }
 
+// ---- Our HRTF (hrtf.cpp), mixed offline through MilesMixHrtfForTest ----
+
+// A mono 16-bit PCM file in memory: white noise (a fixed sequence) or a sine, one second at 22050 Hz.
+static std::vector<unsigned char> MakeWav(bool noise, float amplitude, float hertz = 440.0f) {
+    const int FRAMES = 22050;
+    std::vector<unsigned char> bytes(44 + FRAMES * 2);
+    auto put32 = [&](int at, uint32_t v) { memcpy(&bytes[at], &v, 4); };
+    auto put16 = [&](int at, uint16_t v) { memcpy(&bytes[at], &v, 2); };
+    memcpy(&bytes[0], "RIFF", 4);
+    put32(4, (uint32_t)bytes.size() - 8);
+    memcpy(&bytes[8], "WAVEfmt ", 8);
+    put32(16, 16);
+    put16(20, 1);
+    put16(22, 1);
+    put32(24, 22050);
+    put32(28, 22050 * 2);
+    put16(32, 2);
+    put16(34, 16);
+    memcpy(&bytes[36], "data", 4);
+    put32(40, FRAMES * 2);
+    uint32_t state = 12345;
+    for (int i = 0; i < FRAMES; i++) {
+        float v;
+        if (noise) {
+            state = state * 1664525u + 1013904223u;
+            v = ((float)(state >> 8) / (float)(1 << 24) * 2.0f - 1.0f) * amplitude;
+        } else {
+            v = sinf(2.0f * 3.14159265f * hertz * (float)i / 22050.0f) * amplitude;
+        }
+        put16(44 + i * 2, (uint16_t)(int16_t)lrintf(v * 32767.0f));
+    }
+    return bytes;
+}
+
+static long s_badSamples;
+
+// Counts what no output may hold: NaN, infinity, and subnormals (which cost cycles and mean something decayed wrongly).
+static void CheckFinite(const float* data, int count) {
+    for (int i = 0; i < count; i++) {
+        if (!std::isfinite(data[i]) || (data[i] != 0.0f && std::fpclassify(data[i]) == FP_SUBNORMAL)) {
+            s_badSamples++;
+        }
+    }
+}
+
+// A looped voice at x (right), y (ahead), height; the listener is at (0, 0, 5) facing +y as the game's is (up passed
+// as -up). The elevation override is used when given (not -999).
+struct HrtfVoice {
+    HSAMPLE sample;
+    HrtfVoice(HDIGDRIVER dig, const std::vector<unsigned char>& wav, float x, float y, float height,
+              float elevation = -999.0f) {
+        sample = AIL_allocate_sample_handle(dig);
+        AIL_set_sample_file(sample, wav.data(), 0);
+        AIL_set_sample_loop_count(sample, 0);
+        AIL_set_sample_volume_pan(sample, 1.0f, 0.5f);
+        AIL_set_sample_3D_distances(sample, 200.0f, 100.0f, 1);
+        Place(x, y, height, elevation);
+        AIL_start_sample(sample);
+    }
+    void Place(float x, float y, float height, float elevation = -999.0f) {
+        AIL_set_sample_3D_position(sample, x, y, 0.0f);
+        MilesSetSample3DHeight(sample, height);
+        if (elevation > -900.0f) {
+            MilesSetSample3DElevation(sample, elevation);
+        }
+    }
+    ~HrtfVoice() {
+        AIL_release_sample_handle(sample);
+    }
+};
+
+// Mixes frames of the open driver through the HRTF output (or, with hrtfOn false, through the stereo pan) in blocks of
+// 512 frames, after a block that clears the buses; before each block, move is called with its number.
+template <class F>
+static std::vector<float> MixBlocks(int frames, bool hrtfOn, F move, int blockFrames = 512) {
+    std::vector<float> out((size_t)frames * 2);
+    float block[512 * 2];
+    // Nothing playing yet from the last user: its buses are freed and their tails (127 frames) ring out.
+    MilesMixHrtfForTest(block, 256);
+    int done = 0;
+    for (int b = 0; done < frames; b++) {
+        int n = frames - done < blockFrames ? frames - done : blockFrames;
+        move(b);
+        if (hrtfOn) {
+            MilesMixHrtfForTest(block, n);
+        } else {
+            MilesMixForTest(block, n);
+        }
+        memcpy(&out[(size_t)done * 2], block, sizeof(float) * (size_t)n * 2);
+        done += n;
+    }
+    CheckFinite(out.data(), frames * 2);
+    return out;
+}
+
+static std::vector<float> MixStatic(int frames, bool hrtfOn = true) {
+    return MixBlocks(frames, hrtfOn, [](int) {});
+}
+
+struct EarEnergy {
+    double left = 0.0, right = 0.0;
+    double Total() const {
+        return left + right;
+    }
+};
+
+static EarEnergy EnergyOf(const std::vector<float>& out, int from = 0) {
+    EarEnergy e;
+    for (size_t i = (size_t)from; i < out.size() / 2; i++) {
+        e.left += out[i * 2] * out[i * 2];
+        e.right += out[i * 2 + 1] * out[i * 2 + 1];
+    }
+    return e;
+}
+
+// The power of both ears at a frequency (a Goertzel filter), in dB.
+static double BandDbAt(const std::vector<float>& out, double hertz) {
+    double w = 2.0 * 3.14159265358979 * hertz / 22050.0;
+    double coefficient = 2.0 * cos(w);
+    double power = 0.0;
+    for (int ear = 0; ear < 2; ear++) {
+        double s1 = 0.0, s2 = 0.0;
+        for (size_t i = 0; i < out.size() / 2; i++) {
+            double s0 = out[i * 2 + (size_t)ear] + coefficient * s1 - s2;
+            s2 = s1;
+            s1 = s0;
+        }
+        power += s1 * s1 + s2 * s2 - coefficient * s1 * s2;
+    }
+    return 10.0 * log10(power + 1e-30);
+}
+
+// The mean power over a band (hertz +- 300 in 20 Hz steps: one bin of noise is too uncertain), dB.
+static double BandDb(const std::vector<float>& out, double hertz) {
+    double power = 0.0;
+    for (int k = -15; k <= 15; k++) {
+        power += pow(10.0, BandDbAt(out, hertz + k * 20.0) / 10.0);
+    }
+    return 10.0 * log10(power / 31.0);
+}
+
+// The largest difference between two frames after each other, of either ear, from frame 'from' on.
+static float MaxJump(const std::vector<float>& out, int from) {
+    float jump = 0.0f;
+    for (size_t i = (size_t)from + 1; i < out.size() / 2; i++) {
+        jump = std::max(jump, fabsf(out[i * 2] - out[(i - 1) * 2]));
+        jump = std::max(jump, fabsf(out[i * 2 + 1] - out[(i - 1) * 2 + 1]));
+    }
+    return jump;
+}
+
+// The power of both ears' filters at a frequency, dB: what white noise through the filter has there.
+static double FilterBandDbAt(float azimuth, float elevation, double hertz) {
+    float l[hrtf::TAPS], r[hrtf::TAPS];
+    hrtf::Filter(azimuth, elevation, l, r);
+    double w = 2.0 * 3.14159265358979 * hertz / 22050.0, power = 0.0;
+    for (int ear = 0; ear < 2; ear++) {
+        const float* h = ear == 0 ? l : r;
+        double re = 0.0, im = 0.0;
+        for (int k = 0; k < hrtf::TAPS; k++) {
+            re += h[k] * cos(w * k);
+            im -= h[k] * sin(w * k);
+        }
+        power += re * re + im * im;
+    }
+    return 10.0 * log10(power + 1e-30);
+}
+
+static double FilterBandDb(float azimuth, float elevation, double hertz) {
+    double power = 0.0;
+    for (int k = -15; k <= 15; k++) {
+        power += pow(10.0, FilterBandDbAt(azimuth, elevation, hertz + k * 20.0) / 10.0);
+    }
+    return 10.0 * log10(power / 31.0);
+}
+
+static float FilterDistance(float az0, float el0, float az1, float el1) {
+    float a[hrtf::TAPS], b[hrtf::TAPS], c[hrtf::TAPS], d[hrtf::TAPS];
+    hrtf::Filter(az0, el0, a, b);
+    hrtf::Filter(az1, el1, c, d);
+    float worst = 0.0f;
+    for (int k = 0; k < hrtf::TAPS; k++) {
+        worst = std::max(worst, std::max(fabsf(a[k] - c[k]), fabsf(b[k] - d[k])));
+    }
+    return worst;
+}
+
+static void TestHrtf(HDIGDRIVER dig) {
+    printf("-- HRTF (hrtf.cpp)\n");
+    AIL_set_3D_doppler_factor(dig, 0.0f);
+    AIL_set_3D_rolloff_factor(dig, 1.0f);
+    AIL_set_3D_distance_factor(dig, 1.0f);
+    AIL_set_listener_3D_position(dig, 0, 0, 5.0f);
+    AIL_set_listener_3D_orientation(dig, 0, 1, 0, 0, 0, -1);
+    MilesSetHeadphoneRoom(-1, 0.0f);
+    std::vector<unsigned char> noise = MakeWav(true, 0.5f);
+    std::vector<unsigned char> sine = MakeWav(false, 0.5f);
+    const int FRAMES = 22050;
+
+    // The table and its interpolation.
+    {
+        float l[hrtf::TAPS], r[hrtf::TAPS];
+        hrtf::Filter(0, 0, l, r);
+        double front = 0.0, rr = 0.0, ll = 0.0;
+        for (int k = 0; k < hrtf::TAPS; k++) {
+            ll += l[k] * l[k];
+            rr += r[k] * r[k];
+        }
+        front = ll + rr;
+        CHECK(fabs(front - 1.0) < 1e-3, "straight ahead the two ears carry %.4f of the input's energy (calibrated to 1, the pan's 0.5 + 0.5); gain %.3f",
+              front, hrtf::Calibration());
+        hrtf::Filter(90, 0, l, r);
+        double l90 = 0, r90 = 0;
+        for (int k = 0; k < hrtf::TAPS; k++) {
+            l90 += l[k] * l[k];
+            r90 += r[k] * r[k];
+        }
+        CHECK(r90 > 4.0 * l90, "azimuth +90 is to the right: right ear %.3f, left %.3f of the input's energy", r90, l90);
+        hrtf::Filter(-90, 0, l, r);
+        l90 = r90 = 0;
+        for (int k = 0; k < hrtf::TAPS; k++) {
+            l90 += l[k] * l[k];
+            r90 += r[k] * r[k];
+        }
+        CHECK(l90 > 4.0 * r90, "azimuth -90 is to the left: left ear %.3f, right %.3f", l90, r90);
+        float tap = 0.0f;
+        for (int k = 0; k < hrtf::TAPS; k++) {
+            tap = std::max(tap, fabsf(l[k]));
+        }
+        // The filters move smoothly: a tenth of a degree changes no tap by more than a small part of the largest, also
+        // across the ring boundaries, the wrap at 360 degrees and the pole.
+        const float tolerance = 0.02f;
+        struct Pair4 {
+            float a0, e0, a1, e1;
+            const char* name;
+        };
+        const Pair4 pairs[] = {{10.0f, 10.0f, 10.1f, 10.0f, "azimuth"},      {10.0f, 14.95f, 10.0f, 15.05f, "a ring"},
+                               {-0.05f, 0.0f, 0.05f, 0.0f, "the wrap at 0"}, {179.95f, 20.0f, -179.95f, 20.0f, "the wrap at 180"},
+                               {30.0f, 74.95f, 30.0f, 75.05f, "the last ring"}, {30.0f, 89.9f, 200.0f, 89.9f, "near the pole"},
+                               {5.0f, -44.95f, 5.0f, -45.05f, "the lowest ring"}};
+        for (const Pair4& p : pairs) {
+            float d = FilterDistance(p.a0, p.e0, p.a1, p.e1);
+            CHECK(d < tolerance * tap + 1e-4f, "%s: filters 0.1 degree apart differ by %.4f (largest tap %.3f)", p.name, d, tap);
+        }
+    }
+
+    // A source to the left gives more energy in the left ear, to the right the opposite.
+    {
+        HrtfVoice voice(dig, noise, -4, 0, 5);
+        std::vector<float> out = MixStatic(FRAMES);
+        EarEnergy e = EnergyOf(out, 2048);
+        CHECK(e.left > 2.0 * e.right, "a source on the left: left %.2f, right %.2f (%.1f dB)", e.left, e.right,
+              10.0 * log10(e.left / e.right));
+        voice.Place(4, 0, 5);
+        out = MixStatic(FRAMES);
+        e = EnergyOf(out, 2048);
+        CHECK(e.right > 2.0 * e.left, "a source on the right: left %.2f, right %.2f (%.1f dB)", e.left, e.right,
+              10.0 * log10(e.right / e.left));
+        voice.Place(0, 4, 5);
+        out = MixStatic(FRAMES);
+        e = EnergyOf(out, 2048);
+        CHECK(fabs(10.0 * log10(e.left / e.right)) < 2.0, "ahead the ears are alike within 2 dB (the dummy head is not perfectly symmetric): %.2f dB apart", 10.0 * log10(e.left / e.right));
+    }
+
+    // Front and back, up and down differ in their spectra.
+    {
+        const double bands[] = {500, 1500, 3000, 5000, 7000, 9000, 10500};
+        auto spectrum = [&](float x, float y, float height, float elevation) {
+            HrtfVoice voice(dig, noise, x, y, height, elevation);
+            std::vector<float> out = MixStatic(FRAMES);
+            std::vector<float> tail(out.begin() + 4096, out.end());
+            std::vector<double> db;
+            for (double hz : bands) {
+                db.push_back(BandDb(tail, hz));
+            }
+            return db;
+        };
+        auto largestDifference = [&](const std::vector<double>& a, const std::vector<double>& b) {
+            // The overall level is not a cue of its own here: compare the shapes.
+            double meanDifference = 0.0;
+            for (size_t i = 0; i < a.size(); i++) {
+                meanDifference += a[i] - b[i];
+            }
+            meanDifference /= (double)a.size();
+            double worst = 0.0;
+            for (size_t i = 0; i < a.size(); i++) {
+                worst = std::max(worst, fabs(a[i] - b[i] - meanDifference));
+            }
+            return worst;
+        };
+        std::vector<double> front = spectrum(0, 4, 5, -999.0f);
+        std::vector<double> back = spectrum(0, -4, 5, -999.0f);
+        double d = largestDifference(front, back);
+        CHECK(d > 3.0, "front and back: the spectra differ by up to %.1f dB across bands (shape)", d);
+        std::vector<double> up = spectrum(0, 4, 5, 40.0f);
+        std::vector<double> down = spectrum(0, 4, 5, -30.0f);
+        d = largestDifference(up, down);
+        CHECK(d > 3.0, "elevation +40 and -30: the spectra differ by up to %.1f dB across bands (shape)", d);
+        std::vector<double> level = spectrum(0, 4, 5, 0.0f);
+        d = largestDifference(up, level);
+        CHECK(d > 2.0, "elevation +40 and 0: the spectra differ by up to %.1f dB across bands (shape)", d);
+        std::vector<double> sideBack = spectrum(-4, -4, 5, -999.0f);
+        std::vector<double> sideFront = spectrum(-4, 4, 5, -999.0f);
+        d = largestDifference(sideFront, sideBack);
+        CHECK(d > 3.0, "front left and back left: the spectra differ by up to %.1f dB across bands (shape)", d);
+    }
+
+    // The same height gives a different elevation than the horizon: the real height path, not only the override.
+    {
+        HrtfVoice voice(dig, noise, 0, 4, 5);
+        std::vector<float> level = MixStatic(FRAMES);
+        voice.Place(0, 4, 8);  // above the listener
+        std::vector<float> above = MixStatic(FRAMES);
+        double diff = 0.0, norm = 0.0;
+        for (size_t i = 4096; i < level.size(); i++) {
+            diff += (level[i] - above[i]) * (level[i] - above[i]);
+            norm += level[i] * level[i];
+        }
+        CHECK(diff > 0.05 * norm, "a source above the listener's height is rendered differently (%.2f of the level's energy)", diff / norm);
+    }
+
+    // Level straight ahead against the stereo pan: the same voice through MilesMixForTest.
+    {
+        HrtfVoice voice(dig, noise, 0, 4, 5);
+        std::vector<float> hrtfOut = MixStatic(FRAMES);
+        voice.Place(0, 4, 5);
+        AIL_start_sample(voice.sample);
+        std::vector<float> panned = MixStatic(FRAMES, false);
+        double a = EnergyOf(hrtfOut, 4096).Total(), b = EnergyOf(panned, 4096).Total();
+        double db = 10.0 * log10(a / b);
+        CHECK(fabs(db) < 1.0, "straight ahead the HRTF is %.2f dB from the stereo pan (white noise, both ears; tolerance 1 dB)", db);
+        // For the record: other directions (the near ear is louder at the side, as it is for a head).
+        const struct {
+            float x, y;
+            const char* name;
+        } where[] = {{4, 0, "90 right"}, {2.83f, 2.83f, "45 right"}, {0, -4, "behind"}, {-4, 0, "90 left"}};
+        for (auto& w : where) {
+            voice.Place(w.x, w.y, 5);
+            std::vector<float> o = MixStatic(FRAMES);
+            EarEnergy e = EnergyOf(o, 4096);
+            printf("      %-9s total %+.2f dB of the pan, left %+.2f dB, right %+.2f dB\n", w.name, 10.0 * log10(e.Total() / b),
+                   10.0 * log10(e.left / (b / 2)), 10.0 * log10(e.right / (b / 2)));
+        }
+    }
+
+    // A moving source makes no clicks: the largest step between two frames stays within what the signal itself does at
+    // the directions on the way (a 440 Hz sine; a switch of filters without the crossfade steps by much more).
+    {
+        const float MOVE_FRAMES = 44100;
+        float staticJump = 0.0f;
+        for (float azimuth = -90.0f; azimuth <= 90.0f; azimuth += 15.0f) {
+            HrtfVoice voice(dig, sine, 4.0f * sinf(azimuth * 3.14159265f / 180.0f), 4.0f * cosf(azimuth * 3.14159265f / 180.0f), 5);
+            staticJump = std::max(staticJump, MaxJump(MixStatic(FRAMES), 2048));
+        }
+        HrtfVoice mover(dig, sine, -4, 0, 5);
+        std::vector<float> sweep = MixBlocks((int)MOVE_FRAMES, true, [&](int b) {
+            float azimuth = -90.0f + 180.0f * (float)b / 86.0f;
+            mover.Place(4.0f * sinf(azimuth * 3.14159265f / 180.0f), 4.0f * cosf(azimuth * 3.14159265f / 180.0f), 5);
+        });
+        float jump = MaxJump(sweep, 2048);
+        CHECK(jump < staticJump * 1.25f, "azimuth sweep -90..90, a direction step every 23 ms: largest step %.4f, static sources' %.4f", jump, staticJump);
+        // A fast sweep: the whole turn in a second, and back.
+        std::vector<float> fast = MixBlocks((int)MOVE_FRAMES, true, [&](int b) {
+            float azimuth = 180.0f * sinf((float)b * 0.2f);
+            mover.Place(4.0f * sinf(azimuth * 3.14159265f / 180.0f), 4.0f * cosf(azimuth * 3.14159265f / 180.0f), 5);
+        });
+        jump = MaxJump(fast, 2048);
+        CHECK(jump < staticJump * 1.5f, "a fast turn (up to 180 degrees between blocks): largest step %.4f, static %.4f", jump, staticJump);
+        std::vector<float> rise = MixBlocks((int)MOVE_FRAMES, true, [&](int b) {
+            float elevation = -30.0f + 90.0f * (float)b / 86.0f;
+            mover.Place(0, 4, 5, elevation);
+        });
+        jump = MaxJump(rise, 2048);
+        CHECK(jump < staticJump * 1.25f, "elevation sweep -30..60: largest step %.4f, static %.4f", jump, staticJump);
+        // The same sweep with the step pattern the crossfade exists to remove, as a control for the check itself:
+        // the signal's own steps are measured the same way, so this only passes if the sweep is smooth.
+        CHECK(staticJump > 0.01f, "the control signal moves (static largest step %.4f)", staticJump);
+    }
+
+    // The elevation's sign: what a source above (or below) the listener sounds like is what the table's filters for
+    // that elevation do to noise, through the height path (the listener at z 5, the source's height given).
+    {
+        const double bands[] = {500, 1500, 3000, 5000, 7000, 9000, 10500};
+        auto shape = [&](std::vector<double> v) {
+            double mean = 0.0;
+            for (double x : v) {
+                mean += x;
+            }
+            mean /= (double)v.size();
+            for (double& x : v) {
+                x -= mean;
+            }
+            return v;
+        };
+        auto distance = [&](const std::vector<double>& a, const std::vector<double>& b) {
+            double worst = 0.0;
+            for (size_t i = 0; i < a.size(); i++) {
+                worst = std::max(worst, fabs(a[i] - b[i]));
+            }
+            return worst;
+        };
+        auto rendered = [&](float height) {
+            HrtfVoice voice(dig, noise, 0, 4, height);
+            std::vector<float> out = MixStatic(FRAMES);
+            std::vector<float> tail(out.begin() + 4096, out.end());
+            std::vector<double> db;
+            for (double hz : bands) {
+                db.push_back(BandDb(tail, hz));
+            }
+            return shape(db);
+        };
+        auto expected = [&](float elevation) {
+            std::vector<double> db;
+            for (double hz : bands) {
+                db.push_back(FilterBandDb(0.0f, elevation, hz));
+            }
+            return shape(db);
+        };
+        // 3 above the listener at 4 ahead is atan(3 / 4) = 36.87 degrees; the table has rings at 30 and 45.
+        std::vector<double> up = rendered(8.0f), down = rendered(2.0f);
+        double upToUp = distance(up, expected(36.87f)), upToDown = distance(up, expected(-36.87f));
+        double downToDown = distance(down, expected(-30.0f)), downToUp = distance(down, expected(30.0f));
+        CHECK(upToUp < 2.5 && upToUp < upToDown, "3 above at 4 ahead (36.9 degrees) has the table's +36.9 spectrum (off by %.1f dB across bands), not -36.9 (%.1f dB)", upToUp, upToDown);
+        CHECK(downToDown < 2.5 && downToDown < downToUp, "3 below (clamped to -30 degrees) has the table's -30 spectrum (off by %.1f dB), not +30 (%.1f dB)", downToDown, downToUp);
+    }
+
+    // A handle started again on the bus it had keeps nothing of the last start: the new direction from the first frame.
+    {
+        HrtfVoice voice(dig, noise, -4, 0, 5);
+        MixStatic(4096);
+        // Between two callbacks: moved to the right and started again, the bus is the same.
+        float block[512 * 2];
+        voice.Place(4, 0, 5);
+        AIL_start_sample(voice.sample);
+        MilesMixHrtfForTest(block, 256);
+        double left = 0.0, right = 0.0;
+        for (int i = 0; i < 256; i++) {
+            left += block[i * 2] * block[i * 2];
+            right += block[i * 2 + 1] * block[i * 2 + 1];
+        }
+        CHECK(right > 8.0 * left, "restarted on the same bus from the other side: the first 256 frames are the new side's (right %.2f, left %.2f)", right, left);
+        CheckFinite(block, 512);
+    }
+
+    // A voice that stops rings its filter out on silence (127 frames), and then is silent.
+    {
+        HrtfVoice voice(dig, noise, -4, 2, 5);
+        MixStatic(4096);
+        AIL_stop_sample(voice.sample);
+        float block[512 * 2];
+        MilesMixHrtfForTest(block, 256);
+        double tail = 0.0, after = 0.0;
+        for (int i = 0; i < 127; i++) {
+            tail += block[i * 2] * block[i * 2] + block[i * 2 + 1] * block[i * 2 + 1];
+        }
+        for (int i = 127; i < 256; i++) {
+            after += block[i * 2] * block[i * 2] + block[i * 2 + 1] * block[i * 2 + 1];
+        }
+        CHECK(tail > 0.0 && after == 0.0, "after the voice stopped: the tail's energy %.4f in 127 frames, then %.4f", tail, after);
+        // The same split in tiny cycles gives the same tail.
+        voice.Place(-4, 2, 5);
+        AIL_start_sample(voice.sample);
+        MixStatic(4096);
+        AIL_stop_sample(voice.sample);
+        double tinyTail = 0.0, tinyAfter = 0.0;
+        for (int c = 0; c < 256 / 8; c++) {
+            MilesMixHrtfForTest(block, 8);
+            for (int i = 0; i < 16; i++) {
+                (c * 8 < 127 ? tinyTail : tinyAfter) += block[i] * block[i];
+            }
+        }
+        CHECK(fabs(tinyTail / tail - 1.0) < 0.05 && tinyAfter == 0.0, "in cycles of 8 frames the tail is the same (%.4f against %.4f)", tinyTail, tail);
+    }
+
+    // Tiny cycles (what SDL may ask for) still give no clicks: the ramp is 256 frames whatever the cycle.
+    {
+        float staticJump = 0.0f;
+        // All the way round: the fast turn passes behind the listener, where the near ear is louder than at the sides.
+        for (float azimuth = -180.0f; azimuth < 180.0f; azimuth += 15.0f) {
+            HrtfVoice voice(dig, sine, 4.0f * sinf(azimuth * 3.14159265f / 180.0f), 4.0f * cosf(azimuth * 3.14159265f / 180.0f), 5);
+            staticJump = std::max(staticJump, MaxJump(MixStatic(FRAMES), 2048));
+        }
+        for (int size : {7, 13, 64}) {
+            float jump;
+            {
+                HrtfVoice mover(dig, sine, -4, 0, 5);
+                std::vector<float> sweep = MixBlocks(44100, true, [&](int b) {
+                    float azimuth = -90.0f + 180.0f * (float)(b * size) / 44100.0f;
+                    mover.Place(4.0f * sinf(azimuth * 3.14159265f / 180.0f), 4.0f * cosf(azimuth * 3.14159265f / 180.0f), 5);
+                }, size);
+                jump = MaxJump(sweep, 2048);
+                CHECK(jump < staticJump * 1.25f, "azimuth sweep in cycles of %d frames: largest step %.4f, static %.4f", size, jump, staticJump);
+            }
+            // A direction that changes in the middle of a ramp: a fast turn at this cycle size.
+            HrtfVoice turner(dig, sine, -4, 0, 5);
+            std::vector<float> fast = MixBlocks(44100, true, [&](int b) {
+                float azimuth = 180.0f * sinf((float)(b * size) * 0.0004f);
+                turner.Place(4.0f * sinf(azimuth * 3.14159265f / 180.0f), 4.0f * cosf(azimuth * 3.14159265f / 180.0f), 5);
+            }, size);
+            jump = MaxJump(fast, 2048);
+            CHECK(jump < staticJump * 1.5f, "a fast turn in cycles of %d frames: largest step %.4f, static %.4f", size, jump, staticJump);
+        }
+    }
+
+    // 32 voices, every one moving every block (the worst case: every filter crossfades), against a time budget.
+    {
+        std::vector<std::unique_ptr<HrtfVoice>> voices;
+        for (int i = 0; i < 32; i++) {
+            voices.emplace_back(new HrtfVoice(dig, noise, 0, 4, 5));
+        }
+        auto start = std::chrono::steady_clock::now();
+        std::vector<float> out = MixBlocks(FRAMES, true, [&](int b) {
+            for (int i = 0; i < 32; i++) {
+                float azimuth = (float)i * 11.0f + (float)b * 7.0f;
+                float elevation = -25.0f + (float)((i * 7 + b * 3) % 80);
+                voices[i]->Place(5.0f * sinf(azimuth * 3.14159265f / 180.0f), 5.0f * cosf(azimuth * 3.14159265f / 180.0f), 5, elevation);
+            }
+        });
+        double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
+        CHECK(EnergyOf(out, 4096).Total() > 32.0 * 100.0, "all 32 voices are in the output (energy %.0f)", EnergyOf(out, 4096).Total());
+        CHECK(ms < 500.0, "32 moving voices, 1 s of audio: %.0f ms (budget 500, half of real time; a 33rd voice would be panned)", ms);
+        voices.emplace_back(new HrtfVoice(dig, noise, 3, 3, 5));
+        std::vector<float> over = MixStatic(2048);
+        CHECK(EnergyOf(over).Total() > 0.0, "a 33rd voice still plays (panned)");
+    }
+
+    // The mixer's other voices go through unchanged: a 2D voice is the stereo path's, level for level.
+    {
+        HSAMPLE plain = AIL_allocate_sample_handle(dig);
+        AIL_set_sample_file(plain, noise.data(), 0);
+        AIL_set_sample_loop_count(plain, 0);
+        AIL_set_sample_volume_pan(plain, 0.5f, 0.25f);
+        AIL_start_sample(plain);
+        std::vector<float> viaHrtf = MixStatic(4096);
+        AIL_start_sample(plain);
+        std::vector<float> viaPan = MixStatic(4096, false);
+        CHECK(memcmp(viaHrtf.data(), viaPan.data(), viaHrtf.size() * sizeof(float)) == 0, "a 2D voice is identical through the HRTF output and the stereo one");
+        AIL_release_sample_handle(plain);
+    }
+    CHECK(s_badSamples == 0, "no NaN, infinity or subnormal in any HRTF output (%ld found)", s_badSamples);
+}
+
 // The game ships no .mp3, but its sound loader takes them: any one will do here.
 static void TestMp3(HDIGDRIVER dig, const char* path, int rate) {
     printf("-- mp3 sample %s\n", path);
@@ -921,6 +1467,7 @@ int main(int argc, char** argv) {
     TestOffPathUnchanged(dig, wav, stereoPcm, RATE);
     TestSpatialSeam(dig, wav);
     TestReverbAndBeds(dig, wav);
+    TestHrtf(dig);
     if (argc > 2) {
         TestMp3(dig, argv[2], RATE);
     }

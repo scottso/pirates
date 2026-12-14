@@ -5,11 +5,14 @@
 #include <mss.h>
 
 // Headphone audio, Config.ini's [Modern] HeadphoneAudio: 0 the plain stereo pan, 1 the best 3D back end the platform
-// has, 2 our own HRTF only (where there is one; the Apple back end stands in for it until then). Before
-// AIL_open_digital_driver: the back end is chosen as the driver opens.
+// has (macOS: Apple Spatial Audio, our HRTF if that will not open; elsewhere our HRTF), 2 our own HRTF only (software,
+// on the SDL stereo output: no head tracking, no reverb, no beds). Before AIL_open_digital_driver: the back end is
+// chosen as the driver opens. A muted SDL audio driver (dummy, disk) keeps the plain stereo pan whatever the mode.
 void MilesSetHeadphoneMode(int mode);
-// Whether mode 1 would give a 3D back end on this machine (an option row is offered only then).
+// Whether a 3D headphone back end exists here (our HRTF is software: always; the option row is offered when it is).
 bool MilesHeadphoneAudioAvailable();
+// Whether mode 1 means Apple Spatial Audio on this machine (macOS with its components); otherwise it means the HRTF.
+bool MilesAppleSpatialAvailable();
 // A line for the log: the back end the open driver mixes through, with its device where it has one.
 const char* MilesActiveAudioBackend();
 

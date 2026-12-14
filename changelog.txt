@@ -4,6 +4,8 @@ Sid Meier's Pirates! rebuild: everything that differs from the original game (ne
 
 Features
 - macOS: added optional 3D Headphone Audio (Options, Audio Settings, applies at the next start; or `HeadphoneAudio = 1` in `Config.ini`'s `[Modern]` group). The game's 3D sounds are rendered with Apple Spatial Audio on headphones, so you can hear front from back and above from below, and AirPods head tracking works. Sounds the game places at a real height (cannonballs, hits) use it, and gulls, birds, the wake and splashes get a height from a table. Off by default. (game, feature)
+- Linux: added optional 3D Headphone Audio (Options, Audio Settings, applies at the next start; or `HeadphoneAudio = 1` in `Config.ini`'s `[Modern]` group): the game's 3D sounds are rendered for headphones with a built-in HRTF, so you can hear front from back and above from below. Off by default. (game, feature)
+- macOS: 3D Headphone Audio has a second choice, HRTF (`HeadphoneAudio = 2`), the same built-in rendering as on Linux, next to Apple Spatial. (game, feature)
 - macOS: 3D Headphone Audio now adds room reverb in taverns, the mansion, courtyards, towns and the governor's ball (open sea and battles stay dry). (game, feature)
 - macOS: 3D Headphone Audio: wind, surf and tavern ambience now surrounds you and stays put when you turn your head. (game, feature)
 - macOS: 3D Headphone Audio uses your personalized spatial audio ear profile when you have one set up. (game, feature)

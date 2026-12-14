@@ -7,9 +7,10 @@ saved). NOT checked: any sound through the Apple back end (no run opened an audi
 rebuild, the Linux build. The user listened with AirPods Pro 3 on 2026-12-13 and accepted it (head tracking works); it is in the changelog.**
 
 `[Modern] HeadphoneAudio` in `Config.ini`: 0 (default) the stereo mix the game always had; 1 the best 3D back end the
-platform has (macOS: Apple Spatial Audio); 2 our own HRTF only (not written yet: it means 1 on the Mac for now). Options,
-Audio Settings, "3D Headphone Audio" (On/Off): shown only when `MilesHeadphoneAudioAvailable()`, applied at the next
-start because the back end is chosen when the audio driver opens. Linux (no back end yet) never shows the row.
+platform has (macOS: Apple Spatial Audio, our HRTF if that will not open; Linux: our HRTF); 2 our own HRTF (see "Our HRTF"
+below; on the Mac it is the A/B mode). Options, Audio Settings, "3D Headphone Audio": Off / On on Linux, Off / Apple Spatial
+/ HRTF on the Mac (Off / HRTF where the Apple back end is not there); shown whenever `MilesHeadphoneAudioAvailable()`
+(always now: the HRTF is software), applied at the next start because the back end is chosen when the audio driver opens.
 
 ## What it does
 
@@ -27,7 +28,7 @@ start because the back end is chosen when the audio driver opens. Linux (no back
   post-render notify, as the stereo output's clamp does. The whole mix runs on Core Audio's IO thread, so the device buffer
   is raised to at least 1024 frames (best effort, logged when refused). A panned overflow voice (all 32 buses taken) moves
   onto a bus once one frees.
-- **Distance falloff, cones and doppler are the game's** (`Attenuate3D` / `DopplerPitch`, the code the pan uses; the
+- **Distance falloff, cones and doppler are the game's** (`Attenuate3D` / `DopplerPitch`, the split twins of the pan's `Gains3D` arithmetic, which stays verbatim for the stereo path; the
   mixer's own distance is held at its reference; unity gain, a bus carries the same energy as the panned voice, checked
   in `miles_test`). The level still changes with direction, because that is what the HRTF does. Re-measured offline
   (2026-12-13, `macos/tests/audio/miles_spatial_offline.cpp`, the real mixer configuration, white noise, the energy of both
@@ -133,13 +134,84 @@ by the harness (covered by the listening test above): the personalized HRTF with
   personalized check in atomics, and a 20 ms timer on the back end's queue picks them up. A refused room is remembered
   and not asked for again until the device is rebuilt.
 
-## Seams for the HRTF work (PR 2)
+## Our HRTF (Linux mode 1 and 2, macOS mode 2)
+
+**Status: implemented 2026-12-13; accepted by listening 2026-12-13 (macOS, AirPods, mode 2 against mode 1 Apple Spatial: "Listen test sounds good."). Heard on macOS only; Linux hardware and the Steam Deck have not been tried yet.** Checked: the macOS build (0 warnings),
+`miles_test` on macOS and in the Linux container (off-path hash unchanged on both: `a018ab581211e981`, `81ac5bfaf2d9f33d`; all
+the HRTF checks below pass on both), the full Linux build (the container, x86-64 under emulation), a muted headless menu run on
+the Mac with `HeadphoneAudio = 2` (stereo output, the row draws "HRTF"), and a scratch program that opened the real CoreAudio
+device with mode 2 and with mode 1, played a silent moving voice through the audio callback and logged `Software HRTF (SADIE II D1,
+SDL coreaudio)` and the Apple line. NOT checked: the sound itself (no listening yet), a Linux audio device, a Steam Deck.
+
+- **Where it sits.** `linux/miles/src/hrtf.cpp` (plain C++, no platform calls) consumes the same `Block` the Apple back end
+  does: the positioned voices are on the voice buses with their azimuth and elevation (`SpatialDirection`: the listener's
+  frame, the game's real heights, the per-script elevations), at the game's loudness (`Attenuate3D`, cones, doppler: the
+  Apple path's code, the twin of the pan's `Gains3D`, which stays verbatim). `MixHrtf` in `miles.cpp` runs the mix with such a block, convolves every active bus
+  and adds the two ears to the stereo mix (2D voices, streams, the music, the interface and the Bink movies' sound are in
+  it, untouched), clamps, and hands it to the SDL stereo stream as the plain output does. So it works on any SDL audio
+  device and has no head tracking. Stereo 3D sources are downmixed to mono, as for the Apple buses. The 32 voice buses are
+  the limit (a 33rd positioned voice is panned, as on the Apple path): it is the seam's size, shared with the Apple back end.
+- **Data.** SADIE II subject D1 (the Neumann KU100 dummy head), University of York, Apache-2.0: 256-tap, 48 kHz HRIRs
+  (diffuse-field equalised, low-frequency extended and windowed by the authors), from Zenodo record 12092466. The table
+  `linux/miles/third_party/sadie2_d1/hrtf_sadie2_d1_22k.h` is generated once by `convert.py` there (download, md5 check,
+  h5py + scipy; not run at build time): resampled to the mixer's 22050 Hz (`resample_poly` 147/320, no trimming, so the
+  interaural delays stay), padded to 128 taps (118 are non-zero), 9 rings of elevation (-45 to 75 degrees every 15) with
+  80 azimuths each plus the +90 degree pole, 721 directions, int16 with one scale, 0.73 MB of source. The database's azimuths
+  are every whole degree plus 40 extra points a ring, not a regular 0.9 degrees, so each of the 80 is the native point nearest a
+  multiple of 4.5 degrees (never more than 0.5 degrees off). SOFA's azimuth is counter-clockwise (+90 is the left; checked: the
+  left ear is the louder there), ours is positive to the right: the renderer turns it around. The source file is not
+  vendored; the licence text and the Apache 4(b) modification notice (the header's comment) are, and the packages ship the
+  licence (`SADIE-II-LICENSE.txt`: the macOS bundle's `licenses/`, the AppImage's `share/doc/pirates64/`) and list it in
+  `THIRD_PARTY_LINUX.txt` and `THIRD_PARTY_MACOS.txt`.
+- **Rendering.** Per voice, the filter for its direction is the bilinear interpolation of the four nearest measured
+  responses (ring and azimuth; above the last ring toward the pole; below -45 degrees the lowest ring), time-domain
+  FIR convolution in a 16-output tile kernel the compiler vectorises, history of 127 frames per voice bus. A direction that
+  moved by half a degree or more since the filter in use gets a new filter, and the output ramps linearly from the old one
+  to it over a fixed 256 frames (11.6 ms), carried across cycles of any size (a direction that changes mid-ramp starts the
+  next ramp from what the last had reached; two convolutions while ramping, one otherwise), so a moving source never steps.
+  A voice is identified by the start of its sample (`Block::start`, counted by `AIL_start_sample`): a handle started again on
+  the bus it had gets fresh state, not the last sound's filter and history. When a bus stops being used the filter's last
+  127 frames ring out on silence before the state is dropped, so a stopped sound does not end in a step. The table is the head's free field only:
+  no room, no reverb, no distance filtering beyond the game's own.
+- **Loudness.** The game's attenuation is unchanged. One global gain (2.45 on the table's scale) is set so that white noise
+  straight ahead carries the energy of the constant-power pan's: the two ears together equal 0.5 + 0.5 of the input's
+  (`hrtf::Calibration`; measured in `miles_test` through the mixer: -0.03 dB against the stereo pan, tolerance 1 dB).
+  Other directions differ, as a head does (offline, white noise, both ears against the pan, dB): 90 degrees right +2.9 (the
+  near ear +5.7, the far ear -7.7), 45 degrees right +2.0, behind -2.1, 90 degrees left +1.9.
+- **Cost.** 32 voices, every one changing direction every cycle (every filter crossfading), 1 s of audio: 12 ms on an
+  Apple M-series core (`miles_test` has a 500 ms budget, half of real time).
+- **Modes.** Linux: 1 and 2 are the HRTF. macOS: 1 is Apple Spatial Audio and, if it cannot open or start, the HRTF; 2 is the
+  HRTF, so the two can be compared by ear. The log line names it: `pirates64: audio back end: Software HRTF (SADIE II D1, SDL
+  <driver>)`. A muted SDL driver (dummy, disk) and manual mixing keep the stereo pan whatever the mode;
+  `MilesMixHrtfForTest` is how `miles_test` runs the HRTF output offline.
+- **Speakers.** The HRTF path is binaural whatever the output is: on speakers it still sounds as on headphones (Apple's
+  mode 1 switches its output type with the device; this one does not). It is meant for headphones.
+- **Not on the HRTF path (future work).** The scene reverb sends and the ambience beds (macOS' Apple back end only): with the
+  HRTF the beds play as plain stereo on the bypass and nothing is sent to a reverb, so a tavern or courtyard is dry. A reverb
+  for it (a feedback delay network or a short convolution per scene) and a bed rendered as a rotating field are possible;
+  neither is decided. No head tracking (the Mac's Apple back end has it). No individualised HRTF: one dummy head, so the
+  elevation and front/back cues work for some people more than others; the interpolation is in the time domain without
+  aligning the interaural delays, which smears the highest frequencies between grid points a little. The HRIR's own onset
+  delay (a few milliseconds) is not in `AIL_digital_latency`.
+- **Checks** (`linux/miles/test/miles_test.cpp`, `TestHrtf`): the off-path hash is the old one (macOS `a018ab581211e981`,
+  Linux `81ac5bfaf2d9f33d`); the filters are calibrated, a source on the left gives the left ear 11.8 dB more energy (right: 13.4
+  dB); ahead the ears are within 2 dB (1.5 measured: the dummy head is not exactly symmetric); front and back, up and down, the
+  front-left and back-left spectra differ by up to 4.0, 13.4, 9.7 and 8.5 dB across seven bands (band means); a source 3 above
+  the listener at 4 ahead has the table's +36.9 degree spectrum (1.0 dB off, against 12.3 dB from the -36.9 one), 3 below the
+  -30 degree one; a direction step every 23 ms and a fast 180 degree turn between cycles, also in cycles of 7, 13 and 64
+  frames, make steps no larger than a still source's (the fast turn fails the check without the ramp: 0.348 against 0.079);
+  a handle restarted on its bus has the new side from the first frame (right 31.3 against left 1.1 in energy); a stopped voice
+  rings out 127 frames and is then silent, in cycles of 8 frames too; level straight ahead against the pan; no NaN or subnormal; 32 moving voices
+  in time; a 33rd still plays; a 2D voice is bit-identical through the HRTF output and the stereo one.
+
+## Seams (spatial back ends)
 
 `linux/miles/src/spatial_backend.h` is the interface: a `Block` per cycle (stereo plus 32 mono voice buses with azimuth and
-elevation) filled by `Mix()`. A second back end (our HRTF, for Linux and mode 2 on the Mac) implements the same functions
-or consumes the same block; `MilesHeadphoneAudioAvailable()`, `MilesSetHeadphoneMode` and `MilesActiveAudioBackend` are the
-public side (`linux/miles/include/miles_ext.h`, outside `mss.h`, gated `PIRATES_LINUX || PIRATES_MACOS` in the game because
-Windows links RAD's Miles 9.3). `MilesMixSpatialForTest` runs a block offline.
+elevation) filled by `Mix()`. The Apple back end owns its device and consumes the block on its audio thread; our HRTF
+consumes it inside the SDL callback (`MixHrtf`). `MilesHeadphoneAudioAvailable()`, `MilesAppleSpatialAvailable()`,
+`MilesSetHeadphoneMode` and `MilesActiveAudioBackend` are the public side (`linux/miles/include/miles_ext.h`, outside
+`mss.h`, gated `PIRATES_LINUX || PIRATES_MACOS` in the game because Windows links RAD's Miles 9.3). `MilesMixSpatialForTest`
+runs a block offline.
 
 ## Checks
 
@@ -158,4 +230,5 @@ Windows links RAD's Miles 9.3). `MilesMixSpatialForTest` runs a block offline.
 - Listening test done 2026-12-13 (AirPods Pro 3, accepted, head tracking works). Control Center shows Spatial Audio "Not available" for the game, so the comparison with "Spatialize Stereo" was not possible; it was option off against on.
 - One cycle of delay in a new voice's direction (the mixer reads a parameter set during a render on its next render);
   nothing was reported about it in the listening test.
-- Linux and the HRTF mode (PR 2).
+- The HRTF has not been listened to (the user's test: mode 2 against mode 1 on the Mac, then Linux with headphones, on a
+  Steam Deck too). Reverb and beds for it: see Our HRTF, "Not on the HRTF path".

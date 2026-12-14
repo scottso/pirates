@@ -294,7 +294,7 @@ static const char* const CONFIG_DUEL_LENIENCY = "DuelLeniency";
 // The on-screen keyboard at a name field, in [Modern]: platform/SdlHost.h's g_bSteamKeyboard.
 static const char* const CONFIG_STEAM_KEYBOARD = "SteamKeyboard";
 // How the 3D sounds are rendered, in [Modern]: audio/AudioDriver.h's g_headphoneAudio (0 the stereo pan, 1 the best 3D
-// back end there is, 2 our own HRTF only; docs/features/headphone_audio.md). Taken when the audio driver opens.
+// back end there is (Apple's on macOS, else our HRTF), 2 our own HRTF; docs/features/headphone_audio.md). Taken when the audio driver opens.
 static const char* const CONFIG_HEADPHONE_AUDIO = "HeadphoneAudio";
 #endif
 #if defined(PIRATES_MACOS)

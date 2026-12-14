@@ -1,8 +1,8 @@
 // The Miles calls the game makes (linux/miles/include/mss.h): a pool of voices, each pulling float frames from a
 // decoder, resampled and mixed into one stereo SDL3 audio stream. Movies' sound joins the mix as voices fed from
-// outside (miles_pcm.h), so this stream is the program's only one. Positioned voices go through one of two outputs:
-// a constant-power stereo pan, or (a headphone mode, a platform that has one) a spatial back end (spatial_backend.h)
-// that renders each from its direction.
+// outside (miles_pcm.h), so this stream is the program's only one. Positioned voices go through one of three outputs:
+// a constant-power stereo pan, or (a headphone mode) our own HRTF (hrtf.h) summed into the same stereo stream, or (a
+// platform that has one) a spatial back end (spatial_backend.h) that renders each from its direction and owns the device.
 #include <mss.h>
 #include <miles_ext.h>
 
@@ -15,6 +15,7 @@
 #include <SDL3/SDL.h>
 
 #include "decoder.h"
+#include "hrtf.h"
 #include "miles_internal.h"
 #include "miles_pcm.h"
 #include "spatial_backend.h"
@@ -90,6 +91,9 @@ struct _SAMPLE {
     float elevation = 0.0f;
     // The back end's bus this voice is on while it is mixed, -1 when none.
     int spatialBus = -1;
+    // Which start of the sample this is (AIL_start_sample counts them): a back end with per-voice state takes a new one for
+    // a new voice, though the handle and its bus are the same.
+    uint32_t startId = 0;
     // For a spatial back end: the part of the voice that goes to the reverb (times the scene's amount), the gain the
     // last block ended on, and whether it is an ambience bed (a 2D voice).
     float reverbSend = 0.0f;
@@ -128,7 +132,31 @@ struct MilesPcmVoice {
     float mixedGain = 0.0f;
 };
 
+// The HRTF output's working set: the voice buses of one cycle (a spatial block with no ambience and no reverb, so the
+// beds play as plain stereo) and the renderer's per-voice history. Allocated when the driver opens: the mixer thread
+// allocates nothing.
+struct HrtfOutput {
+    // Frames mixed per cycle at most; a longer request is done in pieces.
+    static const int FRAMES = 1024;
+    hrtf::Renderer* renderer;
+    milesspatial::Block block;
+    std::vector<float> voiceBuffers;
+
+    HrtfOutput() : renderer(hrtf::Create()), voiceBuffers((size_t)milesspatial::VOICE_BUSES * FRAMES, 0.0f) {
+        memset(&block, 0, sizeof(block));
+        for (int bus = 0; bus < milesspatial::VOICE_BUSES; bus++) {
+            block.voice[bus] = voiceBuffers.data() + (size_t)bus * FRAMES;
+        }
+    }
+    ~HrtfOutput() {
+        hrtf::Destroy(renderer);
+    }
+};
+
 struct _DIG_DRIVER {
+    ~_DIG_DRIVER() {
+        delete hrtfOutput;
+    }
     int rate = 22050;
     SDL_AudioStream* output = NULL;
     uint64_t mixedFrames = 0;
@@ -138,6 +166,8 @@ struct _DIG_DRIVER {
     float distanceFactor = 1.0f;
     float rolloffFactor = 1.0f;
     float dopplerFactor = 1.0f;
+    // Not NULL when our HRTF renders the positioned voices into the SDL stereo stream.
+    HrtfOutput* hrtfOutput = NULL;
     // Not NULL when a spatial back end does the output: then there is no SDL stream.
     milesspatial::Backend* spatial = NULL;
     HSAMPLE busOwner[milesspatial::VOICE_BUSES] = {};
@@ -164,6 +194,7 @@ struct Miles {
     AILMEMALLOCCB alloc = NULL;
     AILMEMFREECB free = NULL;
     bool manualMixing = false;
+    uint32_t startCounter = 0;
     int headphoneMode = 0;
     // The scene's room and amount (MilesSetHeadphoneRoom): kept here, not in the driver, so the driver can be opened after.
     int headphoneRoom = -1;
@@ -601,6 +632,7 @@ bool MixVoiceSpatial(_DIG_DRIVER* dig, HSAMPLE s, float* out, int frames, miless
             spatial->reverbActive = true;
         }
         SpatialDirection(dig, s, &spatial->azimuth[bus], &spatial->elevation[bus]);
+        spatial->start[bus] = s->startId;
         spatial->active[bus] = true;
         busUsed[bus] = true;
     } else {
@@ -741,12 +773,49 @@ void SDLCALL SaturateOutput(void* userdata, const SDL_AudioSpec* spec, float* bu
     }
 }
 
+// The mix with our HRTF: the positioned voices go to the voice buses with their directions (the original's Gains3D
+// pan is not used for them), are convolved and summed into the stereo the rest of the mix is in, and the result is
+// clamped as the stereo output's is.
+void MixHrtf(_DIG_DRIVER* dig, float* out, int frames) {
+    HrtfOutput* h = dig->hrtfOutput;
+    for (int done = 0; done < frames; done += HrtfOutput::FRAMES) {
+        int n = frames - done < HrtfOutput::FRAMES ? frames - done : HrtfOutput::FRAMES;
+        float* stereo = out + done * 2;
+        milesspatial::Block& block = h->block;
+        block.frames = n;
+        block.stereo = stereo;
+        block.ambience = NULL;
+        block.ambienceActive = false;
+        block.reverb = NULL;
+        block.reverbActive = false;
+        block.room = -1;
+        block.reverbAmount = 0.0f;
+        memset(block.active, 0, sizeof(block.active));
+        Mix(dig, stereo, n, &block);
+        hrtf::Render(h->renderer, &block, stereo);
+        for (int bus = 0; bus < milesspatial::VOICE_BUSES; bus++) {
+            if (block.active[bus]) {
+                // The next voice on this bus writes only what it renders.
+                memset(block.voice[bus], 0, sizeof(float) * (size_t)n);
+            }
+        }
+        for (int i = 0; i < n * 2; i++) {
+            stereo[i] = stereo[i] < -1.0f ? -1.0f : stereo[i] > 1.0f ? 1.0f : stereo[i];
+        }
+    }
+}
+
 void SDLCALL AudioCallback(void* userdata, SDL_AudioStream* stream, int additionalBytes, int totalBytes) {
     float block[1024 * 2];
+    _DIG_DRIVER* dig = (_DIG_DRIVER*)userdata;
     int frames = additionalBytes / (int)(2 * sizeof(float));
     while (frames > 0) {
         int count = frames < 1024 ? frames : 1024;
-        Mix((_DIG_DRIVER*)userdata, block, count);
+        if (dig->hrtfOutput != NULL) {
+            MixHrtf(dig, block, count);
+        } else {
+            Mix(dig, block, count);
+        }
         SDL_PutAudioStreamData(stream, block, count * (int)(2 * sizeof(float)));
         frames -= count;
     }
@@ -787,7 +856,7 @@ void CloseSpatial(_DIG_DRIVER* dig) {
 }
 #endif
 
-bool OpenSdlOutput(_DIG_DRIVER* dig, const char* why) {
+bool OpenSdlOutput(_DIG_DRIVER* dig, const char* why, const char* name = "SDL stereo") {
     if (!SDL_InitSubSystem(SDL_INIT_AUDIO)) {
         return false;
     }
@@ -798,14 +867,16 @@ bool OpenSdlOutput(_DIG_DRIVER* dig, const char* why) {
         return false;
     }
     const char* driver = SDL_GetCurrentAudioDriver();
-    char detail[128];
-    strncpy(detail, driver != NULL ? driver : "no driver", sizeof(detail) - 1);
-    detail[sizeof(detail) - 1] = 0;
+    char detail[160] = "";
+    if (dig->hrtfOutput != NULL) {
+        strncpy(detail, "SADIE II D1, SDL ", sizeof(detail) - 1);
+    }
+    strncat(detail, driver != NULL ? driver : "no driver", sizeof(detail) - strlen(detail) - 1);
     if (why != NULL) {
         strncat(detail, ", ", sizeof(detail) - strlen(detail) - 1);
         strncat(detail, why, sizeof(detail) - strlen(detail) - 1);
     }
-    SetBackendName(dig, "SDL stereo", detail);
+    SetBackendName(dig, name, detail);
     return true;
 }
 
@@ -838,11 +909,26 @@ uint64_t MilesMixedFrames() {
     return State().driver != NULL ? State().driver->mixedFrames : 0;
 }
 
+void MilesMixHrtfForTest(float* stereoFrames, int frames) {
+    _DIG_DRIVER* dig = State().driver;
+    if (dig != NULL) {
+        if (dig->hrtfOutput == NULL) {
+            dig->hrtfOutput = new HrtfOutput;
+        }
+        MixHrtf(dig, stereoFrames, frames);
+    }
+}
+
 void MilesSetHeadphoneMode(int mode) {
     State().headphoneMode = mode < 0 ? 0 : mode > 2 ? 2 : mode;
 }
 
 bool MilesHeadphoneAudioAvailable() {
+    // Our HRTF is software: it is there wherever the mixer is.
+    return true;
+}
+
+bool MilesAppleSpatialAvailable() {
 #ifdef PIRATES_MILES_APPLE_SPATIAL
     // Asked on every draw of the Options page: the components do not come and go.
     static const bool available = milesspatial::Available();
@@ -1018,35 +1104,48 @@ HDIGDRIVER AILCALL AIL_open_digital_driver(U32 frequency, S32 bits, S32 channel,
     _DIG_DRIVER* dig = new _DIG_DRIVER;
     dig->rate = (int)frequency;
     const char* why = NULL;
+    // Mode 2, and mode 1 where there is no Apple back end (or it fails), is our HRTF on the SDL stereo output.
+    bool wantHrtf = false;
     if (m.headphoneMode != 0 && !m.manualMixing) {
-#ifdef PIRATES_MILES_APPLE_SPATIAL
         if (IsMutedAudioDriver()) {
             why = "the SDL audio driver is muted";
         } else {
-            char description[288] = "";
-            dig->spatial = milesspatial::Open((int)frequency, SpatialRender, dig, description, sizeof(description));
-            if (dig->spatial != NULL) {
-                // The mixer thread must not grow this.
-                dig->scratch.reserve((size_t)4096 * 2);
-                {
-                    std::lock_guard<std::mutex> guard(m.spatialMutex);
-                    m.spatialBackend = dig->spatial;
+#ifdef PIRATES_MILES_APPLE_SPATIAL
+            if (m.headphoneMode == 1) {
+                char description[288] = "";
+                dig->spatial = milesspatial::Open((int)frequency, SpatialRender, dig, description, sizeof(description));
+                if (dig->spatial != NULL) {
+                    // The mixer thread must not grow this.
+                    dig->scratch.reserve((size_t)4096 * 2);
+                    {
+                        std::lock_guard<std::mutex> guard(m.spatialMutex);
+                        m.spatialBackend = dig->spatial;
+                    }
+                    SetBackendName(dig, "Apple Spatial Audio", description);
+                } else {
+                    why = "Apple Spatial Audio would not open";
+                    wantHrtf = true;
                 }
-                SetBackendName(dig, "Apple Spatial Audio", description);
             } else {
-                why = "Apple Spatial Audio would not open";
+                wantHrtf = true;
             }
-        }
 #else
-        why = "no spatial back end here";
+            wantHrtf = true;
 #endif
+        }
     }
     if (dig->spatial == NULL) {
         if (m.manualMixing) {
             SetBackendName(dig, "none", "manual mixing");
-        } else if (!OpenSdlOutput(dig, why)) {
-            delete dig;
-            return NULL;
+        } else {
+            if (wantHrtf) {
+                dig->hrtfOutput = new HrtfOutput;
+                dig->scratch.reserve((size_t)4096 * 2);
+            }
+            if (!OpenSdlOutput(dig, why, wantHrtf ? "Software HRTF" : "SDL stereo")) {
+                delete dig;
+                return NULL;
+            }
         }
     }
     {
@@ -1055,9 +1154,11 @@ HDIGDRIVER AILCALL AIL_open_digital_driver(U32 frequency, S32 bits, S32 channel,
     }
 #ifdef PIRATES_MILES_APPLE_SPATIAL
     if (dig->spatial != NULL && !milesspatial::Start(dig->spatial)) {
-        // Nothing has been rendered yet, so the stereo output can take over.
+        // Nothing has been rendered yet, so the stereo output (with our HRTF) can take over.
         CloseSpatial(dig);
-        if (!OpenSdlOutput(dig, "Apple Spatial Audio would not start")) {
+        dig->hrtfOutput = new HrtfOutput;
+        dig->scratch.reserve((size_t)4096 * 2);
+        if (!OpenSdlOutput(dig, "Apple Spatial Audio would not start", "Software HRTF")) {
             Lock lock(m.mutex);
             m.driver = NULL;
             delete dig;
@@ -1199,6 +1300,7 @@ void AILCALL AIL_start_sample(HSAMPLE S) {
     }
     SeekSample(S, 0);
     S->gainsSet = false;
+    S->startId = ++State().startCounter;
     S->status = SMP_PLAYING;
 }
 

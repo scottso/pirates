@@ -3,6 +3,8 @@
 // Plain C++ with no Miles or Windows types: the Apple half is built without the game's compatibility headers.
 #pragma once
 
+#include <stdint.h>
+
 namespace milesspatial {
 
 const int VOICE_BUSES = 32;
@@ -15,6 +17,9 @@ struct Block {
     bool active[VOICE_BUSES];
     float azimuth[VOICE_BUSES];    // degrees, 0 ahead of the listener, positive to its right
     float elevation[VOICE_BUSES];  // degrees, positive above its horizon
+    // Which start of its sample the voice on the bus is playing (never 0 while active): a change means a new voice, even
+    // on the same bus, for a back end that keeps state per voice. Optional: the Apple back end ignores it.
+    uint32_t start[VOICE_BUSES];
 
     // Optional: NULL when the back end has no such bus (the voices then go where they went without it).
     // The ambience beds (the game's wind, waves and room tones), stereo like the stereo buffer, but rendered by the

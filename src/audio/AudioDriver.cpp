@@ -14,6 +14,29 @@
 
 #if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
 int g_headphoneAudio = HEADPHONE_AUDIO_Off;
+
+const char* GetHeadphoneAudioName(int mode) {
+    if (mode == HEADPHONE_AUDIO_Off) {
+        return "Off";
+    }
+#if defined(PIRATES_MACOS)
+    // 1 is Apple's where it exists, our HRTF where not.
+    return mode == HEADPHONE_AUDIO_Best && MilesAppleSpatialAvailable() ? "Apple Spatial" : "HRTF";
+#else
+    return "On";
+#endif
+}
+
+int NextHeadphoneAudio(int mode) {
+#if defined(PIRATES_MACOS)
+    if (mode == HEADPHONE_AUDIO_Off) {
+        return MilesAppleSpatialAvailable() ? HEADPHONE_AUDIO_Best : HEADPHONE_AUDIO_HrtfOnly;
+    }
+    return mode == HEADPHONE_AUDIO_Best && MilesAppleSpatialAvailable() ? HEADPHONE_AUDIO_HrtfOnly : HEADPHONE_AUDIO_Off;
+#else
+    return mode == HEADPHONE_AUDIO_Off ? HEADPHONE_AUDIO_Best : HEADPHONE_AUDIO_Off;
+#endif
+}
 #endif
 
 bool g_3DProviderUsable[MAX_3D_PROVIDERS];

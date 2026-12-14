@@ -767,8 +767,7 @@ void DrawOptionValue(int row, NiPointer<FxWidget>* widgets, int x, int y)
         DrawHudText(NULL, g_strBuffer, x, y, 100, 0xffffffff, HUD_ALIGN_LEFT, -1, 0);
 #if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
     } else if (row == OPT_HeadphoneAudio) {
-        // 2 (our HRTF only) has no back end yet and is the best available.
-        g_textFormatter.SetText(g_headphoneAudio == HEADPHONE_AUDIO_Off ? "Off" : "On");
+        g_textFormatter.SetText(GetHeadphoneAudioName(g_headphoneAudio));
         g_hudTextSize = 100;
         DrawHudText(NULL, g_strBuffer, x, y, 100, 0xffffffff, HUD_ALIGN_LEFT, -1, 0);
 #endif
@@ -1848,8 +1847,8 @@ void RunOptionsPage(bool filesEnabled)
             break;
 #if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
         case INPUT_KEY_REGION + OPT_HeadphoneAudio:
-            // Off or on; the back end is chosen when the audio driver opens, so the next start. Written to Config.ini
-            // when the page closes.
+            // The next mode (Off and On; on the Mac Off, Apple Spatial and HRTF); the back end is chosen when the audio
+            // driver opens, so the next start. Written to Config.ini when the page closes.
             PlayMenuSound(MNS_CheckBoxClick);
             g_textFormatter.SetText("You must restart the game for this\nsetting to take full effect.\n");
             WordWrap(48, 0);
@@ -1857,7 +1856,7 @@ void RunOptionsPage(bool filesEnabled)
             g_clickRegionCount = 0;
             ShowMessageBox(g_hudWidth / 4 + 16, g_hudHeight / 4 + 1, "pauseMenuBG.dds", 0, MESSAGE_BOX_NO_TIMEOUT,
                            NULL, NULL, -1, 0, 0);
-            g_headphoneAudio = g_headphoneAudio == HEADPHONE_AUDIO_Off ? HEADPHONE_AUDIO_Best : HEADPHONE_AUDIO_Off;
+            g_headphoneAudio = NextHeadphoneAudio(g_headphoneAudio);
             SetPauseMenuWidgetsHidden(g_pPauseMenu, false);
             break;
 #endif

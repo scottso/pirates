@@ -211,7 +211,7 @@ install(FILES ${CMAKE_CURRENT_BINARY_DIR}/d3d9metal/d3d9metal.metallib ${ROOT}/d
         ${CMAKE_CURRENT_SOURCE_DIR}/package/README.txt ${CMAKE_CURRENT_SOURCE_DIR}/package/THIRD_PARTY_MACOS.txt
         DESTINATION Pirates64.app/Contents/Resources COMPONENT app)
 install(DIRECTORY ${ROOT}/dist/pirates64_assets DESTINATION Pirates64.app/Contents/Resources COMPONENT app)
-# The licence texts: SDL3 (zlib), the LGPL 2.1 (FFmpeg, Wine, vkd3d), d3d9metal's DXVK and dxbc-spirv notices, and the MIT notices of the vendored bcdec, stb_dxt and dr_libs.
+# The licence texts: SDL3 (zlib), the LGPL 2.1 (FFmpeg, Wine, vkd3d), d3d9metal's DXVK and dxbc-spirv notices, the MIT notices of the vendored bcdec, stb_dxt and dr_libs, and the Apache 2.0 text of the SADIE II HRIRs.
 install(FILES ${SDL3_PREFIX}/share/licenses/SDL3/LICENSE.txt
         DESTINATION Pirates64.app/Contents/Resources/licenses RENAME SDL3-LICENSE.txt COMPONENT app)
 install(FILES ${LINUX}/d3dx/wine/COPYING.LIB
@@ -220,6 +220,8 @@ install(FILES ${CMAKE_CURRENT_SOURCE_DIR}/d3d9metal/LICENSES.md
         DESTINATION Pirates64.app/Contents/Resources/licenses RENAME d3d9metal-LICENSES.md COMPONENT app)
 install(FILES ${CMAKE_CURRENT_SOURCE_DIR}/package/licenses/EMBEDDED-SOURCES.txt
         DESTINATION Pirates64.app/Contents/Resources/licenses COMPONENT app)
+install(FILES ${LINUX}/miles/third_party/sadie2_d1/LICENSE.txt
+        DESTINATION Pirates64.app/Contents/Resources/licenses RENAME SADIE-II-LICENSE.txt COMPONENT app)
 # Last: rpaths, ad hoc signature (inside out), and the check that nothing outside the bundle is referenced.
 install(CODE "
   set(APP_DIR \"\$ENV{DESTDIR}\${CMAKE_INSTALL_PREFIX}/Pirates64.app\")
