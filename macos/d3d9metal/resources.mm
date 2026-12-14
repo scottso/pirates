@@ -67,7 +67,24 @@ MTLTextureSwizzleChannels SwizzleOf(Swizzle swizzle) {
 
 }  // namespace
 
+// A multisampled texture (a colour target's samples, or a depth buffer): private, a render target only.
+static id<MTLTexture> NewMultisampleTexture(Device* d, const TextureDesc& desc) {
+    MTLTextureDescriptor* descriptor = [MTLTextureDescriptor new];
+    descriptor.textureType = MTLTextureType2DMultisample;
+    descriptor.pixelFormat = ToMetalFormat(desc.format);
+    descriptor.width = desc.width;
+    descriptor.height = desc.height;
+    descriptor.mipmapLevelCount = 1;
+    descriptor.sampleCount = desc.samples;
+    descriptor.storageMode = MTLStorageModePrivate;
+    descriptor.usage = MTLTextureUsageRenderTarget;
+    return [d->device newTextureWithDescriptor:descriptor];
+}
+
 id<MTLTexture> NewTexture(Device* d, const TextureDesc& desc) {
+    if (desc.samples > 1 && (desc.format == PixFmt::Depth32Stencil8 || desc.format == PixFmt::Depth16)) {
+        return NewMultisampleTexture(d, desc);
+    }
     MTLTextureDescriptor* descriptor = [MTLTextureDescriptor new];
     descriptor.textureType = MTLTextureType2D;
     descriptor.pixelFormat = ToMetalFormat(desc.format);
@@ -98,7 +115,19 @@ id<MTLTexture> NewSampleView(id<MTLTexture> texture, const TextureDesc& desc) {
 }
 
 Texture* TextureCreate(Device* d, const TextureDesc& desc) {
-    id<MTLTexture> made = NewTexture(d, desc);
+    bool isDepthFormat = desc.format == PixFmt::Depth32Stencil8 || desc.format == PixFmt::Depth16;
+    TextureDesc single = desc;  // a multisampled colour target's resolve target is an ordinary texture
+    if (!isDepthFormat) {
+        single.samples = 1;
+    }
+    id<MTLTexture> made = NewTexture(d, single);
+    id<MTLTexture> samples = nil;
+    if (made != nil && desc.samples > 1 && !isDepthFormat && desc.renderTarget) {
+        samples = NewMultisampleTexture(d, desc);
+        if (samples == nil) {
+            made = nil;
+        }
+    }
     if (made == nil) {
         Log("TextureCreate %ux%u levels %u format %d failed", desc.width, desc.height, desc.levels, (int)desc.format);
         return nullptr;
@@ -112,6 +141,8 @@ Texture* TextureCreate(Device* d, const TextureDesc& desc) {
     Texture* t = new Texture();
     t->tex = made;
     t->view = NewSampleView(made, desc);
+    t->msaa = samples;
+    t->samples = desc.samples > 1 && desc.renderTarget ? desc.samples : 1;
     t->format = desc.format;
     t->swizzle = desc.swizzle;
     t->width = desc.width;
@@ -138,8 +169,10 @@ void TextureDestroy(Device* d, Texture* t) {
     ForgetTexture(d, t);
     d->frames.Retire(t->tex);
     d->frames.Retire(t->view);
+    d->frames.Retire(t->msaa);
     t->tex = nil;
     t->view = nil;
+    t->msaa = nil;
     if (t == d->backBuffer) {
         d->backBuffer = nullptr;
     }
@@ -177,6 +210,20 @@ static void RenameTexture(Device* d, Texture* t) {
 void TextureUpload(Device* d, Texture* t, unsigned level, unsigned x, unsigned y, unsigned width, unsigned height,
                    const void* rows, unsigned pitch, Conv conv) {
     if (t == nullptr || rows == nullptr || width == 0 || height == 0 || level >= t->levels) {
+        return;
+    }
+    if (t->msaa != nil) {
+        // A blit cannot write a multisampled texture: the rows go to a texture of their own and a quad draws them.
+        unsigned w = std::min(width, t->width - x), h = std::min(height, t->height - y);
+        TextureDesc staging = {t->format, t->swizzle, w, h, 1, false};
+        if (x < t->width && y < t->height && w != 0 && h != 0) {
+            if (Texture* source = TextureCreate(d, staging)) {
+                TextureUpload(d, source, 0, 0, 0, w, h, rows, pitch, conv);
+                int32_t target[4] = {(int32_t)x, (int32_t)y, (int32_t)(x + w), (int32_t)(y + h)};
+                StretchRect(d, source, nullptr, t, target, false);
+                TextureDestroy(d, source);
+            }
+        }
         return;
     }
     // The upload command buffer runs before this frame's passes: a texture they already use must not change under them.

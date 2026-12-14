@@ -297,7 +297,12 @@ float g_masterVolume = 1.0f;
 float g_musicVolume = 1.0f;
 float g_sfxVolume = 1.0f;
 float g_danceVolume = 1.0f;
+#ifdef PIRATES_MODERN
+// The highest water detail for a Config.ini that has none saved (a saved WaterDetail still wins).
+int g_waterDetail = 3;
+#else
 int g_waterDetail = 2;
+#endif
 int g_worldDetail = 5;
 int g_objectDetail = 2;
 bool g_bFullscreen = true;

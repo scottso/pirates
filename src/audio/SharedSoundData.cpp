@@ -335,6 +335,8 @@ bool SharedSoundData::Init(int soundId, int loadType, int variant, const char* n
         }
         break;
     case SLT_Streamed: {
+        // Streamed sets are numbered by file, not by slot, and none starts above -000, so the fix for sets that do
+        // (CountSoundVariants, LoadSoundVariants) does not apply here.
         AssetStream stream;
         if (variant == -2) {
             variant = RandomBelow(&g_audioRandomSeed, CountSoundVariants(fileName));
@@ -388,6 +390,35 @@ bool SharedSoundData::Release() {
     return true;
 }
 
+#ifdef PIRATES_BUGFIX
+// The number of the first numbered file there is above -000, or 0 when there is none within the SOUND_VARIANT_COUNT
+// slots. Only asked once -000 and the plain file are missing: a set that starts at -001 (Capt2Vict) never loads in
+// the original, which stops at the first missing number.
+static int FirstVariantNumber(const char* name, const char* extension) {
+    char path[256];
+    for (int number = 1; number < SOUND_VARIANT_COUNT; number++) {
+        sprintf(path, "%s-%03d%s", name, number, extension);
+        if (AssetExists(path)) {
+            return number;
+        }
+    }
+    return 0;
+}
+
+// The files of a set that starts above -000, as many as follow each other.
+static int CountVariantsFrom(const char* name, const char* extension, int first) {
+    char path[256];
+    int count = 0;
+    for (;;) {
+        sprintf(path, "%s-%03d%s", name, first + count, extension);
+        if (!AssetExists(path)) {
+            return count;
+        }
+        count++;
+    }
+}
+#endif
+
 int CountSoundVariants(const char* name) {
     char suffix[16];
     char path[256];
@@ -407,6 +438,13 @@ int CountSoundVariants(const char* name) {
         if (AssetExists(path)) {
             return 1;
         }
+#ifdef PIRATES_BUGFIX
+        // The variant picked from this count is a slot of LoadSoundVariants, which packs the files from the first.
+        int first = FirstVariantNumber(name, ".wav");
+        if (first > 0) {
+            return CountVariantsFrom(name, ".wav", first);
+        }
+#endif
         for (;;) {
             strcpy(path, name);
             sprintf(suffix, "-%03d.mp3", count);
@@ -422,6 +460,12 @@ int CountSoundVariants(const char* name) {
             if (AssetExists(path)) {
                 return 1;
             }
+#ifdef PIRATES_BUGFIX
+            first = FirstVariantNumber(name, ".mp3");
+            if (first > 0) {
+                return CountVariantsFrom(name, ".mp3", first);
+            }
+#endif
         }
     }
     return count;
@@ -478,6 +522,21 @@ void SharedSoundData::LoadSoundVariants(const char* name, const char* extension,
         if (AssetExists(s_soundFileName)) {
             LoadSoundVariant(memory);
         }
+#ifdef PIRATES_BUGFIX
+        else if (variant < 0) {
+            // A set that starts above -000 (Capt2Vict-001, -002) loads from its first file, into slots from 0.
+            int number = FirstVariantNumber(name, extension);
+            while (number > 0 && memory->variantCount < SOUND_VARIANT_COUNT) {
+                strcpy(s_soundFileName, name);
+                sprintf(suffix, "-%03d%s", number++, extension);
+                strcat(s_soundFileName, suffix);
+                if (!AssetExists(s_soundFileName)) {
+                    break;
+                }
+                LoadSoundVariant(memory);
+            }
+        }
+#endif
     }
 }
 

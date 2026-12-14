@@ -23,12 +23,21 @@ const char* DeviceName();
 // The device for the window a Direct3D device was created on (sdlWindow is the SDL_Window* the game passes as HWND).
 // The back buffer is a private BGRA8 texture of width x height pixels, scaled to the window's drawable at Present.
 // presentInterval is D3DPRESENT_INTERVAL_*: only IMMEDIATE (0x80000000) turns display sync off.
-Device* Create(void* sdlWindow, int width, int height, unsigned presentInterval, char* error, size_t errorSize);
+// samples: the back buffer's (and the automatic depth buffer's) sample count, 1 for none, from EffectiveSamples.
+Device* Create(void* sdlWindow, int width, int height, unsigned samples, unsigned presentInterval, char* error,
+               size_t errorSize);
 void Destroy(Device* device);
 
 // Waits for the GPU to go idle, then resizes the back buffer and applies the interval. The back buffer's Texture
 // handle changes: ask for it again.
-bool Resize(Device* device, int width, int height, unsigned presentInterval);
+bool Resize(Device* device, int width, int height, unsigned samples, unsigned presentInterval);
+
+// Whether the Metal device can render with this many samples per pixel (2, 4 or 8; 1 is always true).
+bool SupportsSampleCount(unsigned samples);
+// The sample count the back buffer gets for a requested count (D3DMULTISAMPLE_TYPE's value): PIRATES_D3D9METAL_MSAA=2|4|8
+// replaces the request (the option that is not in the game yet), then the count is lowered to the nearest the device
+// supports. 1: no multisampling.
+unsigned EffectiveSamples(unsigned requested);
 Texture* BackBuffer(Device* device);
 
 // Ends the frame: scales the back buffer to the window and presents it.
@@ -54,6 +63,10 @@ struct TextureDesc {
     Swizzle swizzle;
     uint32_t width, height, levels;
     bool renderTarget;  // also usable as a render pass attachment
+    // Above 1 (render targets and depth only, one level): a colour target keeps a multisampled texture that its passes
+    // draw into and resolve into the ordinary one (everything that reads the target reads that one); a depth target is
+    // multisampled itself (nothing samples or reads it).
+    uint32_t samples = 1;
 };
 
 Texture* TextureCreate(Device* device, const TextureDesc& desc);

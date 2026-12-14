@@ -324,11 +324,23 @@ void SpyGlass::SetCamera(NiPointer<NiCamera> viewCamera) {
 }
 
 void SpyGlass::CreateTexture() {
-    m_spTexture = NiRenderedTexture::Create(s_lensTextureSize, s_lensTextureSize, g_spRenderer);
+#ifdef PIRATES_MODERN
+    // A sharper lens at modern resolutions: 1024 (the original's 256), within the device's largest texture.
+    unsigned int lensSize = 1024;
+    const D3DCAPS9* caps = g_spRenderer->GetDeviceCaps();
+    if (caps != NULL) {
+        if (lensSize > caps->MaxTextureWidth) lensSize = caps->MaxTextureWidth;
+        if (lensSize > caps->MaxTextureHeight) lensSize = caps->MaxTextureHeight;
+    }
+    if (lensSize < s_lensTextureSize) lensSize = s_lensTextureSize;
+#else
+    const unsigned int lensSize = s_lensTextureSize;
+#endif
+    m_spTexture = NiRenderedTexture::Create(lensSize, lensSize, g_spRenderer);
     if (m_spTexture == NULL) {
         // Out of video memory: make room and try once more.
         GetD3DDevice()->EvictManagedResources();
-        m_spTexture = NiRenderedTexture::Create(s_lensTextureSize, s_lensTextureSize, g_spRenderer);
+        m_spTexture = NiRenderedTexture::Create(lensSize, lensSize, g_spRenderer);
     }
     NiAVObjectPtr spLens = m_pModel->GetRoot()->GetObjectByName("Rendered");
     NiNodePtr spNode = NiDynamicCast(NiNode, spLens);

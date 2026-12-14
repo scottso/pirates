@@ -440,7 +440,8 @@ Not a Firaxis change: the modern build's Texture Filtering setting (render/Rende
   MINFILTER is LINEAR and MIPFILTER is not NONE, with a 2D `NiSourceTexture` that has mipmaps, gets
   MAXANISOTROPY = level and MINFILTER = ANISOTROPIC. MAGFILTER is untouched. Left alone: render targets and
   dynamic textures (not `NiSourceTexture`), cube and volume maps, textures without mipmaps (palettes, LUTs, the
-  ship colour / damage / upgrade maps, the town backdrops), POINT or NONE stages, and every draw that does not go
+  particle sprites, UI icons, the town backdrops; the ship colour maps are 4 x 4 flat colours and the damage and
+  scorch maps have full mip chains, measured 2026-12-12), POINT or NONE stages, and every draw that does not go
   through `NiD3DPass` (screen textures, the D3DX effect path). The level is clamped to the device's
   `MaxAnisotropy`; without `D3DPTFILTERCAPS_MINFANISOTROPIC` it is 0. Both writes go through the render-state cache
   (`NiD3DRenderState::SetSamplerState`, bSave false, so a stage group's saved value is restored as before). The

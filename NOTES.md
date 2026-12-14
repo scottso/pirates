@@ -4138,8 +4138,8 @@ The user: ship "clean" keypad faces and draw the bound keys where the digits wer
 - **What is upgraded** (one run's sampler log, temporary engine diagnostic since removed): terrain (grassbeach, forest,
   rock, rockforest, beachrocky: stages 0-3 of the terrain shaders), the sea (ocean1/2/3, ocean deep, tm_water,
   caustics, water_spaarkle, foam, reef), ships (hull, sails, emblems, masts, shrouds), towns (town base, nav_*),
-  canopy, palms, flags, sky dome, clouds, storm. Not: ship player-colour / damage / upgrade maps, the town card's
-  painted backdrop, sparkle / splash particles (no mipmaps); no render target or cube map reached ApplyTexture in the
+  canopy, palms, flags, sky dome, clouds, storm. Not: the town card's painted backdrop, sparkle / splash
+  particles (no mipmaps); no render target or cube map reached ApplyTexture in the
   world scope.
 - **Headless A/B on one frozen frame** (build/run64_aniso: cdb flips g_textureFiltering 16 <-> 1 after each shot; a
   z* shot sets g_inputLogTimeScale 0 and GF_Paused; a16 == c16 to the pixel where nothing animates on unscaled
@@ -4928,3 +4928,34 @@ multisampling, which the AA work, pirates64 #3, will meet first); the `/seed=` h
 4. The career screen's Letter of Marque row shows no bounty when that nation is hostile (`CareerScreen.cpp`, the
    map icon is where the bounty text goes). Confirmed; left as it is (user: no change).
    Item 2 of the issue (the artifact's town type) is `FIX_ArtifactVillages` already.
+
+**Corrections and a dropped experiment (2026-12-12, measured on the Metal build)**:
+
+- The 2026-11-13 "no mipmaps" for the ship player-colour / damage / upgrade maps is wrong. ship_playercolor_* and
+  ship_hull_damage000 are 4 x 4 flat colours; ship_hull_damage020 (256 x 64), ship_sail_damage020 and
+  ship_sail_scorch020 (256 x 256) have full 9-level chains, as do the main ship textures and the emblems. The
+  textures without mipmaps are the particle sprites (explosion / splinter / smoke, 32 to 128 px), the 64 x 64
+  hullDamage_level* / sailDamage_level* UI icons, 02_sparkle* and ship_shadow.dds.
+- `ShadowProjector` is never constructed in the shipped game: it exists only through the clone of a model that
+  already has one (src/render/SceneModel.cpp, ~952). `BlurRenderedTexture` is used only by the AdvancedLighting glow.
+- Anisotropic filtering on the ocean D3DX effect's samplers (`NiD3DXEffectStateManager::SetSamplerState`) makes a dark
+  speckle at low camera angles on Metal. The cause is the `WavesDUDV` bump sampler (sampler 0); leaving it out gives
+  no visible gain from the rest, so the experiment was dropped.
+
+## 2026-12-13: Profiler constructor read an unset m_enabled
+
+`Profiler::Profiler` calls `SetEnabled(false)`, which tests `m_enabled != enabled` before the constructor has stored
+anything (the original does the same, 11ffd0). With heap garbage the result is the same either way: nonzero stores
+false, zero is equal and stays false; nothing else happens in `SetEnabled`. It is undefined to the compiler, though:
+an LTO experiment (macOS, ThinLTO) inlined the constructor into `Profiler::Get`, treated the read as undefined and
+removed the `new Profiler` branch, so `Get` returned NULL and `Profiler::Begin` crashed on the first battle frame
+(from `FShadowManager::Render`). It works today only because the constructor is in another translation unit. Class 1,
+`PIRATES_BUGFIX`: `m_enabled = false` before the call. The matching build and the gate see the original's code.
+
+## 2026-12-14: PR #14's settings changes on every platform
+
+User: "ye all platforms" / "max water detail is a good change" / "I like the benchmark change its smart". The water
+default 3, no benchmark timing verdict, a saved `IsSlowMachine` 1 dropped and the 1024 spyglass lens are `PIRATES_MODERN`
+(DXVK compiles its pipelines on first use like Metal, so the cold-cache argument holds on Windows too); the
+`WriteConfigFile` group fix is `PIRATES_BUGFIX` (an original bug: a Config.ini without `[User Settings]` saves
+nothing). The shim's folder-picker change stays macOS-only, where the picker is.

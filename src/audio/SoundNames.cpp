@@ -138,7 +138,12 @@ void AudioManager::PlaySoundByName(bool queued, const char* name, NiPoint3 posit
             PlaySound3D(queued, S3D_Duel_Klink, NULL, position, -1, -1, -1, -1, -1, NULL, -1.0f);
         } else if (SoundNameIs(name, "DUEL_FEETLAND")) {
             PlaySound3D(queued, S3D_Duel_FeetLand, NULL, position, -1, -1, -1, -1, -1, NULL, -1.0f);
-        } else if (SoundNameIs(name, "DUEL_VOICE_PTHRUST")) {
+        } else if (SoundNameIs(name, "DUEL_VOICE_PTHRUST")
+#ifdef PIRATES_BUGFIX
+                   // The tavern stairs-retreat animations spell the key "DUEL_PTHRUST", which the original never matches.
+                   || SoundNameIs(name, "DUEL_PTHRUST")
+#endif
+        ) {
             PlaySound3D(queued, S3D_Duel_PHitVoice, NULL, position, -1, -1, -1, -1, -1, NULL, -1.0f);
         } else if (SoundNameIs(name, "DUEL_VOICE_OTHRUST")) {
             PlaySound3D(queued, opponentVoice + S3D_Duel_Capt1Hit, NULL, position, -1, -1, -1, -1, -1, NULL, -1.0f);
@@ -288,9 +293,19 @@ void AudioManager::PlaySoundByName(bool queued, const char* name, NiPoint3 posit
             script = S2D_Mansion_GovFootSlide;
         } else if (SoundNameIs(name, "Jump_Hard")) {
             script = S2D_Mansion_GovJumpHard;
-        } else if (SoundNameIs(name, "GruntBut_1")) {
+        } else if (SoundNameIs(name, "GruntBut_1")
+#ifdef PIRATES_BUGFIX
+                   // The butler's animations spell the key "Grunt_But1", which the original's handler never matches.
+                   || SoundNameIs(name, "Grunt_But1")
+#endif
+        ) {
             script = S2D_Mansion_GovGruntBut1;
-        } else if (SoundNameIs(name, "GruntBut_2")) {
+        } else if (SoundNameIs(name, "GruntBut_2")
+#ifdef PIRATES_BUGFIX
+                   // The butler's animations spell the key "Grunt_But2", which the original's handler never matches.
+                   || SoundNameIs(name, "Grunt_But2")
+#endif
+        ) {
             script = S2D_Mansion_GovGruntBut2;
         } else if (SoundNameIs(name, "Body_FallBut")) {
             script = S2D_Mansion_GovBodyFallBut;

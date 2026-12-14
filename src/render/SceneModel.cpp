@@ -1301,6 +1301,17 @@ SceneModelAnimation* SceneModel::GetAnimation(int animation) {
             return spAnimation;
         }
     }
+#ifdef PIRATES_BUGFIX
+    // The English governors' .kfm file the 2710 suitor scene under code 38; the plain wide-faced daughter's, her
+    // displeased 21 under 36 (a dance model has dropped its .kfm after loading every animation, so no kfm test).
+    if (animation == 2710 || animation == 21) {
+        SceneModelAnimation* misfiled = GetAnimation(animation == 2710 ? 38 : 36);
+        if (misfiled != NULL
+            && strcmp(misfiled->m_spName->m_pcName, animation == 2710 ? "suitor_forshadow_ec2710" : "sad") == 0) {
+            return misfiled;
+        }
+    }
+#endif
     return NULL;
 }
 

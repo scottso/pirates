@@ -74,7 +74,8 @@ static_assert(sizeof(Sm1VsExtra) == 16, "Sm1VsExtra layout");
 static_assert(sizeof(Sm1PsExtra) == 128 + 64 + 16 + 16 + 16, "Sm1PsExtra layout");
 
 // The pixel shader's draw state as its function constant (index 0, built with SM1_SPECIALISED): bits 0-7 projected
-// stages, 8-11 alpha test function (0 none), 12-14 fog mode (Sm1PsExtra::fogParams[3]), 15 table fog by z. Normalised
+// stages, 8-11 alpha test function (0 none), 12-14 fog mode (Sm1PsExtra::fogParams[3]), 15 table fog by z, 16 alpha-to-coverage (added by
+// the pipeline code, UsesAlphaToCoverage: no alpha-test discard, the sharpened alpha instead). Normalised
 // so states that cannot change the code are equal: stages the shader does not read coordinates of (coordMask), the
 // always function, the fog depth unless the mode is exp, exp2 or linear. Reference, colour and range stay uniforms.
 uint32_t Sm1PixelSpec(const Sm1PsExtra& extra, uint32_t coordMask);

@@ -9,6 +9,11 @@ Profiler* Profiler::ms_pInstance;
 Profiler::Profiler() {
     m_records.reserve(64);
     m_unused44.reserve(64);
+#ifdef PIRATES_BUGFIX
+    // SetEnabled compares with m_enabled, which nothing has set yet: an optimiser may treat the read as undefined and
+    // drop the allocation in Get (found with link-time inlining). Either way the result is disabled.
+    m_enabled = false;
+#endif
     SetEnabled(false);
     m_paused = false;
     m_unused20 = false;

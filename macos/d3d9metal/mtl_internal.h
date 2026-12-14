@@ -30,6 +30,8 @@ struct Texture {
     Swizzle swizzle = Swizzle::None;
     uint32_t width = 0, height = 0, levels = 1;
     bool renderTarget = false;
+    id<MTLTexture> msaa = nil;       // a multisampled colour target's samples; `tex` is its resolve target
+    uint32_t samples = 1;            // of the passes that draw into it (a depth texture's own count)
     bool isDepth = false;
     bool hasStencil = false;
     bool hasAlpha = true;
@@ -138,6 +140,7 @@ struct Device {
     UploadRing ring;
 
     int width = 0, height = 0;
+    unsigned samples = 1;            // of the back buffer and the automatic depth buffer
     Texture* backBuffer = nullptr;
 
     // The open render pass, if any.
@@ -177,7 +180,7 @@ struct Device {
 
 // frame.mm / backend.mm
 void EndEncoder(Device* d);
-bool CreateBackBuffer(Device* d, int width, int height);
+bool CreateBackBuffer(Device* d, int width, int height, unsigned samples);
 
 // draw.mm
 // Opens (or keeps) the render pass on these targets, applying their pending clears as load actions.
@@ -193,9 +196,17 @@ id<MTLFunction> VertexFunction(Device* d, Shader* shader);
 id<MTLFunction> PixelFunction(Device* d, Shader* shader, uint32_t spec);
 
 // pipelines.mm
+// Samples of a pass on these targets (their depth already matched to the colour: see MatchDepth).
+inline uint32_t PassSamples(const Texture* color, const Texture* depth) {
+    return color != nullptr ? color->samples : depth != nullptr ? depth->samples : 1;
+}
+// The depth to bind with this colour target: a depth buffer with another sample count cannot be used with it (invalid in
+// Direct3D 9; Metal would fail validation), so none is bound, with one log line.
+Texture* MatchDepth(Texture* color, Texture* depth);
 id<MTLRenderPipelineState> GetPipeline(Device* d, const DrawCall& draw, Texture* color, Texture* depth);
-// Builds the fixed-function pipelines in prewarm.inc on a background thread, for Apple's compiler cache.
-void Prewarm(Device* d);
+// Builds the fixed-function pipelines in prewarm.inc on a background thread, for Apple's compiler cache (the
+// back-buffer ones at the back buffer's sample count).
+void Prewarm(Device* d, unsigned samples);
 id<MTLRenderPipelineState> GetUtilityPipeline(Device* d, int kind, Texture* color, Texture* depth, uint8_t writeMask);
 id<MTLDepthStencilState> GetDepthStencil(Device* d, const DepthStencilState& state, Texture* depth);
 id<MTLSamplerState> GetSampler(Device* d, const SamplerDesc& desc);

@@ -1,5 +1,25 @@
 Sid Meier's Pirates! rebuild: everything that differs from the original game (newest first).
 
+== 2026-12-13 ==
+
+Features
+- macOS: added antialiasing, 4x MSAA by default, so the edges of ships, rigging and foliage come out smooth. (game, feature)
+- Added every key to `README.txt`, the number pad and WASD schemes side by side, scene by scene. (game, feature)
+- Water Detail now starts at its highest setting. (game, feature)
+- The first-run speed test no longer marks your machine as slow and turns the water and object detail down. (game, feature)
+- The spyglass lens (the flag or ship beside a message box) is drawn at four times the resolution, so it stays sharp on big screens. (game, feature)
+
+Fixes (always on)
+- Fixed options never being saved when `Config.ini` has no `[User Settings]` section, as after a first run on macOS that picked the game folder in the dialog. Such a file is repaired at the next save. (game)
+- Fixed the butler's grunts in the governor's mansion (when the governor turns down your rescue), which never played. (game)
+- Fixed the captain's grunt when knocked up the tavern stairs in a duel, which never played. (game)
+- Fixed one rival captain's victory taunt after a lost duel, which never played. (game)
+- Fixed English governors skipping the scene that hints at their daughter's suitor. (game)
+- Fixed one of the governors' daughters never looking disappointed when you miss a step in a waltz-time dance. The governor and butler now frown too. (game)
+
+Gameplay fixes (on by default; each has a Config.ini key to turn it off)
+- Land battles: a town's defenders, cavalry and officers now wear their own nation's uniform (English red, French blue, Dutch orange). Vanilla dressed every garrison in Spanish black. (game, gameplay fix: `NationUniforms`)
+
 == 2026-12-12 ==
 
 Features

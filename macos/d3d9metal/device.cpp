@@ -182,6 +182,7 @@ HRESULT D3D9Device::BuildBackBuffer(const D3DPRESENT_PARAMETERS* parameters) {
     desc.Pool = D3DPOOL_DEFAULT;
     desc.Width = parameters->BackBufferWidth;
     desc.Height = parameters->BackBufferHeight;
+    desc.MultiSampleType = (D3DMULTISAMPLE_TYPE)(m_samples > 1 ? m_samples : 0);
     m_backBuffer = new Surface(m_link, desc, Surface::Kind::BackBuffer, false);
     Take(m_backBuffer);
     m_renderTarget = m_backBuffer;
@@ -217,7 +218,8 @@ HRESULT D3D9Device::Init(D3DPRESENT_PARAMETERS* parameters) {
     }
     parameters->hDeviceWindow = window;
     char error[256] = "";
-    m_metal = mtl::Create(window, (int)parameters->BackBufferWidth, (int)parameters->BackBufferHeight,
+    m_samples = mtl::EffectiveSamples(SampleCountOf(parameters->MultiSampleType));
+    m_metal = mtl::Create(window, (int)parameters->BackBufferWidth, (int)parameters->BackBufferHeight, m_samples,
                           parameters->PresentationInterval, error, sizeof(error));
     if (m_metal == nullptr) {
         Log("CreateDevice failed: %s", error);
@@ -317,7 +319,8 @@ HRESULT D3D9Device::Reset(D3DPRESENT_PARAMETERS* parameters) {
     if (parameters->hDeviceWindow == nullptr) {
         parameters->hDeviceWindow = m_window;
     }
-    if (!mtl::Resize(m_metal, (int)parameters->BackBufferWidth, (int)parameters->BackBufferHeight,
+    m_samples = mtl::EffectiveSamples(SampleCountOf(parameters->MultiSampleType));
+    if (!mtl::Resize(m_metal, (int)parameters->BackBufferWidth, (int)parameters->BackBufferHeight, m_samples,
                      parameters->PresentationInterval)) {
         return D3DERR_DEVICELOST;
     }
@@ -396,11 +399,12 @@ HRESULT D3D9Device::CreateIndexBuffer(UINT length, DWORD usage, D3DFORMAT format
 HRESULT D3D9Device::CreateRenderTarget(UINT width, UINT height, D3DFORMAT format, D3DMULTISAMPLE_TYPE multiSample,
                                        DWORD, BOOL lockable, IDirect3DSurface9** surface, HANDLE*) {
     const FormatInfo* info = FindFormat(format);
-    if (surface == nullptr || info == nullptr || !info->renderTarget || multiSample != D3DMULTISAMPLE_NONE) {
+    unsigned samples = SampleCountOf(multiSample);
+    if (surface == nullptr || info == nullptr || !info->renderTarget || (multiSample != D3DMULTISAMPLE_NONE && samples == 0) ||
+        !mtl::SupportsSampleCount(samples)) {
         return D3DERR_INVALIDCALL;
     }
-    D3DSURFACE_DESC desc = {format, D3DRTYPE_SURFACE, D3DUSAGE_RENDERTARGET, D3DPOOL_DEFAULT, D3DMULTISAMPLE_NONE, 0,
-                            width, height};
+    D3DSURFACE_DESC desc = {format, D3DRTYPE_SURFACE, D3DUSAGE_RENDERTARGET, D3DPOOL_DEFAULT, multiSample, 0, width, height};
     *surface = new Surface(m_link, desc, Surface::Kind::RenderTarget, lockable != FALSE);
     return D3D_OK;
 }
@@ -409,13 +413,15 @@ HRESULT D3D9Device::CreateDepthStencilSurface(UINT width, UINT height, D3DFORMAT
                                               D3DMULTISAMPLE_TYPE multiSample, DWORD, BOOL,
                                               IDirect3DSurface9** surface, HANDLE*) {
     const FormatInfo* info = FindFormat(format);
+    unsigned samples = SampleCountOf(multiSample);
+    bool accepted = info != nullptr && info->depthStencil && (multiSample == D3DMULTISAMPLE_NONE || samples != 0) &&
+                    mtl::SupportsSampleCount(samples);
     TraceEvent("CreateDepthStencilSurface %ux%u D3D format %d multisample %d: %s", width, height, (int)format, (int)multiSample,
-               info != nullptr && info->depthStencil && multiSample == D3DMULTISAMPLE_NONE ? "accepted" : "REFUSED");
-    if (surface == nullptr || info == nullptr || !info->depthStencil || multiSample != D3DMULTISAMPLE_NONE) {
+               accepted ? "accepted" : "REFUSED");
+    if (surface == nullptr || !accepted) {
         return D3DERR_INVALIDCALL;
     }
-    D3DSURFACE_DESC desc = {format, D3DRTYPE_SURFACE, D3DUSAGE_DEPTHSTENCIL, D3DPOOL_DEFAULT, D3DMULTISAMPLE_NONE, 0,
-                            width, height};
+    D3DSURFACE_DESC desc = {format, D3DRTYPE_SURFACE, D3DUSAGE_DEPTHSTENCIL, D3DPOOL_DEFAULT, multiSample, 0, width, height};
     *surface = new Surface(m_link, desc, Surface::Kind::DepthStencil, false);
     return D3D_OK;
 }

@@ -184,6 +184,7 @@ static constexpr FixOption s_fixOptions[] = {
     {FIX_DanceLateFlourish, "DanceLateFlourish", "Dance: next step before beat"},
     {FIX_DanceSymmetricFlourish, "DanceSymmetricFlourish", "Dance: even flourish window"},
     {FIX_AppointedTownAttack, "AppointedTownAttack", "Attack towns you handed over"},
+    {FIX_NationUniforms, "NationUniforms", "Land battle: nation uniforms"},
 };
 static_assert(sizeof(s_fixOptions) / sizeof(s_fixOptions[0]) == FIX_COUNT, "an entry for every gameplay fix");
 static constexpr bool AreFixOptionsInOrder() {
@@ -515,7 +516,14 @@ void LoadConfigFile(const char* fileName) {
         ini.GetString(CONFIG_CUSTOM_SAIL, &g_customSailName);
         ini.GetString(CONFIG_CUSTOM_FLAG, &g_customFlagName);
         if (ini.GetInt(CONFIG_IS_SLOW_MACHINE, &value)) {
+#ifdef PIRATES_MODERN
+            // BenchmarkSystem sets the flag only when the device has no pixel shader 1.1 (it gives no timing verdict
+            // here), and DXVK and Metal always have it; so a saved 1 is an older build's timing verdict. It is dropped
+            // and the next save writes 0. The water and object detail it lowered stay as saved (Options).
+            g_bIsSlowMachine = false;
+#else
             g_bIsSlowMachine = value != 0;
+#endif
         }
         if (ini.GetInt(CONFIG_SKIP_INTRO, &value)) {
             g_bSkipIntro = value != 0;
@@ -638,7 +646,13 @@ void WriteConfigFile(const char* fileName) {
     path += fileName;
 #endif
     if (ini.Load(path.m_chars)) {
+#ifdef PIRATES_BUGFIX
+        // A file without the group (hand-edited, or the macOS folder picker's, which wrote only [Modern] GameFolder)
+        // gets it; SetGroup alone leaves no group and drops every setting below.
+        ini.AddGroup(CONFIG_GROUP);
+#else
         ini.SetGroup(CONFIG_GROUP);
+#endif
     } else {
         ini.AddGroup(CONFIG_GROUP);
     }

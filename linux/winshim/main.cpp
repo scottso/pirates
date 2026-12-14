@@ -100,10 +100,12 @@ static std::string ReadConfiguredGameFolder(const std::string& config) {
     return result;
 }
 
-// Sets (or adds) GameFolder in [Modern], keeping every other line.
+// Sets (or adds) GameFolder in [Modern], keeping every other line. The file also gets a [User Settings] section when it
+// has none: the game's WriteConfigFile loads the file and writes its options into that group, and with no such group it
+// drops them all (nothing is ever saved, and every start re-runs the speed test).
 static void SaveConfiguredGameFolder(const std::string& config, const std::string& folder) {
     std::string out;
-    bool inModern = false, hasModern = false, written = false;
+    bool inModern = false, hasModern = false, hasUserSettings = false, written = false;
     if (FILE* file = fopen(config.c_str(), "r")) {
         char line[4096];
         while (fgets(line, sizeof(line), file) != NULL) {
@@ -115,6 +117,7 @@ static void SaveConfiguredGameFolder(const std::string& config, const std::strin
                 }
                 inModern = strncasecmp(text.c_str(), "[Modern]", 8) == 0;
                 hasModern |= inModern;
+                hasUserSettings |= strncasecmp(text.c_str(), "[User Settings]", 15) == 0;
             } else if (inModern) {
                 size_t equals = text.find('=');
                 if (equals != std::string::npos && strcasecmp(Trim(text.substr(0, equals)).c_str(), "GameFolder") == 0) {
@@ -134,6 +137,9 @@ static void SaveConfiguredGameFolder(const std::string& config, const std::strin
             out += "\n[Modern]\n";
         }
         out += "GameFolder = " + folder + "\n";
+    }
+    if (!hasUserSettings) {
+        out += "\n[User Settings]\n";
     }
     if (FILE* file = fopen(config.c_str(), "w")) {
         fwrite(out.data(), 1, out.size(), file);
@@ -260,6 +266,12 @@ int main(int argc, char** argv) {
 #ifndef __APPLE__
     // DXVK is told which of its window systems to use; the HWND it gets is the SDL window.
     setenv("DXVK_WSI_DRIVER", "SDL3", 0);
+#else
+    // MSAA default for the Mac (user, 2026-12-12): 4x (the most Apple GPUs support), before libd3d9metal creates the
+    // device. Precedence: the user's PIRATES_D3D9METAL_MSAA (overwrite = 0; 1 means off), then this 4, which overrides the
+    // game's present parameters. A larger value (8) is accepted and lowered to what the GPU supports. When the shared anti-aliasing option arrives (pirates64 #3) the
+    // game's choice should replace this default: revisit then, or this would override an in-game "off".
+    setenv("PIRATES_D3D9METAL_MSAA", "4", 0);
 #endif
     // Direct3D draws into the window and the game reads controllers with SDL: one SDL for both.
     SDL_SetAppMetadata("Sid Meier's Pirates!", PIRATES_BUILD_ID, "pirates64");
