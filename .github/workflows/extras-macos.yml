@@ -1,30 +1,31 @@
 name: extras-macos
 
-# Builds an "extras" macOS release of this fork: the exact Pannoniae/pirates source commit of a release that sign-macos.yml has
-# signed, plus the fork's pre-merged `extras` branch (named in extras.txt) merged in. Developer ID signed and notarized with the same secrets as
-# sign-macos.yml, published on this fork as <version>-extras. See README.md on this branch ("Extras release").
-# Schedules run only from the default branch, so this branch must be the fork's default branch.
+# Builds an "extras" macOS release of this fork: the fork's `extras` branch, as it stands, built directly. `extras` is upstream's
+# `main` plus the extras' branches, merged by the maintainer (every merge GPG-signed) and pushed. Developer ID signed and
+# notarized with the same secrets as sign-macos.yml, published on this fork as <version>-extras, <version>-extras.2 ... where <version>
+# is the latest release of Pannoniae/pirates64. See README.md on this branch ("Extras release").
+# Schedules run only from the default branch, so this branch must be the fork's default branch. A push to `extras` cannot start this
+# workflow (a push runs the workflow files of the pushed commit, and `extras` has none of ours): the 30-minute schedule picks it up.
+
+run-name: extras-macos${{ inputs.dry_run && ' (dry run)' || '' }}
 
 on:
   schedule:
     - cron: '23,53 * * * *'
   workflow_dispatch:
     inputs:
-      tag:
-        description: 'Release version to build extras for (e.g. 1.2.4). Optional: empty means detect. With a tag it always builds, a rebuild gets the next tag (1.2.4-extras.2 ...)'
-        required: false
-        type: string
       dry_run:
-        description: 'Needs tag. Ad hoc identity, no notarization, no environment, no secrets; no tag, no release, no issue; the result is a workflow artifact'
+        description: 'Ad hoc identity, no notarization, no environment, no secrets; no tag, no release, no issue; the result is a workflow artifact. Builds the extras branch as it is now'
         required: false
         type: boolean
         default: false
-      commit:
-        description: 'dry_run only: the upstream commit (40 hex) to build, when this fork has no signed release for the tag yet. Then tag is just the version'
-        required: false
-        type: string
 
 permissions: {}
+
+# Ticks queue behind each other (at most one waits); dry runs have a group of their own, so they never hold up a real run.
+concurrency:
+  group: extras-macos-${{ github.event_name == 'schedule' && 'tick' || (inputs.dry_run && 'dry' || 'manual') }}
+  cancel-in-progress: false
 
 env:
   UPSTREAM: Pannoniae/pirates
@@ -34,188 +35,181 @@ env:
   OUT_ASSET: Pirates64-macOS-arm64-extras.zip
 
 jobs:
-  # What to build comes from the fork's own signed release of the version: sign-macos.yml only publishes it after its provenance
-  # check (the zip is byte-identical to a release.yml run's artifact), and its notes name that run's commit. Nothing here
-  # repeats that check; the commit is only confirmed to exist upstream.
+  # What to build: the commit the fork's refs/heads/extras points at, as the version of upstream's latest release. A tick builds
+  # it when no `*-extras*` tag points at it yet, no build or sign job for it failed or was rejected before, and no other run of
+  # this workflow is active. A manual run always builds.
   detect:
     runs-on: ubuntu-24.04
     permissions:
       contents: read
       actions: read
-      issues: read
+      issues: write
     outputs:
       todo: ${{ steps.pick.outputs.todo }}
-      tag: ${{ steps.pick.outputs.tag }}
+      version: ${{ steps.pick.outputs.version }}
       extras_tag: ${{ steps.pick.outputs.extras_tag }}
-      commit: ${{ steps.pick.outputs.commit }}
+      sha: ${{ steps.pick.outputs.sha }}
+      prerelease: ${{ steps.pick.outputs.prerelease }}
     steps:
-      - name: Find the release to build extras for
+      - name: Find what to build
         id: pick
         env:
           GH_TOKEN: ${{ github.token }}
           EVENT: ${{ github.event_name }}
-          IN_TAG: ${{ inputs.tag }}
-          IN_COMMIT: ${{ inputs.commit }}
           DRY: ${{ inputs.dry_run }}
+          RUN_ID: ${{ github.run_id }}
         run: |
           set -euo pipefail
           out() { echo "$1=$2" >> "$GITHUB_OUTPUT"; }
           none() { echo "::notice::$1"; out todo false; exit 0; }
           fail() { echo "::error::$1"; exit 1; }
-          tag_re='^[0-9]+(\.[0-9]+)*$'
-          window=14       # days: only releases signed this recently are picked up by a tick
-          work=$(mktemp -d "${RUNNER_TEMP:-/tmp}/detect.XXXXXX")
-          : > "$work/failed"      # tags whose build or sign job failed or was rejected before
+          # A failed API call stops the run (set -e): a network error is an error, never "nothing to do".
           if [ "$DRY" != true ]; then DRY=false; fi
+          if [ "$EVENT" = schedule ] && [ "$DRY" = true ]; then fail "a tick cannot be a dry run"; fi
 
           # The next extras tag of a version: <v>-extras, then <v>-extras.2, .3 ...
           next_extras_tag() {
-            local r s n max=0
+            local list r s n max=0
+            list=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/$1-extras" --paginate --jq '.[].ref | ltrimstr("refs/tags/")')
             while read -r r; do
               [ -n "$r" ] || continue
               s=${r#"$1-extras"}
               if [ -z "$s" ]; then n=1; elif [[ "$s" =~ ^\.([0-9]+)$ ]]; then n=${BASH_REMATCH[1]}; else continue; fi
               [ "$n" -le "$max" ] || max=$n
-            done < <(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/$1-extras" --paginate --jq '.[].ref | ltrimstr("refs/tags/")')
+            done <<<"$list"
             if [ "$max" = 0 ]; then echo "$1-extras"; else echo "$1-extras.$((max + 1))"; fi
           }
-          has_extras_tag() { [ -n "$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/$1-extras" --jq '.[].ref' | head -1)" ]; }
-          # The upstream commit the fork's signed release of $1 was built from (its notes: "from the commit <url>").
-          commit_of() {
-            gh release view "$1" --repo "$GITHUB_REPOSITORY" --json body,isDraft,isPrerelease,assets \
-              --jq 'select(.isDraft == false and .isPrerelease == false and ([.assets[].name] | index(env.PLAIN_ASSET) != null)) | .body' 2>/dev/null |
-              sed -n "s#.*https://github.com/$UPSTREAM/commit/\([0-9a-f]\{40\}\).*#\1#p" | head -1
-          }
-          check_commit() { [ "$(gh api "repos/$UPSTREAM/commits/$1" --jq .sha 2>/dev/null || true)" = "$1" ]; }
 
-          if [ "$EVENT" = workflow_dispatch ] && [ -n "$IN_TAG" ]; then
-            tag=${IN_TAG#v}
-            [[ "$tag" =~ $tag_re ]] || fail "tag must look like 1.2.4"
-            commit=""
-            if [ -n "$IN_COMMIT" ]; then
-              [ "$DRY" = true ] || fail "commit is for dry_run only"
-              [[ "$IN_COMMIT" =~ ^[0-9a-f]{40}$ ]] || fail "commit must be 40 lowercase hex digits"
-              commit=$IN_COMMIT
-            else
-              commit=$(commit_of "$tag")
-              [ -n "$commit" ] || fail "no signed release $tag on this fork with a source commit in its notes (sign-macos.yml makes it); for a dry run you can pass commit"
+          latest=$(gh api "repos/$PIRATES64/releases/latest" --jq .tag_name)
+          ver=${latest#v}
+          [[ "$ver" =~ ^[0-9]+(\.[0-9]+)*$ ]] || fail "the latest $PIRATES64 release is '$latest', not a version"
+          sha=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/extras" --jq .object.sha)
+          [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || fail "cannot read the fork's extras branch"
+          echo "latest upstream release $ver; extras at $sha"
+
+          if [ "$EVENT" = schedule ]; then
+            # Another run of this workflow that is not finished (a sign job waiting for approval counts): do not start a second.
+            # Dry runs (their run name says so) do not count.
+            for st in queued in_progress waiting pending; do
+              n=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/extras-macos.yml/runs?status=$st&per_page=100" \
+                --jq "[.workflow_runs[] | select(.id != $RUN_ID) | select((.display_title // \"\") | contains(\"(dry run)\") | not)] | length")
+              [ "$n" = 0 ] || none "another extras-macos run is $st"
+            done
+            # A tag on this commit: built. A tag without a release is an interrupted publish (see the README): never retried
+            # by a tick, never deleted by it; an issue asks for a decision.
+            tags=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/" --paginate \
+              --jq ".[] | select(.object.sha == \"$sha\") | .ref | ltrimstr(\"refs/tags/\") | select(test(\"-extras\"))")
+            if [ -n "$tags" ]; then
+              while read -r t; do
+                rc=0; err=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$t" --jq .id 2>&1 >/dev/null) || rc=$?
+                if [ "$rc" = 0 ]; then continue; fi
+                case "$err" in *"Not Found"*|*404*) ;; *) fail "cannot look up the release $t: $err";; esac
+                title="Extras release incomplete: $t"
+                if [ -z "$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --limit 100 --json title --jq ".[] | select(.title == \"$title\") | .title")" ]; then
+                  gh issue create --repo "$GITHUB_REPOSITORY" --title "$title" --body "The tag \`$t\` points at the extras commit \`$sha\` but has no release: a run was interrupted between creating the tag and publishing the release. Ticks do not touch it and skip this commit. Decide: delete the tag (git push origin :refs/tags/$t) and start the workflow by hand, or publish the release from the run's signed zip if it still exists. Close this issue when done." \
+                    || echo "::warning::could not open the issue (are Issues enabled on the fork?)"
+                fi
+                none "tag $t has no release; reported as an issue"
+              done <<<"$tags"
+              none "a tag already points at $sha"
             fi
-            check_commit "$commit" || fail "$commit is not a commit of $UPSTREAM"
-          else
-            [ -z "$IN_COMMIT" ] || fail "commit needs a tag"
-            [ "$DRY" = false ] || fail "dry_run needs a tag"
-            waiting=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/extras-macos.yml/runs?status=waiting" --jq .total_count 2>/dev/null) || waiting=0
-            [ "$waiting" = 0 ] || ! [[ "$waiting" =~ ^[0-9]+$ ]] || none "an extras run is already waiting for approval"
-            # A job that failed or was rejected is not queued again by a tick (build and sign jobs are named "build <tag>" and "sign <tag>").
-            gh api "repos/$GITHUB_REPOSITORY/actions/workflows/extras-macos.yml/runs?status=completed&per_page=30" \
-              --jq '.workflow_runs[] | select(.conclusion == "failure" or .conclusion == "cancelled" or .conclusion == "timed_out") | .id' 2>/dev/null |
-              while read -r r; do
-                gh api "repos/$GITHUB_REPOSITORY/actions/runs/$r/jobs?per_page=100" </dev/null \
-                  --jq '.jobs[] | select(.conclusion == "failure" or .conclusion == "cancelled" or .conclusion == "timed_out") | .name | select(test("^(build|sign) [0-9.]+$")) | split(" ")[1]' 2>/dev/null || true
-              done | sort -u > "$work/failed" || true
-            tag="" commit=""
-            now=$(date +%s)
-            list=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=10" \
-              --jq '.[] | select(.draft == false and .prerelease == false) | select([.assets[].name] | index(env.PLAIN_ASSET) != null) | "\(.tag_name) \(.published_at)"')
-            [ -n "$list" ] || none "this fork has no published signed release"
-            while read -r t pub <&3; do
-              [[ "$t" =~ $tag_re ]] || { echo "skip $t: not a plain version tag"; continue; }
-              p=$(jq -rn --arg p "$pub" '$p | fromdateiso8601') || continue
-              if [ $((now - p)) -gt $((window * 86400)) ]; then echo "skip $t: signed more than $window days ago"; continue; fi
-              if has_extras_tag "$t"; then echo "skip $t: already has an extras tag"; continue; fi
-              if grep -qx "$t" "$work/failed"; then echo "skip $t: its extras build failed or was rejected before; start it by hand (tag=$t) to retry"; continue; fi
-              if gh issue list --repo "$GITHUB_REPOSITORY" --state open --limit 100 --json title --jq '.[].title' 2>/dev/null | grep -qxF "Extras build blocked: $t"; then
-                echo "skip $t: an open issue says its extras build is blocked"; continue
+            # A build or sign job that failed or was rejected before is not queued again by a tick (jobs are named "build|sign <tag> @<sha7>").
+            ids=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/extras-macos.yml/runs?status=completed&per_page=50" \
+              --jq '.workflow_runs[] | select(.conclusion == "failure" or .conclusion == "cancelled" or .conclusion == "timed_out") | .id')
+            for r in $ids; do
+              names=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$r/jobs?per_page=100" \
+                --jq '.jobs[] | select(.conclusion == "failure" or .conclusion == "cancelled" or .conclusion == "timed_out") | .name | select(test("^(build|sign) .* @[0-9a-f]{7}$")) | .[-7:]')
+              if printf '%s\n' "$names" | grep -qx "${sha:0:7}"; then
+                none "the build of ${sha:0:7} failed or was rejected in run $r; push a new extras commit, or start it by hand to retry"
               fi
-              c=$(commit_of "$t")
-              if [ -z "$c" ] || ! check_commit "$c"; then echo "::warning::release $t: no usable source commit in its notes"; continue; fi
-              tag=$t commit=$c; break
-            done 3<<<"$list"
-            [ -n "$tag" ] || none "nothing to build"
+            done
           fi
-          extras_tag=$(next_extras_tag "$tag")
-          echo "tag=$tag extras_tag=$extras_tag commit=$commit dry=$DRY"
-          out todo true
-          out tag "$tag"
-          out extras_tag "$extras_tag"
-          out commit "$commit"
 
-  # Builds from source with a read-only token and no secrets: it compiles code from the fork's branches. Its output goes to the
+          extras_tag=$(next_extras_tag "$ver")
+          # The first build of a version is a normal release, every later one a pre-release.
+          prerelease=true
+          [ "$extras_tag" != "$ver-extras" ] || prerelease=false
+          echo "version=$ver extras_tag=$extras_tag sha=$sha prerelease=$prerelease dry=$DRY"
+          out todo true
+          out version "$ver"
+          out extras_tag "$extras_tag"
+          out sha "$sha"
+          out prerelease "$prerelease"
+
+  # Builds from source with a read-only token and no secrets: it compiles code from the fork's branch. Its output goes to the
   # sign job as an artifact.
   build:
     needs: detect
     if: needs.detect.outputs.todo == 'true'
-    name: build ${{ needs.detect.outputs.tag }}${{ inputs.dry_run && ' (dry run)' || '' }}
+    name: build ${{ needs.detect.outputs.extras_tag }} @${{ substr(needs.detect.outputs.sha, 0, 7) }}${{ inputs.dry_run && ' (dry run)' || '' }}
     runs-on: xcode-27
     timeout-minutes: 150
-    concurrency:
-      group: extras-macos-${{ needs.detect.outputs.tag }}
-      cancel-in-progress: false
     permissions:
       contents: read
     outputs:
-      conflict: ${{ steps.merge.outputs.conflict }}
-      head: ${{ steps.merge.outputs.head }}
-      label: ${{ steps.merge.outputs.label }}
+      label: ${{ steps.plan.outputs.label }}
       zip_sha: ${{ steps.pkg.outputs.sha }}
     env:
-      TAG: ${{ needs.detect.outputs.tag }}
+      VER: ${{ needs.detect.outputs.version }}
       EXTRAS_TAG: ${{ needs.detect.outputs.extras_tag }}
-      COMMIT: ${{ needs.detect.outputs.commit }}
+      EXTRAS_SHA: ${{ needs.detect.outputs.sha }}
       FORK: ${{ github.repository }}
     steps:
+      # This branch: the scripts and extras.txt.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
+
+      # The source to build: the fork's extras branch at the commit detect found.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.detect.outputs.sha }}
+          path: extras-src
           persist-credentials: false
 
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.12'
 
-      - name: Merge the extras into the release commit
-        id: merge
+      - name: Check the source
+        run: |
+          set -euo pipefail
+          [ "$(git -C extras-src rev-parse HEAD)" = "$EXTRAS_SHA" ] || { echo "::error::the checkout is not $EXTRAS_SHA"; exit 1; }
+
+      # What the commit is, for the label and the notes: its upstream base, the release's age, the extras it holds.
+      - name: Plan and report
+        id: plan
         env:
           GH_TOKEN: ${{ github.token }}
           EXTRAS_FILE: ${{ github.workspace }}/extras.txt
-        run: |
-          set -euo pipefail
-          rc=0
-          macos/extras/merge.sh "$RUNNER_TEMP/src" "$COMMIT" "$RUNNER_TEMP/report/plan.tsv" "$RUNNER_TEMP/report" || rc=$?
-          case "$rc" in
-            0) echo "conflict=false" >> "$GITHUB_OUTPUT";;
-            10) echo "conflict=true" >> "$GITHUB_OUTPUT";;     # reported below; the job fails after the report is saved
-            *) exit "$rc";;
-          esac
+        run: macos/extras/plan.sh "$RUNNER_TEMP/plan" "$EXTRAS_SHA" "$VER" "$RUNNER_TEMP/report"
 
-      - name: Save the merge report
+      - name: Save the report
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: extras-report
           path: ${{ runner.temp }}/report
           if-no-files-found: ignore
-          retention-days: 7
+          retention-days: 14
 
       # The same steps as upstream's release.yml macOS job (bison 3, Ninja, Xcode's Metal toolchain, Wine's headers).
       - name: Host tools
-        if: steps.merge.outputs.conflict == 'false'
         run: |
           brew install bison ninja
           xcrun -sdk macosx metal --version || xcodebuild -downloadComponent MetalToolchain
           xcrun -sdk macosx metal --version
 
       - name: Wine's Windows headers
-        if: steps.merge.outputs.conflict == 'false'
-        working-directory: ${{ runner.temp }}/src
+        working-directory: extras-src
         run: macos/deps/wine-headers.sh
 
       - name: Build and package
-        if: steps.merge.outputs.conflict == 'false'
-        working-directory: ${{ runner.temp }}/src
+        working-directory: extras-src
         env:
           # The bundle's version is the upstream release's, like the plain build's; the label is shown on the main menu
           # (branch extras-version-label).
-          CMAKE_ARGS: -DPIRATES_VERSION=${{ needs.detect.outputs.tag }} -DPIRATES_VERSION_LABEL=${{ needs.detect.outputs.extras_tag }}
+          CMAKE_ARGS: -DPIRATES_VERSION=${{ needs.detect.outputs.version }} -DPIRATES_VERSION_LABEL=${{ needs.detect.outputs.extras_tag }}
         run: python build.py --mac --app
 
       # Adds the PiratesBuild key. Changing Info.plist breaks the bundle's ad hoc signature, and resign.sh refuses an input whose
@@ -224,19 +218,18 @@ jobs:
       # alternatives: no change to resign.sh, and the key is in place before anything is signed for real.
       - name: Add the PiratesBuild key
         id: pkg
-        if: steps.merge.outputs.conflict == 'false'
         env:
-          LABEL: ${{ steps.merge.outputs.label }}
+          LABEL: ${{ steps.plan.outputs.label }}
         run: |
           set -euo pipefail
           st="$RUNNER_TEMP/stage"
           rm -rf "$st" "$RUNNER_TEMP/pkg"
           mkdir -p "$st" "$RUNNER_TEMP/pkg"
-          ditto -x -k "$RUNNER_TEMP/src/build/macos/$PKG_ASSET" "$st"
+          ditto -x -k "$GITHUB_WORKSPACE/extras-src/build/macos/$PKG_ASSET" "$st"
           app="$st/Pirates64.app"
           [ -d "$app" ] || { echo "::error::the build's zip holds no Pirates64.app"; exit 1; }
           ver=$(plutil -extract CFBundleShortVersionString raw -o - "$app/Contents/Info.plist")
-          [ "$ver" = "$TAG" ] || { echo "::error::the bundle's version is $ver, not $TAG"; exit 1; }
+          [ "$ver" = "$VER" ] || { echo "::error::the bundle's version is $ver, not $VER"; exit 1; }
           plutil -insert PiratesBuild -string "$EXTRAS_TAG ($LABEL)" "$app/Contents/Info.plist"
           codesign --force --timestamp=none -s - "$app"
           codesign --verify --deep --strict "$app"
@@ -244,81 +237,27 @@ jobs:
           echo "PiratesBuild: $(plutil -extract PiratesBuild raw -o - "$app/Contents/Info.plist")"
           echo "sha=$(shasum -a 256 "$RUNNER_TEMP/pkg/$PKG_ASSET" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
 
-      - name: Fail on a conflict
-        if: steps.merge.outputs.conflict == 'true'
-        run: |
-          echo "::error::an extras branch conflicts with the release commit; see the merge report"
-          exit 1
-
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: extras-unsigned
           path: ${{ runner.temp }}/pkg/${{ env.PKG_ASSET }}
           if-no-files-found: error
-          retention-days: 3
-
-  # A conflict is the only thing that opens an issue: on this fork, never upstream.
-  conflict:
-    needs: [detect, build]
-    if: always() && needs.build.outputs.conflict == 'true' && !inputs.dry_run
-    runs-on: ubuntu-24.04
-    permissions:
-      contents: read
-      issues: write
-    steps:
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: extras-report
-          path: report
-
-      - name: Open or update the issue
-        env:
-          GH_TOKEN: ${{ github.token }}
-          TAG: ${{ needs.detect.outputs.tag }}
-          EXTRAS_TAG: ${{ needs.detect.outputs.extras_tag }}
-          COMMIT: ${{ needs.detect.outputs.commit }}
-        run: |
-          set -euo pipefail
-          branch=$(head -1 report/conflict.txt)
-          title="Extras build blocked: $TAG"
-          {
-            echo "The extras build for upstream release $TAG ($EXTRAS_TAG) did not run: merging the fork's \`$branch\` branch into the release commit [$COMMIT](https://github.com/$UPSTREAM/commit/$COMMIT) conflicts."
-            echo
-            echo "Conflicting files:"
-            echo
-            echo '```'
-            tail -n +2 report/conflict.txt
-            echo '```'
-            echo
-            echo "Run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
-            echo
-            echo "Nothing was published and no tag was made. \`$branch\` needs upstream's main (or the release commit) merged into it, with the conflicts resolved; push it, then start the workflow by hand: Actions, extras-macos, tag=$TAG. Ticks do not retry a blocked version while this issue is open. Close it when fixed."
-          } > body.md
-          n=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --limit 100 --json number,title --jq ".[] | select(.title == \"$title\") | .number" | head -1)
-          if [ -n "$n" ]; then
-            gh issue comment "$n" --repo "$GITHUB_REPOSITORY" --body-file body.md
-            echo "updated issue #$n"
-          else
-            gh issue create --repo "$GITHUB_REPOSITORY" --title "$title" --body-file body.md
-          fi
+          retention-days: 14
 
   sign:
     needs: [detect, build]
     if: needs.detect.outputs.todo == 'true' && !inputs.dry_run && needs.build.result == 'success'
-    name: sign ${{ needs.detect.outputs.tag }}
+    name: sign ${{ needs.detect.outputs.extras_tag }} @${{ substr(needs.detect.outputs.sha, 0, 7) }}
     runs-on: xcode-27
     timeout-minutes: 60
     environment: signing
-    concurrency:
-      group: extras-macos-${{ needs.detect.outputs.tag }}
-      cancel-in-progress: false
     permissions:
       contents: write
     env:
-      TAG: ${{ needs.detect.outputs.tag }}
+      VER: ${{ needs.detect.outputs.version }}
       EXTRAS_TAG: ${{ needs.detect.outputs.extras_tag }}
-      COMMIT: ${{ needs.detect.outputs.commit }}
-      HEAD_SHA: ${{ needs.build.outputs.head }}
+      EXTRAS_SHA: ${{ needs.detect.outputs.sha }}
+      PRERELEASE: ${{ needs.detect.outputs.prerelease }}
       WANT_SHA: ${{ needs.build.outputs.zip_sha }}
       FORK: ${{ github.repository }}
     steps:
@@ -343,25 +282,18 @@ jobs:
           zip="$RUNNER_TEMP/in/$PKG_ASSET"
           have=$(shasum -a 256 "$zip" | cut -d' ' -f1)
           [ "$have" = "$WANT_SHA" ] || { echo "::error::the artifact is not the build job's zip: $have, not $WANT_SHA"; exit 1; }
-          [[ "$HEAD_SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::no merged commit from the build job"; exit 1; }
+          [[ "$EXTRAS_SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::no extras commit from detect"; exit 1; }
+          grep -qx "$(printf 'extras\t%s' "$EXTRAS_SHA")" "$RUNNER_TEMP/report/meta.tsv" || { echo "::error::the report is not for $EXTRAS_SHA"; exit 1; }
           chk="$RUNNER_TEMP/chk"
           mkdir -p "$chk"
           ditto -x -k "$zip" "$chk"
           app="$chk/Pirates64.app"
           [ -d "$app" ] || { echo "::error::no Pirates64.app in the zip"; exit 1; }
-          [ "$(plutil -extract CFBundleShortVersionString raw -o - "$app/Contents/Info.plist")" = "$TAG" ] || { echo "::error::bundle version is not $TAG"; exit 1; }
+          [ "$(plutil -extract CFBundleShortVersionString raw -o - "$app/Contents/Info.plist")" = "$VER" ] || { echo "::error::bundle version is not $VER"; exit 1; }
           [ "$(plutil -extract CFBundleIdentifier raw -o - "$app/Contents/Info.plist")" = org.pirates64.Pirates64 ] || { echo "::error::bad bundle id"; exit 1; }
           plutil -extract PiratesBuild raw -o - "$app/Contents/Info.plist" | grep -q "^$EXTRAS_TAG (" || { echo "::error::no PiratesBuild key for $EXTRAS_TAG"; exit 1; }
           codesign --verify --deep --strict "$app"
           rm -rf "$chk"
-
-      # The merge is made again from the plan the build used and must give the same commit: the tag will point at it, and the
-      # build job compiled exactly that tree. Nothing is pushed yet.
-      - name: Replay the merge
-        env:
-          GH_TOKEN: ${{ github.token }}
-          EXPECT_HEAD: ${{ needs.build.outputs.head }}
-        run: macos/extras/merge.sh "$RUNNER_TEMP/src" "$COMMIT" "$RUNNER_TEMP/report/plan.tsv" "$RUNNER_TEMP/replay"
 
       # The same keychain, identity and signing steps as sign-macos.yml's sign job; keep the two in step.
       - name: Import the certificate into a temporary keychain
@@ -441,36 +373,43 @@ jobs:
           plutil -extract PiratesBuild raw -o - "$app/Contents/Info.plist" | grep -q "^$EXTRAS_TAG (" || { echo "::error::PiratesBuild is gone from the signed app"; exit 1; }
           rm -rf "$chk"
 
-      # The tag first (the release is made on it), removed again if the release cannot be made. The tag points at the merge commit
-      # made by CI: see the README on the GPG question.
-      - name: Tag the merged commit and publish the release
+      # The tag points at the maintainer's own commit, which is already on the fork: creating the tag adds no objects. The commit
+      # must be GitHub-verified (signed by the maintainer's key); the tag is made first (the release is made on it) and removed
+      # again, with the release, if the release cannot be made. A run cancelled between the two leaves a tag without a release:
+      # the next tick reports it as an issue (README) and does not touch it.
+      - name: Verify the commit, tag it and publish the release
         env:
           GH_TOKEN: ${{ github.token }}
           WORKFLOW_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           set -euo pipefail
+          verified=$(gh api "repos/$FORK/commits/$EXTRAS_SHA" --jq '.commit.verification.verified')
+          if [ "$verified" != true ]; then
+            echo "::error::GitHub does not show the extras commit $EXTRAS_SHA as Verified ($(gh api "repos/$FORK/commits/$EXTRAS_SHA" --jq '.commit.verification.reason')); sign the merge commit and push"
+            exit 1
+          fi
           cd "$RUNNER_TEMP/out"
           shasum -a 256 "$OUT_ASSET" > SHA256SUMS.txt
           zip_sha=$(cut -d' ' -f1 SHA256SUMS.txt)
-          plain_url="https://github.com/$PIRATES64/releases/tag/$TAG"
-          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '[.assets[].name] | index(env.PLAIN_ASSET) != null' 2>/dev/null | grep -qx true; then
-            plain_url="https://github.com/$GITHUB_REPOSITORY/releases/tag/$TAG"
+          # The plain release of the version: the fork's signed one, else upstream's official one.
+          plain_url="https://github.com/$PIRATES64/releases/tag/$VER" plain_kind=official
+          if gh release view "$VER" --repo "$FORK" --json assets,isDraft,isPrerelease --jq 'select(.isDraft == false and .isPrerelease == false) | [.assets[].name] | index(env.PLAIN_ASSET) != null' 2>/dev/null | grep -qx true; then
+            plain_url="https://github.com/$FORK/releases/tag/$VER" plain_kind=signed
           fi
-          export PLAIN_URL=$plain_url ZIP_NAME=$OUT_ASSET ZIP_SHA=$zip_sha HEAD_SHA REPORT="$RUNNER_TEMP/report" PIRATES64 UPSTREAM FORK COMMIT TAG EXTRAS_TAG
+          export PLAIN_URL=$plain_url PLAIN_KIND=$plain_kind ZIP_NAME=$OUT_ASSET ZIP_SHA=$zip_sha REPORT="$RUNNER_TEMP/report" PIRATES64 UPSTREAM FORK VER EXTRAS_TAG EXTRAS_SHA
           export SIGN_LINE="Developer ID signed, notarized and stapled by this workflow (spctl reports Notarized Developer ID, the ticket validates, the team id equals the pinned one)."
           "$GITHUB_WORKSPACE/macos/extras/notes.sh" > notes.md
-          title="Pirates64 $TAG + extras (unofficial: upstream $TAG plus features not in upstream)"
+          title=$(head -1 notes.md)
           sed -i '' 1,2d notes.md      # the first line of the notes is the title, which the release has already
-          auth=$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 | tr -d '\n')
-          echo "::add-mask::$auth"
-          push() { git -C "$RUNNER_TEMP/src" -c core.hooksPath=/dev/null -c "http.https://github.com/$FORK.git.extraheader=AUTHORIZATION: basic $auth" push "https://github.com/$FORK.git" "$@"; }
+          flags=(--latest=false)
+          if [ "$PRERELEASE" = true ]; then flags+=(--prerelease); fi
           # No force: an existing tag of that name is an error.
-          # Pushing may be refused if the push introduces workflow-file changes (the token has no "workflows" permission); see the README.
-          push "$HEAD_SHA:refs/tags/$EXTRAS_TAG"
-          if ! gh release create "$EXTRAS_TAG" "$OUT_ASSET" SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --verify-tag --latest=false \
+          gh api -X POST "repos/$FORK/git/refs" -f "ref=refs/tags/$EXTRAS_TAG" -f "sha=$EXTRAS_SHA" --silent
+          if ! gh release create "$EXTRAS_TAG" "$OUT_ASSET" SHA256SUMS.txt --repo "$FORK" --verify-tag "${flags[@]}" \
                  --title "$title" --notes-file notes.md; then
-            push ":refs/tags/$EXTRAS_TAG" || true
-            echo "::error::the release could not be made; the tag was removed"
+            gh release delete "$EXTRAS_TAG" --repo "$FORK" --yes || true
+            gh api -X DELETE "repos/$FORK/git/refs/tags/$EXTRAS_TAG" || true
+            echo "::error::the release could not be made; the release and tag were removed"
             exit 1
           fi
 
@@ -489,12 +428,13 @@ jobs:
   dry:
     needs: [detect, build]
     if: needs.detect.outputs.todo == 'true' && inputs.dry_run && needs.build.result == 'success'
+    name: dry run ${{ needs.detect.outputs.extras_tag }}
     runs-on: xcode-27
     timeout-minutes: 30
     permissions:
       contents: read
     env:
-      TAG: ${{ needs.detect.outputs.tag }}
+      VER: ${{ needs.detect.outputs.version }}
       EXTRAS_TAG: ${{ needs.detect.outputs.extras_tag }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -513,7 +453,7 @@ jobs:
           mkdir -p "$chk"
           ditto -x -k "$RUNNER_TEMP/in/$PKG_ASSET" "$chk"
           app="$chk/Pirates64.app"
-          [ "$(plutil -extract CFBundleShortVersionString raw -o - "$app/Contents/Info.plist")" = "$TAG" ] || { echo "::error::bundle version is not $TAG"; exit 1; }
+          [ "$(plutil -extract CFBundleShortVersionString raw -o - "$app/Contents/Info.plist")" = "$VER" ] || { echo "::error::bundle version is not $VER"; exit 1; }
           echo "PiratesBuild: $(plutil -extract PiratesBuild raw -o - "$app/Contents/Info.plist")"
           codesign --verify --deep --strict "$app"
           rm -rf "$chk"
@@ -528,4 +468,4 @@ jobs:
         with:
           name: dry-run-extras-adhoc-signed
           path: ${{ runner.temp }}/out/${{ env.OUT_ASSET }}
-          retention-days: 3
+          retention-days: 14

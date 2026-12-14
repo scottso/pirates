@@ -1,16 +1,17 @@
 # What the fork's "extras" macOS release contains (see README.md, "Extras release").
 #
-# merge:     the one fork branch the CI merges into the upstream release commit. It is kept by hand: it already holds the
-#            includes below, with their conflicts resolved.
+# build:     the fork branch that is built, as it stands: upstream main plus every extra, merged by hand (every merge GPG-signed)
+#            and pushed. Nothing is merged by CI. Always `extras`.
 # includes:  <branch> [#<upstream PR>] [-- or the long dash] <what it is, in plain words (goes into the release notes)>
 #            Contents metadata only, never merge targets: it feeds the notes and the PiratesBuild label. Each branch must be
-#            an ancestor of the merge: branch (the build fails otherwise: merge it into extras first). A PR merged upstream is
-#            listed under "already in upstream". A branch without a PR number is never treated as merged upstream.
+#            an ancestor of extras (the build fails otherwise: merge it into extras first). A branch is listed under "already in
+#            upstream" only when upstream's main commit that extras is based on contains its commit (or its PR's merge commit);
+#            a PR merged upstream after that base stays an extra, noted as merged.
 # internal: same format as includes:, for build plumbing that is not an end-user feature: ancestor-checked and named in the PiratesBuild
 #            label and the technical details, but left out of the user-facing lists in the notes.
-# Everything after a " | " in a line is a private note for this file: it never reaches the notes.
+# Everything after a " | " (space, bar, space) in a line is a private note for this file: it never reaches the notes.
 # The second word of an includes: line is the PR number only when it is "#" and digits. Lines starting with # are ignored.
-merge: extras
+build: extras
 internal: extras-version-label   fork-only: the main menu's version line ends in the extras tag; never proposed upstream, not a PR
 includes: high-res-assets        optional higher-resolution textures, off by default, needs textures you build yourself (see the docs) | rejected upstream, PR #15 closed
 includes: macos-headphone-audio  #19 spatial audio for headphones on macOS

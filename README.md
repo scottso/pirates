@@ -3,7 +3,7 @@
 This branch signs the macOS build. It holds no game source, only:
 
 - `.github/workflows/sign-macos.yml`: the workflow.
-- `.github/workflows/extras-macos.yml`, `extras.txt`, `macos/extras/merge.sh`, `macos/extras/notes.sh`: the extras release (see "Extras release").
+- `.github/workflows/extras-macos.yml`, `extras.txt`, `macos/extras/plan.sh`, `macos/extras/notes.sh`: the extras release (see "Extras release").
 - `macos/sign/resign.sh`: maintained on this branch (it used to be copied from the `macos-metal` branch of the upstream project, which no longer carries it); it re-signs, notarizes and staples.
 - this file.
 
@@ -86,66 +86,35 @@ Do not add entitlements that the failure does not show. The notarize and staple 
 
 ## Extras release
 
-An unofficial macOS build next to each plain signed release: **the exact upstream source commit of the release, plus the fork's pre-merged `extras` branch merged in.** It is for players who want those extras; everyone else uses the plain signed release. The release is titled
-"Pirates64 <version> + extras (unofficial: upstream <version> plus features not in upstream)", tagged `<version>-extras` on this fork, and its notes
-open with "What this build is": "An **unofficial** macOS build from the <owner> fork, **not an upstream release**: upstream's <version> release (source commit ...)
-with these extras merged in", then each extra in plain words, grouped as "Not in upstream" and "Proposed upstream, not merged yet (if upstream merges one, it will be in the official release too)" with the PR links, the branches left out because they are already in upstream, who it is for, that problems with the extras go to this fork's
+An unofficial macOS build of the fork's `extras` branch: **upstream `main` plus the fork's extra features**, built exactly as pushed. It is for players who want those extras; everyone else uses the plain release. The release is titled
+"Pirates64 <version> + extras (unofficial: upstream plus features not in upstream)", tagged `<version>-extras` on this fork, where `<version>` is the latest release of `Pannoniae/pirates64` (its tag, without a leading `v`). Its notes
+open with "What this build is": "An **unofficial** macOS build from the <owner> fork, **not an upstream release**: upstream `main` at <commit> (N commits newer than the <version> release) with these extras:", then each extra in plain words, grouped as "Not in upstream" and "Proposed upstream, not merged yet (if upstream merges one, it will be in the official release too)" with the PR links, the extras already in upstream, who it is for (the fork's plain signed release of the version, or if the fork has none, upstream's official release), that problems with the extras go to this fork's
 issues (a problem that also happens on the plain build can go upstream), and how to see what it is: the app reports the same version as the plain
 build, the main menu's version line (bottom right) ends in "(<tag>)", e.g. "(1.2.4-extras)" (branch `extras-version-label`), and the `PiratesBuild` key of the app's Info.plist reads
-`<tag> (<release commit> + <branch>@<sha>, ...)`:
-`defaults read /path/to/Pirates64.app/Contents/Info PiratesBuild`. The release is a normal one but not marked latest (`--latest=false`), so the plain
-signed release stays "latest". Assets: `Pirates64-macOS-arm64-extras.zip` and `SHA256SUMS.txt`.
+`<tag> (upstream main <base> + extras@<sha> (includes <branch>@<sha>, ...))`:
+`defaults read /path/to/Pirates64.app/Contents/Info PiratesBuild`. Assets: `Pirates64-macOS-arm64-extras.zip` and `SHA256SUMS.txt`.
 
-**Detection.** `extras-macos.yml` does not repeat sign-macos.yml's provenance check; it builds on its result. Every 30 minutes its `detect` job takes
-the newest release of this fork that sign-macos.yml published (plain version tag, asset `Pirates64-macOS-arm64-signed.zip`, published in the last 14
-days) and reads the upstream commit from its notes ("from the commit <url>", written by sign-macos.yml only after it matched the zip to a `release.yml`
-run). So the extras build always uses the commit that built the zip upstream released, and exists only after the plain release does. It skips a
-version that already has a `<version>-extras*` tag, one whose build or sign job failed or was rejected before (like sign-macos.yml: retry by hand), one
-with an open issue "Extras build blocked: <version>", and everything while an extras run waits for approval. Keep the two workflows' secrets and the
-keychain steps in step (the extras sign job copies sign-macos.yml's).
+**Maintaining `extras`** (by hand, on your machine; CI merges nothing). `extras` is upstream `main` plus every extra's branch. To add or update something:
 
-**Jobs.** `detect` (no secrets); `build` (macOS runner, read-only token, **no secrets**, because it compiles code from fork branches): merges, builds with
-`PIRATES_VERSION=<version>` and `PIRATES_VERSION_LABEL=<tag>` the way upstream's `release.yml` macOS job does (bison, Ninja, Metal toolchain, Wine headers,
-`python build.py --mac --app`), adds the `PiratesBuild` key and uploads the unsigned zip; `conflict` (issues: write); `sign` (environment `signing`, so
-a second approval per release): replays the merge, signs with the same secrets as sign-macos.yml, notarizes, staples, post-checks, pushes the tag and
-publishes. `PiratesBuild` is added before signing: changing Info.plist breaks the bundle's ad hoc signature, and `resign.sh` rejects an input whose
+1. Push the PR branch (it is based on upstream `main`).
+2. In `extras`: merge upstream `main` when it moved, and merge the branch, **signed** (`git merge -S`); resolve conflicts there. Push `extras`.
+3. On `signing`: add or keep the branch's `includes:` line in `extras.txt`. Retire an extra by removing its line once upstream has it.
+
+Within about 30 minutes of the push the workflow notices the new `extras` commit and builds it; the sign job then waits for your approval (environment `signing`). A push to `extras` cannot start the workflow itself (GitHub runs a push's workflow files from the pushed commit, and `extras` has none of ours, so this branch's schedule does the looking). Every build is for the **latest upstream release's version**: the first build of a version is a normal release (`<version>-extras`, not marked latest, so the plain release stays "latest"); every later build is a **pre-release** (`<version>-extras.2`, `.3`, ...). So a push gives a pre-release, and the first build after upstream publishes a new release is a normal one. `extras` must contain the release's source commit; if upstream released since you last merged `main`, the build fails with "extras is older than the release": merge `main`.
+
+**Why build the branch itself.** The pull-request branches are based on upstream `main`, not on a release commit, so "the release plus extras" would silently carry upstream's unreleased commits as well. And building the commit you pushed means the tag points at **your own GPG-signed commit** (GitHub shows it Verified): CI makes no merge commit, and creating the tag adds no objects to the fork (so no "workflows" permission is needed even though `extras` holds upstream's workflow files).
+
+**What it checks and when it builds.** Every 30 minutes `detect` (no secrets) reads the latest `Pannoniae/pirates64` release and the commit of the fork's `refs/heads/extras`. A tick builds when: no tag containing `-extras` points at that commit; no build or sign job for that commit failed, was rejected or cancelled before (jobs are named `build|sign <tag> @<sha7>`; push a new commit, or start it by hand to retry); and no other run of this workflow is queued, running or waiting for approval (dry runs do not count; the schedule also has a concurrency group of its own, so at most one tick waits). A manual run always builds. A tag that points at the commit but has **no release** (a run was cancelled between creating the tag and publishing) is never retried or deleted by a tick: it opens the issue "Extras release incomplete: <tag>" on the fork, and the tick skips that commit; you decide (delete the tag and start a run by hand, or publish the release yourself). Network and API errors fail the run; they are never read as "nothing to do". Keep sign-macos.yml's and this workflow's secrets and keychain steps in step (the sign job copies sign-macos.yml's).
+
+**Jobs.** `detect`; `build` (macOS runner, read-only token, **no secrets**, because it compiles code from fork branches): checks out this branch (scripts, `extras.txt`) and the `extras` commit, runs `macos/extras/plan.sh`, builds with `PIRATES_VERSION=<version>` and `PIRATES_VERSION_LABEL=<tag>` the way upstream's `release.yml` macOS job does (bison, Ninja, Metal toolchain, Wine headers, `python build.py --mac --app`), adds the `PiratesBuild` key and uploads the unsigned zip and the report (artifacts kept 14 days); `sign` (environment `signing`, so an approval per release): checks the zip, signs with the same secrets as sign-macos.yml, notarizes, staples, post-checks, requires that GitHub shows the `extras` commit as **Verified**, creates the tag on it (through the refs API, no force) and publishes the release (`--verify-tag`, `--latest=false`, plus `--prerelease` for `.N`). If the release cannot be made, the release and the tag are deleted again. `PiratesBuild` is added before signing: changing Info.plist breaks the bundle's ad hoc signature, and `resign.sh` rejects an input whose
 signature does not verify, so the build job seals the bundle again ad hoc (`codesign --force --timestamp=none -s -`, the same call the build's install step
 makes for the bundle; the nested libraries keep their signatures) and `resign.sh` then re-signs everything. `resign.sh` is unchanged.
 
-**The `extras` branch and extras.txt.** The extras conflict with each other, so they are pre-merged by hand into one fork branch, `extras`
-(upstream `main` plus every extra, conflicts resolved, merges GPG-signed). CI merges only that branch: one `git merge --no-ff` into the release commit.
-`extras.txt` says what `extras` contains, as metadata for the notes and the `PiratesBuild` label, not as merge targets: the first line `merge: extras`,
-then one `includes: <branch> [#<upstream PR>] <what it is in plain words>` line per extra (text after a ` | ` is a private note, such as why upstream rejected it, and never reaches the notes). For each included branch the build records its commit on the fork
-and requires it to be an ancestor of `extras`; if it is not, the build fails with "extras is behind <branch>" (merge the branch into `extras` and push). An included
-branch whose upstream PR is merged is listed under "Already in upstream" in the notes (its PR link), one whose commits the release already holds likewise; a
-branch without a PR number is never treated as merged upstream. An `internal: <branch> <comment>` line (used for `extras-version-label`, build plumbing and not a feature) is checked like the others and named in the `PiratesBuild` label and the technical details, but left out of the notes' lists of extras. Changing the list does not rebuild anything by itself.
+**`plan.sh` and extras.txt.** `extras.txt` says what `extras` contains, as metadata for the notes and the `PiratesBuild` label, never as merge targets: `build: extras`, then `includes: <branch> [#<upstream PR>] <what it is in plain words>` lines (`internal: <branch> <comment>` for build plumbing such as `extras-version-label`: checked and named in the label, left out of the notes' lists). Text after a ` | ` (space, bar, space) is a private note and never reaches the notes; a `--` or long dash after the branch (and PR) is dropped. `plan.sh` pins every listed branch to its commit on the fork and requires it to be an ancestor of the built `extras` commit (else it fails: "extras is behind <branch>": merge it and push); computes the upstream base as `git merge-base <extras commit> <upstream main>`; and finds the upstream commit of the version's release (the fork's plain signed release notes, "from the commit <url>", else an upstream tag `v<version>` or `<version>`) to say how many commits newer than the release the base is ("newer than the <version> release" when the release commit is unknown; "upstream's <version> release" when the base is the release commit; a base that does not contain the release commit is an error). A branch is listed under "Already in upstream" only if its commit, or its PR's merge commit, is in the base; a PR merged upstream after that base stays an extra, noted "merged upstream after this base". A branch without a PR number counts as in upstream only when the base holds its commits.
 
-Maintaining `extras`: when upstream moves (a new release commit, or `main` changes), merge upstream `main` into `extras`, resolve, push. When an
-extra's branch changes, or a new extra is added, merge that branch into `extras`, resolve, push, and add or keep its `includes:` line in extras.txt on `signing`.
-Retire an extra by removing its line once upstream has it (the merge into `extras` stays; it is a no-op then).
+**Dry run.** `gh workflow run extras-macos.yml --repo <you>/pirates --ref signing -f dry_run=true` builds the current `extras` and does everything except the tag, the release and the issue: ad hoc identity, no notarization, no environment, no secrets; the zip is the workflow artifact `dry-run-extras-adhoc-signed` for 14 days. Dry runs use their own concurrency group. `gh workflow run extras-macos.yml --repo <you>/pirates --ref signing` (no dry run) forces a real build of the current commit, with the next tag.
 
-**Conflicts.** If merging `extras` into the release commit conflicts, the job fails, nothing is published, and an issue "Extras build blocked: <version>" is
-opened (or commented on) **on this fork** naming the tag, the branch and the conflicting files. It means `extras` needs `main` (or that release commit) merged
-into it. Fix `extras`, close the issue, start the workflow by hand. The fork needs Issues enabled (forks start with them off). A run where `extras` adds nothing
-to the release commit fails with an error and builds nothing.
-
-**Tags.** `<version>-extras`; if it exists (a rebuild, for example after `extras` changed), `-extras.2`, `-extras.3` and so on. `gh workflow run extras-macos.yml --repo <you>/pirates --ref signing -f tag=1.2.4`
-forces a build (always a new tag). The merge commit is build-only and not pushed as a branch; only the tag is pushed, and no tag is left behind if the release
-cannot be made.
-
-**GPG.** The merge commit that the tag points at is made by CI and is **unsigned** (GitHub shows it as "Unverified"), and the notes and this README say so.
-CI cannot sign with the maintainer's key. The alternative, a commit created through the REST git data API with `GITHUB_TOKEN`, is not verified by GitHub
-either, as far as GitHub's documentation says: only commits made through the Contents API or GraphQL `createCommitOnBranch` are signed by GitHub, and neither can
-make a multi-parent merge; `POST /git/commits` signs only when given a signature. The merges API (`POST /merges`) might give a GitHub-signed merge but needs
-a branch on this fork and was not tried. None of this was tested against GitHub. Provenance rests on the merge being reproducible instead: dates, identity and
-message are fixed by the plan, and the sign job replays the merge and requires the same commit as the build job, so the tag points at what was built.
-
-**Dry run.** `gh workflow run extras-macos.yml --repo <you>/pirates --ref signing -f dry_run=true -f tag=1.2.4` does everything except the tag push, the release
-and the issue: ad hoc identity, no notarization, no environment, no secrets; the zip is the workflow artifact `dry-run-extras-adhoc-signed` for 3 days. If the
-fork has no signed release of the version yet, add `-f commit=<upstream commit>`.
-
-Limits: the merge uses the release commit, not `main`; if `extras` was made on a newer `main`, the release commit is older and the merge can still conflict. Pushing the tag may be refused if the push brings
-workflow-file changes the fork does not have (`GITHUB_TOKEN` has no `workflows` permission): keep the fork's `main` in step with upstream.
+**Upstream's workflows on the fork.** `extras` carries upstream's `.github/workflows/macos.yml` (`on: push: branches: [main]`, and manual) and `release.yml` (`on: push: tags: ['v*']`, and manual). Pushing `extras` triggers neither (branch filter is `main`); the `<version>-extras` tags do not match `v*`, and tags created with `GITHUB_TOKEN` start no workflows anyway. Pushing the fork's `main` would run `macos.yml`; keep them disabled as above.
 
 ## One-time setup
 
@@ -165,7 +134,7 @@ workflow-file changes the fork does not have (`GITHUB_TOKEN` has no `workflows` 
 
 5. Turn on GitHub mobile notifications so the approval request reaches you.
 6. The `xcode-27` runner label (as in upstream's `release.yml`) must be available to the fork.
-7. For the extras release: enable Issues on the fork (conflicts are reported there).
+7. For the extras release: enable Issues on the fork (an interrupted publish is reported there), and add your GPG public key to the GitHub account so the merge commits show as Verified.
 
 ## Dry run
 
