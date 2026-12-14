@@ -33,7 +33,7 @@ group() {
   if [ "$n" -gt 0 ]; then echo; fi
 }
 group "Not in upstream (rejected, or fork only):" other
-group "Pending upstream review (will drop out of extras if merged):" pending
+group "Proposed upstream, not merged yet (if upstream merges one, it will be in the official release too):" pending
 skipped=$(awk -F'\t' '$1 == "in-upstream" || $1 == "in-release" {print}' "$REPORT/report.tsv")
 if [ -n "$skipped" ]; then
   echo "Already in upstream, so not extras any more:"
@@ -65,5 +65,5 @@ if [ -f "$REPORT/plan.tsv" ]; then
 fi
 echo "- Signing: $SIGN_LINE"
 echo "- $ZIP_NAME, SHA-256 \`$ZIP_SHA\`"
-echo "- Source: tag \`$EXTRAS_TAG\` on this fork, commit \`$HEAD_SHA\`. That is a merge commit made by CI in [this run](${WORKFLOW_URL:-https://github.com/$FORK/actions}): it is **not GPG-signed** and GitHub shows it as unverified. The upstream commit and the `extras` branch's own commits are unchanged."
+echo "- Source: tag \`$EXTRAS_TAG\` on this fork, commit \`$HEAD_SHA\`. That is a merge commit made by CI in [this run](${WORKFLOW_URL:-https://github.com/$FORK/actions}): it is **not GPG-signed** and GitHub shows it as unverified. The upstream commit and the \`extras\` branch's own commits are unchanged."
 echo "- Apart from the code signing and the \`PiratesBuild\` key, it is a build of exactly that source."

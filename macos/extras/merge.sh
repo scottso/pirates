@@ -15,7 +15,7 @@
 # Environment: UPSTREAM (owner/repo, read only), FORK (owner/repo), GH_TOKEN (read access to the fork and the upstream API).
 # Test hooks: FORK_GIT_URL (default https://github.com/$FORK.git), FETCH_FILTER (default --filter=blob:none, "none" for no filter).
 # Output in <report dir>: head (the merged commit), label, report.tsv (status, branch, sha, pr, pr state, comment), conflict.txt.
-# Statuses: included; in-upstream (its PR is merged upstream; still inside `extras`, listed apart in the notes); in-release
+# Statuses: internal (an internal: line: build plumbing, kept out of the user-facing lists); included; in-upstream (its PR is merged upstream; still inside `extras`, listed apart in the notes); in-release
 # (its commits are already in the release commit). Exit codes: 0 done; 10 the merge conflicted (conflict.txt: the branch, then
 # the files); 11 `extras` adds nothing to the release commit; other: error. With GITHUB_OUTPUT set, "head=" and "label=" go there.
 set -euo pipefail
@@ -75,13 +75,15 @@ if [ ! -f "$PLAN" ]; then
   seen=" "
   while IFS= read -r line || [ -n "$line" ]; do
     line=${line%%$'\r'}
-    case "$line" in "includes:"*) ;; *) continue;; esac
+    kind=""
+    case "$line" in "includes:"*) kind=includes;; "internal:"*) kind=internal;; *) continue;; esac
     read -r _ b w2 rest <<<"$line" || true
     valid_branch "${b:-}" || die "extras.txt: bad branch name '${b:-}'"
     case "$seen" in *" $b "*) die "extras.txt: $b is listed twice";; esac
     seen="$seen$b "
     pr=- state=- comment="${w2:-} ${rest:-}"
-    if [[ "${w2:-}" =~ ^#([0-9]+)$ ]]; then
+    [ "$kind" != internal ] || state=internal
+    if [ "$kind" = includes ] && [[ "${w2:-}" =~ ^#([0-9]+)$ ]]; then
       pr=${BASH_REMATCH[1]} comment=${rest:-}
       state=$(gh api "repos/$UPSTREAM/pulls/$pr" --jq 'if .merged then "merged" else .state end') || die "cannot read PR $UPSTREAM#$pr (branch $b)"
       [[ "$state" =~ ^(merged|open|closed)$ ]] || die "unexpected state '$state' of PR $pr"
@@ -112,11 +114,12 @@ export GIT_AUTHOR_DATE="@$DATE +0000" GIT_COMMITTER_DATE="@$DATE +0000"
 label=""
 while IFS=$'\t' read -r b sha pr state comment; do
   case "$b" in base|date|merge) continue;; esac
-  if [ "$state" = merged ]; then st=in-upstream
+  if [ "$state" = internal ]; then st=internal
+  elif [ "$state" = merged ]; then st=in-upstream
   elif git merge-base --is-ancestor "$sha" "$COMMIT"; then st=in-release
   else st=included; fi
   printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$st" "$b" "$sha" "$pr" "$state" "$comment" >> "$REPORT/report.tsv"
-  [ "$st" = included ] && label="$label, $b@${sha:0:7}"
+  case "$st" in included|internal) label="$label, $b@${sha:0:7}";; esac
 done < "$PLAN"
 
 if git merge-base --is-ancestor "$tsha" HEAD; then echo "::error::$target adds nothing: the release commit already contains it"; exit 11; fi

@@ -89,8 +89,7 @@ Do not add entitlements that the failure does not show. The notarize and staple 
 An unofficial macOS build next to each plain signed release: **the exact upstream source commit of the release, plus the fork's pre-merged `extras` branch merged in.** It is for players who want those extras; everyone else uses the plain signed release. The release is titled
 "Pirates64 <version> + extras (unofficial: upstream <version> plus features not in upstream)", tagged `<version>-extras` on this fork, and its notes
 open with "What this build is": "An **unofficial** macOS build from the <owner> fork, **not an upstream release**: upstream's <version> release (source commit ...)
-with these extras merged in", then each extra in plain words, grouped as "Not in upstream (rejected, or fork only)" and "Pending upstream review (will
-drop out of extras if merged)" with the PR links, the branches left out because they are already in upstream, who it is for, that problems with the extras go to this fork's
+with these extras merged in", then each extra in plain words, grouped as "Not in upstream (rejected, or fork only)" and "Proposed upstream, not merged yet (if upstream merges one, it will be in the official release too)" with the PR links, the branches left out because they are already in upstream, who it is for, that problems with the extras go to this fork's
 issues (a problem that also happens on the plain build can go upstream), and how to see what it is: the app reports the same version as the plain
 build, the main menu's version line (bottom right) ends in "(<tag>)", e.g. "(1.2.4-extras)" (branch `extras-version-label`), and the `PiratesBuild` key of the app's Info.plist reads
 `<tag> (<release commit> + <branch>@<sha>, ...)`:
@@ -119,7 +118,7 @@ makes for the bundle; the nested libraries keep their signatures) and `resign.sh
 then one `includes: <branch> [#<upstream PR>] <what it is in plain words>` line per extra. For each included branch the build records its commit on the fork
 and requires it to be an ancestor of `extras`; if it is not, the build fails with "extras is behind <branch>" (merge the branch into `extras` and push). An included
 branch whose upstream PR is merged is listed under "Already in upstream" in the notes (its PR link), one whose commits the release already holds likewise; a
-branch without a PR number is never treated as merged upstream. Changing the list does not rebuild anything by itself.
+branch without a PR number is never treated as merged upstream. An `internal: <branch> <comment>` line (used for `extras-version-label`, build plumbing and not a feature) is checked like the others and named in the `PiratesBuild` label and the technical details, but left out of the notes' lists of extras. Changing the list does not rebuild anything by itself.
 
 Maintaining `extras`: when upstream moves (a new release commit, or `main` changes), merge upstream `main` into `extras`, resolve, push. When an
 extra's branch changes, or a new extra is added, merge that branch into `extras`, resolve, push, and add or keep its `includes:` line in extras.txt on `signing`.
