@@ -3,7 +3,7 @@
 This branch signs the macOS build. It holds no game source, only:
 
 - `.github/workflows/sign-macos.yml`: the workflow.
-- `macos/sign/resign.sh`: copied from the `macos-metal` branch of the upstream project; it re-signs, notarizes and staples.
+- `macos/sign/resign.sh`: maintained on this branch (it used to be copied from the `macos-metal` branch of the upstream project, which no longer carries it); it re-signs, notarizes and staples.
 - this file.
 
 It is an orphan branch on purpose: the upstream workflows (`macos.yml`, `release.yml`) do not exist on this branch, so as the default branch it
@@ -46,6 +46,42 @@ Two limits to know. Upstream run artifacts expire after 14 days, so detect has t
 (it ticks every 15 minutes). And upstream's manual `release.yml` runs pass `PIRATES_VERSION=main`; CMake reduces that to no digits and falls back
 to `0.0.0`, so the bundle of a hand-released zip reads `0.0.0`. The version check accepts the tag or `0.0.0`, and in the
 `0.0.0` case the release notes say so. TODO in the workflow: make it strict (version must equal the tag) once upstream passes the version.
+
+## Signing a release locally
+
+`macos/sign/resign.sh` takes the release zip (or a `Pirates64.app`) built by CI or by `build.py --mac --app` in the game repository, re-signs it
+with your Developer ID, notarizes it, staples the ticket and writes `Pirates64-macOS-arm64-signed.zip` (the `README.txt` beside the app in the input zip is carried over). The input is
+never changed; the work happens in a temporary folder that is removed afterwards. The script is not in the game repository any more: check this
+branch out (or copy the script) and run it from here, with the input path pointing at the zip or app you built.
+
+Prerequisites (once):
+
+- Apple Developer Program membership and a "Developer ID Application" certificate with its private key in the login
+  keychain (`security find-identity -v -p codesigning`).
+- A notarytool keychain profile, preferably with an App Store Connect API key:
+  `xcrun notarytool store-credentials <profile> --key <AuthKey.p8> --key-id <id> --issuer <uuid>`. The Apple ID form is
+  `xcrun notarytool store-credentials <profile> --apple-id <id> --team-id <team>`: leave `--password` off and notarytool
+  prompts for the app-specific password, so the secret stays out of your shell history.
+- Without a keychain (CI), pass the API key directly instead of `--notary-profile`:
+  `--notary-key <AuthKey.p8> --notary-key-id <id> --notary-issuer <uuid>`. The values are never printed; the script prints
+  the notarization submission id and final status.
+
+```bash
+macos/sign/resign.sh Pirates64-macOS-arm64.zip \
+    --identity "Developer ID Application: Name (TEAMID)" --notary-profile <profile> [--out <dir>]
+```
+
+It refuses an input whose bundle id is not `org.pirates64.Pirates64`, whose signature does not verify, that has a Mach-O file other than the executable
+and the dylibs directly in `Contents/Frameworks`, or an absolute rpath. It then signs inside out (each library, the executable, the bundle;
+`--options runtime --timestamp`, no `--deep`), submits to the notary service and waits (on any failure it prints the notary log), staples, and requires
+`spctl -a -vv -t exec` to say `source=Notarized Developer ID`. `--no-notarize` stops after signing (with `--identity -`
+that is an ad hoc dry run). The new zip's SHA-256 is printed; attach that file to a release (your fork's, or hand it to a maintainer).
+
+Hardened runtime: all the libraries are signed by the same identity, so library validation passes. Tested only ad hoc
+(no certificate here): there the libraries have no team id and the app does not start under the hardened runtime unless
+signed with `--entitlements` carrying `com.apple.security.cs.disable-library-validation`; with that alone, the headless
+intro and ship battle scenes ran as without it. If the Developer ID build fails to load a library the same way, pass such a plist.
+Do not add entitlements that the failure does not show. The notarize and staple steps are untested until a certificate exists.
 
 ## One-time setup
 
