@@ -46,6 +46,9 @@ env:
   UPSTREAM_URL: https://github.com/Pannoniae/pirates
   PIRATES64_URL: https://github.com/Pannoniae/pirates64
   SUM_ASSET: Pirates64-macOS-arm64.7z.sha256
+  # Only pirates64 releases published at or after this are ever handled (by decision, 2026-12-14: 1.2.4 and every release before it are
+  # left alone, detection and manual runs alike).
+  SIGN_SINCE: '2026-12-14T00:00:00Z'
 
 jobs:
   detect:
@@ -61,6 +64,8 @@ jobs:
       sha256: ${{ steps.pick.outputs.sha256 }}
       source: ${{ steps.pick.outputs.source }}
       key: ${{ steps.pick.outputs.key }}
+      memo: ${{ steps.pick.outputs.memo }}
+      resign: ${{ steps.pick.outputs.resign }}
       assets: ${{ steps.pick.outputs.assets }}
       copy_from: ${{ steps.pick.outputs.copy_from }}
       copy_sha: ${{ steps.pick.outputs.copy_sha }}
@@ -108,7 +113,7 @@ jobs:
           assets_jq='[.assets[] | select((.name | test("\\.(7z|AppImage)$")) and .name != env.PUB_ASSET) | {name, id, updated_at, digest: (.digest // null)}] | sort_by(.name)'
 
           # Upstream only requires its Windows job: a failed Linux job makes the run fail while the macOS job succeeded.
-          # So the macOS job's own conclusion decides, not the run's.
+          # So the macOS job's own conclusion decides, not the run's (and a run qualifies by its artifacts, not by its conclusion).
           macos_ok() {
             [ "$(gh api "repos/$UPSTREAM/actions/runs/$1/jobs?per_page=100" --jq '[.jobs[] | select(.name | startswith("macOS")) | .conclusion] | . == ["success"]' 2>/dev/null || echo false)" = true ]
           }
@@ -121,16 +126,16 @@ jobs:
           sha_of() { shasum -a 256 "$1" | cut -d' ' -f1; }
 
           # MATCHER BEGIN (a local test harness extracts this block)
-          # Candidate upstream release.yml runs for assets first uploaded at $1: completed successfully, created in the $back days
+          # Candidate upstream release.yml runs for assets first uploaded at $1: completed (any conclusion), created in the $back days
           # before it, from this repository (push or manual dispatch), newest first, at most $max_runs. With $2 (a run id): only that
           # run, under the same rules. Prints "<id> <head_sha>".
           candidates() {
             local from
             from=$(jq -rn --arg p "$1" '($p | fromdateiso8601) - ('"$back"' * 86400) | todate')
             if [ -n "${2:-}" ]; then
-              FROM=$from TO=$1 gh api "repos/$UPSTREAM/actions/runs/$2" --jq 'select(.path | test("^\\.github/workflows/release\\.yml(@|$)")) | select(.status == "completed" and .conclusion == "success" and .repository.full_name == env.UPSTREAM and .head_repository.full_name == env.UPSTREAM and (.event == "push" or .event == "workflow_dispatch") and .created_at >= env.FROM and .created_at < env.TO) | "\(.id) \(.head_sha)"'
+              FROM=$from TO=$1 gh api "repos/$UPSTREAM/actions/runs/$2" --jq 'select(.path | test("^\\.github/workflows/release\\.yml(@|$)")) | select(.status == "completed" and .repository.full_name == env.UPSTREAM and .head_repository.full_name == env.UPSTREAM and (.event == "push" or .event == "workflow_dispatch") and .created_at >= env.FROM and .created_at < env.TO) | "\(.id) \(.head_sha)"'
             else
-              gh api "repos/$UPSTREAM/actions/workflows/release.yml/runs?status=success&created=$from..$1&per_page=100" \
+              gh api "repos/$UPSTREAM/actions/workflows/release.yml/runs?status=completed&created=$from..$1&per_page=100" \
                 --jq '.workflow_runs | map(select(.repository.full_name == env.UPSTREAM and .head_repository.full_name == env.UPSTREAM and (.event == "push" or .event == "workflow_dispatch") and .created_at < "'"$1"'")) | sort_by(.created_at) | reverse | .[:'"$max_runs"'] | .[] | "\(.id) \(.head_sha)"'
             fi
           }
@@ -212,25 +217,64 @@ jobs:
             printf '%s\n' "$s"
           }
 
-          # try_tag <tag> [run_id]: finds the input for one pirates64 release. Sets TAG, RUN, HEAD, SHA, SOURCE, KEY, REL_ID, REL_SHA, ASSETS on success.
-          # The run is the upstream release.yml run whose windows/linux artifacts are byte-identical to every Windows/Linux asset of the
-          # release (find_run). Then the input is one of:
+          # is_failed <tag> <memo>: a sign or build job of this workflow with that tag and memo failed or was cancelled before.
+          is_failed() { awk -v t="$1" -v m="m:$2" '$1 == t && $NF == m {f = 1} END {exit !f}' "$work/failed"; }
+
+          # need_run <tag> <first upload time> [run_id]: the release.yml run that built the release's Windows/Linux assets (find_run; sets
+          # MATCH_RUN and MATCH_HEAD). Reads ASSETS. Returns 1 when there is none, 5 when an asset could not be downloaded.
+          need_run() {
+            local t=$1 first=$2 want=${3:-} name aid dg d
+            WANT_DIGESTS=""
+            while IFS=$'\t' read -r name aid dg <&4; do
+              dg=${dg#sha256:}
+              if ! [[ "$dg" =~ ^[0-9a-f]{64}$ ]]; then       # no digest in the API: hash the asset itself, downloaded by its id (the name is never a glob)
+                d=$(mktemp -d "$work/asset.XXXXXX")
+                if ! gh api -H 'Accept: application/octet-stream' "repos/$PIRATES64/releases/assets/$aid" > "$d/asset" 2>/dev/null || [ ! -s "$d/asset" ]; then
+                  echo "could not download $name of $PIRATES64 release $t"; rm -rf "$d"; return 5
+                fi
+                dg=$(sha_of "$d/asset"); rm -rf "$d"
+              fi
+              echo "$t: $name sha256 $dg"
+              WANT_DIGESTS="$WANT_DIGESTS $dg"
+            done 4< <(jq -r '.[] | "\(.name)\t\(.id)\t\(.digest // "")"' <<<"$ASSETS")
+            WANT_DIGESTS=$(printf '%s\n' $WANT_DIGESTS | sort -u | tr '\n' ' ')
+            echo "$t: looking for the release.yml run that built them (created in the $back days before $first)"
+            find_run "$first" "$want" || { echo "::warning::release $t: no Pannoniae/pirates release.yml run (completed, created in the $back days before $first, at most $max_runs examined, at most $max_dl artifact downloads per tick) has windows/linux artifacts byte-identical to every Windows/Linux asset of the release; not signing it"; return 1; }
+            echo "$t: built by run $MATCH_RUN (head $MATCH_HEAD)"
+          }
+
+          # try_tag <tag> [run_id]: finds the input for one pirates64 release. Sets TAG, RUN, HEAD, SHA, SOURCE, KEY, MEMO, REL_ID, REL_SHA, ASSETS on success.
+          # Only releases published at or after $SIGN_SINCE are handled. The run is the upstream release.yml run whose windows/linux artifacts
+          # are byte-identical to every Windows/Linux asset of the release (find_run); its own conclusion does not matter (a failed Linux
+          # job fails the run while the macOS job succeeded). Then the input is one of:
           #   source=run:   the run's own macos artifact (its macOS job succeeded and the artifact is unexpired); SHA is its zip's.
-          #   source=build: the run has no usable macos artifact (it predates the Mac job, or it failed or expired): the build job builds
-          #                 the run's head commit itself, with PIRATES_VERSION=<tag>. SHA is empty here; KEY is "@<head sha7>".
-          # KEY names the input in job names ("sign|build <tag> <KEY>"): the zip's SHA-256, or @<sha7> of the commit to build.
+          #   source=build: the run has no usable macos artifact (it predates the Mac job, or its job failed or it expired): the build job
+          #                 builds the run's head commit itself, with PIRATES_VERSION=<tag>. SHA is empty here; KEY is "@<head sha7>".
+          # KEY names the input in job names ("sign|build <tag> <KEY> m:<MEMO>"): the zip's SHA-256, or @<sha7> of the commit to build.
+          # MEMO (8 hex) is the failure memo: a hash of the release's Windows/Linux assets (name and API digest, or id and update time when
+          # there is no digest), known from the release alone. A tick looks it up BEFORE it searches for the run, so a release whose sign or
+          # build job failed costs no API or download budget again; it is tried again when the assets change, or by hand.
           # There are two destinations, pirates64 first and then this fork (release <tag>, same files). A side is "done" when it holds our
           # signed .7z: the release has the checksum asset $SUM_ASSET (named so that nothing upstream produces can collide) and the SHA-256
           # it records equals the digest of the release's $PUB_ASSET. A .7z replaced after signing no longer agrees with it; on pirates64
           # such a release is left alone, never overwritten. With CHECK_DONE=true (ticks): both sides done with the same file: skipped.
           # Only one side done (an interrupted run): that exact file is COPIED to the other side (source=copy, COPY_FROM, nothing is
-          # signed again: two signatures of the same app would be different bytes). A manual run signs again and replaces both sides.
+          # signed again: two signatures of the same app would be different bytes). Copying needs no upstream run (its artifacts may have
+          # expired): RUN and HEAD are only read from the fork release's notes, or looked up when that is possible, for the new notes.
+          # A manual run signs again and replaces both sides.
           # Returns 1: no input found; 2: already signed; 3: signing this input failed or was rejected before; 4: the bundle does not
-          # pass the version and id rule; 5: a download failed; 6: the release is not usable (unreadable, draft, prerelease, tag unresolved).
+          # pass the version and id rule; 5: a download failed; 6: the release is not usable (unreadable, draft, prerelease, published
+          # before $SIGN_SINCE, tag unresolved, the fork has a draft release of that tag).
           try_tag() {
-            local t=$1 want_run=${2:-} rel zinfo zid zupd zdig has_sum recorded signed=false d first name dg
+            local t=$1 want_run=${2:-} rel zinfo zid zupd zdig="" has_sum recorded signed=false d first fk fs frel fdig drafts notes memo
             rel=$(gh api "repos/$PIRATES64/releases/tags/$t" 2>/dev/null) || { echo "$t: cannot read the $PIRATES64 release"; return 6; }
             [ "$(jq -r '.draft == false and .prerelease == false' <<<"$rel")" = true ] || { echo "skip $t: a draft or a prerelease"; return 6; }
+            if [ "$(jq -r '(.published_at // "") >= env.SIGN_SINCE' <<<"$rel")" != true ]; then
+              echo "::error::release $t was published at $(jq -r '.published_at' <<<"$rel"), before $SIGN_SINCE: releases before that date (1.2.4 and earlier) are never handled, by decision"; return 6
+            fi
+            # gh's release-by-tag lookup never returns a draft, so drafts are looked for in the list: never upload into one.
+            drafts=$(T=$t gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[] | select(.tag_name == env.T and .draft == true) | .id') || { echo "$t: cannot list the releases of this fork"; return 6; }
+            if [ -n "$drafts" ]; then echo "::error::this fork has a draft release for the tag $t; publish or delete it first (nothing is uploaded into a draft)"; return 6; fi
             REL_ID=$(jq -r .id <<<"$rel")
             REL_SHA=$(tag_commit "$PIRATES64" "$t") || { echo "skip $t: cannot resolve its tag in $PIRATES64 to a commit"; return 6; }
             zinfo=$(jq -r '[.assets[] | select(.name == env.PUB_ASSET) | "\(.id) \(.updated_at) \((.digest // "-") | sub("^sha256:"; ""))"] | first // ""' <<<"$rel")
@@ -247,24 +291,31 @@ jobs:
                 [ "$zdig" != "$recorded" ] || signed=true
               fi
             fi
-            # The fork's release <tag>: done when it holds a $PUB_ASSET that agrees with its own $SUM_ASSET.
-            fk=false FS=""
+            # The fork's release <tag>: done when it holds a $PUB_ASSET that agrees with its own $SUM_ASSET. The asset's API digest is
+            # used; the file is downloaded only when the API has no digest for it.
+            fk=false fs=""
             frel=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$t" 2>/dev/null) || frel=""
             if [ -n "$frel" ] && [ "$(jq -r '.draft == false' <<<"$frel")" = true ] && [ "$(jq -r '[.assets[].name] | (index(env.PUB_ASSET) != null) and (index(env.SUM_ASSET) != null)' <<<"$frel")" = true ]; then
               recorded=$(gh release download "$t" --repo "$GITHUB_REPOSITORY" -p "$SUM_ASSET" -O - 2>/dev/null | awk 'NR == 1 {print $1}') || recorded=""
-              d=$(mktemp -d "$work/asset.XXXXXX")
-              if gh release download "$t" --repo "$GITHUB_REPOSITORY" -p "$PUB_ASSET" -D "$d" >/dev/null 2>&1 && [ "$(sha_of "$d/$PUB_ASSET")" = "$recorded" ] && [[ "$recorded" =~ ^[0-9a-f]{64}$ ]]; then fk=true FS=$recorded; fi
-              rm -rf "$d"
+              fdig=$(jq -r '[.assets[] | select(.name == env.PUB_ASSET) | (.digest // "") | sub("^sha256:"; "")] | first // ""' <<<"$frel")
+              if [[ "$recorded" =~ ^[0-9a-f]{64}$ ]]; then
+                if ! [[ "$fdig" =~ ^[0-9a-f]{64}$ ]]; then
+                  d=$(mktemp -d "$work/asset.XXXXXX")
+                  gh release download "$t" --repo "$GITHUB_REPOSITORY" -p "$PUB_ASSET" -D "$d" >/dev/null 2>&1 && fdig=$(sha_of "$d/$PUB_ASSET") || fdig=""
+                  rm -rf "$d"
+                fi
+                if [ "$fdig" = "$recorded" ]; then fk=true fs=$recorded; fi
+              fi
             fi
             COPY_FROM="" COPY_SHA="" DO_P64=true DO_FORK=true
             if [ "$CHECK_DONE" = true ]; then
-              if [ "$signed" = true ] && [ "$fk" = true ] && [ "$zdig" = "$FS" ]; then
+              if [ "$signed" = true ] && [ "$fk" = true ] && [ "$zdig" = "$fs" ]; then
                 echo "skip $t: both $PIRATES64 and this fork hold our signed $PUB_ASSET (same sha256)"; return 2
               elif [ "$signed" = true ]; then
                 COPY_FROM=p64 COPY_SHA=$zdig DO_P64=false
                 echo "$t: $PIRATES64 has our signed $PUB_ASSET; this fork's release is missing or differs: it will be copied there"
               elif [ "$fk" = true ]; then
-                COPY_FROM=fork COPY_SHA=$FS DO_FORK=false
+                COPY_FROM=fork COPY_SHA=$fs DO_FORK=false
                 echo "$t: this fork has our signed $PUB_ASSET; $PIRATES64 lacks it: it will be copied there"
               fi
             fi
@@ -277,33 +328,33 @@ jobs:
             ASSETS=$(jq -c "$assets_jq" <<<"$rel")
             [ "$(jq 'map(select(.name | endswith(".7z"))) | length' <<<"$ASSETS")" -gt 0 ] || { echo "skip $t: the release has no Windows .7z asset (yet)"; return 1; }
             first=$(jq -r '[.assets[] | select((.name | test("\\.(7z|AppImage)$")) and .name != env.PUB_ASSET) | .created_at] | min' <<<"$rel")
+            # The failure memo, before any search for the run.
+            memo=$(jq -r '.[] | "\(.name) \(.digest // "\(.id) \(.updated_at)")"' <<<"$ASSETS" | sort | shasum -a 256 | cut -c1-8)
+            MEMO=$memo
+            if [ "$CHECK_DONE" = true ] && [ "$DRY" = false ] && is_failed "$t" "$memo"; then
+              echo "skip $t: a sign or build job for this release's current Windows/Linux assets (m:$memo) failed or was rejected before; start it by hand with -f release=$t to retry"; return 3
+            fi
+
+            if [ -n "$COPY_FROM" ]; then
+              # Copy mode needs no upstream artifacts. RUN and HEAD only feed the notes of a new fork release: taken from the fork
+              # release's own notes when it has them, else looked up when its artifacts can still exist (best effort, never an error).
+              SHA="" SOURCE=copy KEY="@copy" RUN="" HEAD=""
+              if [ -n "$frel" ]; then
+                notes=$(jq -r '.body // ""' <<<"$frel")
+                HEAD=$(printf '%s\n' "$notes" | sed -n "s#.*$UPSTREAM_URL/commit/\([0-9a-f]\{40\}\).*#\1#p" | head -1)
+                RUN=$(printf '%s\n' "$notes" | sed -n "s#.*$UPSTREAM_URL/actions/runs/\([0-9][0-9]*\).*#\1#p" | head -1)
+              fi
+              if { [ -z "$HEAD" ] || [ -z "$RUN" ]; } && [ $(( $(date +%s) - $(jq -rn --arg p "$first" '$p | fromdateiso8601') )) -le $((keep * 86400)) ]; then
+                if need_run "$t" "$first" "$want_run"; then RUN=$MATCH_RUN HEAD=$MATCH_HEAD; else RUN="" HEAD=""; fi
+              fi
+              [ -n "$HEAD" ] && [ -n "$RUN" ] || { RUN="" HEAD=""; echo "::notice::$t: the upstream run and commit are not known for the fork release's notes (the earlier notes have none and the run is no longer found); the notes will say so"; }
+              TAG=$t
+              return 0
+            fi
             if [ "$CHECK_DONE" = true ] && [ $(( $(date +%s) - $(jq -rn --arg p "$first" '$p | fromdateiso8601') )) -gt $((keep * 86400)) ]; then
               echo "skip $t: its Windows/Linux assets were uploaded more than $keep days ago, so the upstream artifacts have expired"; return 1
             fi
-            WANT_DIGESTS=""
-            while IFS=$'\t' read -r name dg <&4; do
-              dg=${dg#sha256:}
-              if ! [[ "$dg" =~ ^[0-9a-f]{64}$ ]]; then       # no digest in the API: hash the asset itself
-                d=$(mktemp -d "$work/asset.XXXXXX")
-                if ! gh release download "$t" --repo "$PIRATES64" -p "$name" -D "$d" >/dev/null 2>&1 || [ ! -f "$d/$name" ]; then
-                  echo "could not download $name of $PIRATES64 release $t"; rm -rf "$d"; return 5
-                fi
-                dg=$(sha_of "$d/$name"); rm -rf "$d"
-              fi
-              echo "$t: $name sha256 $dg"
-              WANT_DIGESTS="$WANT_DIGESTS $dg"
-            done 4< <(jq -r '.[] | "\(.name)\t\(.digest // "")"' <<<"$ASSETS")
-            WANT_DIGESTS=$(printf '%s\n' $WANT_DIGESTS | sort -u | tr '\n' ' ')
-
-            echo "$t: looking for the release.yml run that built them (created in the $back days before $first)"
-            find_run "$first" "$want_run" || { echo "::warning::release $t: no Pannoniae/pirates release.yml run (successful, created in the $back days before $first, at most $max_runs examined, at most $max_dl artifact downloads per tick) has windows/linux artifacts byte-identical to every Windows/Linux asset of the release; not signing it"; return 1; }
-            echo "$t: built by run $MATCH_RUN (head $MATCH_HEAD)"
-            if [ -n "$COPY_FROM" ]; then
-              SHA="" SOURCE=copy KEY="@copy"
-              if grep -qx "$t $KEY" "$work/failed"; then echo "skip $t: copying failed or was rejected before; start it by hand with -f release=$t to retry"; return 3; fi
-              TAG=$t RUN=$MATCH_RUN HEAD=$MATCH_HEAD
-              return 0
-            fi
+            need_run "$t" "$first" "$want_run" || return $?
             if macos_ok "$MATCH_RUN" && has_artifact "$MATCH_RUN"; then
               [ "$dl_left" -gt 0 ] || { echo "skip $t: the download budget of this tick ($max_dl) is used up before the macos artifact"; return 1; }
               dl_left=$((dl_left - 1))
@@ -314,17 +365,11 @@ jobs:
               if [ ! -f "$d/$IN_ASSET" ]; then echo "skip $t: the macos artifact of run $MATCH_RUN holds no $IN_ASSET"; rm -rf "$d"; return 1; fi
               SHA=$(sha_of "$d/$IN_ASSET") SOURCE=run KEY=$SHA
               echo "$t: input: upstream's Mac artifact from run $MATCH_RUN, zip sha256 $SHA"
-              if grep -qx "$t $KEY" "$work/failed"; then
-                echo "skip $t: signing this zip failed or was rejected before; start it by hand with -f release=$t to retry"; rm -rf "$d"; return 3
-              fi
               check_bundle "$t" "$d/$IN_ASSET" || { rm -rf "$d"; return 4; }
               rm -rf "$d"
             else
               SHA="" SOURCE=build KEY="@${MATCH_HEAD:0:7}"
               echo "::notice::release $t: run $MATCH_RUN has no usable macos artifact (it predates the Mac job, the job failed or the artifact expired); input: built by this workflow from $UPSTREAM@$MATCH_HEAD with PIRATES_VERSION=$t"
-              if grep -qx "$t $KEY" "$work/failed"; then
-                echo "skip $t: building or signing $KEY failed or was rejected before; start it by hand with -f release=$t to retry"; return 3
-              fi
             fi
             if [ "$signed" = true ]; then echo "$t: re-signing: $PUB_ASSET is our signed one and will be replaced"; fi
             TAG=$t RUN=$MATCH_RUN HEAD=$MATCH_HEAD
@@ -341,7 +386,7 @@ jobs:
             [ -n "$IN_RUN" ] || fail "test_release needs run_id"
           fi
           # END TEST MODE
-          TAG="" RUN="" HEAD="" SHA="" SOURCE="" KEY="" ASSETS="" COPY_FROM="" COPY_SHA="" DO_P64=true DO_FORK=true REL_ID="" REL_SHA="" CHECK_DONE=true
+          TAG="" RUN="" HEAD="" SHA="" SOURCE="" KEY="" ASSETS="" COPY_FROM="" COPY_SHA="" DO_P64=true DO_FORK=true REL_ID="" REL_SHA="" CHECK_DONE=true MEMO="" RESIGN=false
           if [ -n "$IN_RUN" ]; then [[ "$IN_RUN" =~ ^[0-9]+$ ]] || fail "run_id must be a number"; fi
 
           if [ "$EVENT" = workflow_dispatch ] && [ -z "$IN_REL" ] && [ -n "$IN_RUN" ]; then
@@ -367,24 +412,34 @@ jobs:
             [[ "$IN_REL" =~ $tag_re ]] || fail "release must look like 1.2.4 (digits and dots only)"
             CHECK_DONE=false
             rc=0; try_tag "$IN_REL" "$IN_RUN" || rc=$?
-            [ "$rc" = 0 ] || fail "cannot sign release $IN_REL (code $rc; see the log above: no usable Pannoniae/pirates release.yml run for it, a failed bundle check, an unusable release or a failed download)"
+            [ "$rc" = 0 ] || fail "cannot sign release $IN_REL (code $rc; see the log above: no usable Pannoniae/pirates release.yml run for it, a failed bundle check, an unusable release (a draft, a prerelease, published before $SIGN_SINCE, a draft fork release of that tag) or a failed download)"
+            RESIGN=true
           else
-            # Real runs wait in the sign job for approval; do not queue a second request meanwhile.
+            # Do not start while another run of this workflow is anywhere in its life (queued, running, or waiting in the sign job for
+            # approval): two runs would sign the same release twice. This run itself is excluded. Dry runs are not told apart, so one
+            # blocks the ticks while it runs.
             if [ "$DRY" = false ]; then
-              waiting=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/sign-macos.yml/runs?status=waiting" --jq .total_count 2>/dev/null) || waiting=0
-              [ "$waiting" = 0 ] || ! [[ "$waiting" =~ ^[0-9]+$ ]] || none "a signing run is already waiting for approval"
+              for st in queued in_progress waiting pending; do
+                n=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/sign-macos.yml/runs?status=$st&per_page=100" --jq '[.workflow_runs[] | select(.id != (env.GITHUB_RUN_ID | tonumber))] | length') || fail "cannot list the $st runs of this workflow"
+                [[ "$n" =~ ^[0-9]+$ ]] || fail "unexpected run count '$n'"
+                [ "$n" = 0 ] || none "another run of this workflow is $st ($n of them): not starting a second one"
+              done
             fi
-            list=$(gh api "repos/$PIRATES64/releases?per_page=10" --jq '.[] | select(.draft == false and .prerelease == false) | .tag_name')
-            [ -n "$list" ] || none "no published $PIRATES64 release"
+            list=$(gh api "repos/$PIRATES64/releases?per_page=10" --jq '.[] | select(.draft == false and .prerelease == false and (.published_at // "") >= env.SIGN_SINCE) | .tag_name')
+            [ -n "$list" ] || none "no published $PIRATES64 release at or after $SIGN_SINCE"
             if [ "$DRY" = false ]; then
-              # Sign and build jobs are named "sign|build <tag> <key>" (key: sha256 of the input zip, or @<sha7> of the commit to build);
-              # one that failed or was rejected is not queued again by a tick.
-              gh api "repos/$GITHUB_REPOSITORY/actions/workflows/sign-macos.yml/runs?status=completed&per_page=30" \
-                --jq '.workflow_runs[] | select(.conclusion == "failure" or .conclusion == "cancelled" or .conclusion == "timed_out") | .id' 2>/dev/null |
-                while read -r r; do
-                  gh api "repos/$GITHUB_REPOSITORY/actions/runs/$r/jobs?per_page=100" </dev/null \
-                    --jq '.jobs[] | select(.conclusion == "failure" or .conclusion == "cancelled" or .conclusion == "timed_out") | .name | select(startswith("sign ") or startswith("build "))' 2>/dev/null || true
-                done | sed -e 's/^sign //' -e 's/^build //' > "$work/failed" || true
+              # The failure memo: sign and build jobs are named "sign|build <tag> <key> m:<memo>" (key: sha256 of the input zip, or @<sha7>
+              # of the commit to build; memo: a hash of the release's Windows/Linux assets, known from the release alone, see try_tag).
+              # One that failed, was cancelled or rejected is not queued again by a tick. The failed and cancelled runs are asked for
+              # directly (the 50 newest of each), so a long run of successes does not push them out of view.
+              : > "$work/failed"
+              for st in failure cancelled timed_out; do
+                ids=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/sign-macos.yml/runs?status=$st&per_page=50" --jq '.workflow_runs[].id') || fail "cannot list the $st runs of this workflow"
+                for r in $ids; do
+                  gh api "repos/$GITHUB_REPOSITORY/actions/runs/$r/jobs?per_page=100" \
+                    --jq '.jobs[] | select(.conclusion == "failure" or .conclusion == "cancelled" or .conclusion == "timed_out") | .name | select(startswith("sign ") or startswith("build ")) | sub("^(sign|build) "; "")' >> "$work/failed" || fail "cannot read the jobs of run $r"
+                done
+              done
             fi
             while read -r t <&3; do
               [[ "$t" =~ $tag_re ]] || { echo "skip $t: not a plain version tag"; continue; }
@@ -406,6 +461,8 @@ jobs:
           out sha256 "$SHA"
           out source "$SOURCE"
           out key "$KEY"
+          out memo "$MEMO"
+          out resign "$RESIGN"
           out assets "$ASSETS"
           out copy_from "$COPY_FROM"
           out copy_sha "$COPY_SHA"
@@ -421,7 +478,7 @@ jobs:
   build:
     needs: detect
     if: needs.detect.outputs.todo == 'true' && needs.detect.outputs.source == 'build'
-    name: ${{ needs.detect.outputs.source == 'build' && format('build {0} {1}', needs.detect.outputs.tag, needs.detect.outputs.key) || 'build (not needed)' }}
+    name: ${{ needs.detect.outputs.source == 'build' && format('build {0} {1} m:{2}', needs.detect.outputs.tag, needs.detect.outputs.key, needs.detect.outputs.memo) || 'build (not needed)' }}
     runs-on: xcode-27
     timeout-minutes: 120
     permissions:
@@ -501,7 +558,8 @@ jobs:
     needs: [detect, build]
     # build is skipped unless detect chose to build; always() semantics so that skipping does not skip this job
     if: ${{ !cancelled() && needs.detect.result == 'success' && needs.detect.outputs.todo == 'true' && !inputs.dry_run && (needs.build.result == 'success' || needs.build.result == 'skipped') }}
-    name: sign ${{ needs.detect.outputs.tag }} ${{ needs.detect.outputs.key }}
+    # The name is the failure memo detect reads ("sign <tag> <key> m:<memo>"), keep its shape.
+    name: sign ${{ needs.detect.outputs.tag }} ${{ needs.detect.outputs.key }} m:${{ needs.detect.outputs.memo }}
     runs-on: xcode-27
     timeout-minutes: 60
     environment: signing
@@ -525,6 +583,7 @@ jobs:
       DO_FORK: ${{ needs.detect.outputs.do_fork }}
       REL_ID: ${{ needs.detect.outputs.rel_id }}
       REL_SHA: ${{ needs.detect.outputs.rel_sha }}
+      RESIGN: ${{ needs.detect.outputs.resign }}
       # TEST MODE: manual end-to-end check (see README)
       TESTREL: ${{ needs.detect.outputs.test }}
       # END TEST MODE
@@ -732,7 +791,10 @@ jobs:
       # again and checks the extracted app: identical to the signed one, codesign, spctl (Notarized Developer ID), stapler.
       - name: Pack the .7z and verify the round trip
         if: needs.detect.outputs.copy_from == ''
-        run: macos/sign/pack7z.sh "$RUNNER_TEMP/out/$OUT_ASSET" "$RUNNER_TEMP/pub/$PUB_ASSET" --full
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/pub"
+          macos/sign/pack7z.sh "$RUNNER_TEMP/out/$OUT_ASSET" "$RUNNER_TEMP/pub/$PUB_ASSET" --full
 
       # An interrupted earlier run left our signed .7z on one side only: that exact file goes to the other side. Nothing is signed
       # again (a second signature would be different bytes, so the two places would no longer hold the same file). It is checked first:
@@ -807,31 +869,35 @@ jobs:
           }
           now=$(tag_commit "$PIRATES64" "$TAG")
           [ "$now" = "$REL_SHA" ] || { echo "::error::the tag $TAG of $PIRATES64 moved since detect: ${now:-none}, not $REL_SHA"; exit 1; }
-          # The asset state: replacing is allowed only for our own signed .7z (manual re-sign). A foreign asset of that name is never touched.
+          # The asset state: replacing is allowed only for our own signed .7z, and only for a manual re-sign (RESIGN). A foreign asset of
+          # that name is never touched. Our own file already there without RESIGN means a run finished it since detect looked: "already done".
           have_zip=$(jq -r '[.assets[] | select(.name == env.PUB_ASSET)] | length' <<<"$rel")
           have_sum=$(jq -r '[.assets[] | select(.name == env.SUM_ASSET)] | length' <<<"$rel")
-          clobber=()
+          sum_clobber=()
           if [ "$have_zip" != 0 ]; then
             cur=$(gh release download "$TAG" --repo "$PIRATES64" -p "$PUB_ASSET" -O - | shasum -a 256 | cut -d' ' -f1)
             if [ "$have_sum" != 0 ] && [ "$cur" = "$(gh release download "$TAG" --repo "$PIRATES64" -p "$SUM_ASSET" -O - | awk 'NR == 1 {print $1}')" ]; then
+              if [ "$RESIGN" != true ]; then
+                echo "::error::already done: the release $TAG already holds our signed $PUB_ASSET (sha256 $cur), made since detect looked; not replacing it (a manual run with release=$TAG signs again)"; exit 1
+              fi
               echo "::notice::replacing our earlier signed $PUB_ASSET (sha256 $cur) with a new one"
             else
               echo "::error::the release's $PUB_ASSET (sha256 $cur) is not our earlier signed one; not replacing it"; exit 1
             fi
-            clobber=(--clobber)
-          elif [ "$have_sum" != 0 ]; then
-            clobber=(--clobber)
+            # Re-sign order: our old .7z goes first. From then on the release has a checksum without a .7z (or with a checksum that
+            # disagrees), which detection reads as "not done", so an interrupted re-sign is repaired by the next tick.
+            gh release delete-asset "$TAG" "$PUB_ASSET" -y --repo "$PIRATES64"
           fi
+          if [ "$have_sum" != 0 ]; then sum_clobber=(--clobber); fi
           up="$RUNNER_TEMP/up"
           mkdir -p "$up"
           cp "$RUNNER_TEMP/pub/$PUB_ASSET" "$up/$PUB_ASSET"
           (cd "$up" && shasum -a 256 "$PUB_ASSET" > "$SUM_ASSET")
           out_sha=$(cut -d' ' -f1 "$up/$SUM_ASSET")
-          # The checksum goes first: a failure after it leaves a release that is read as "not signed" (the checksum disagrees with the
-          # .7z, or there is no .7z), which the next tick repairs; the other order could leave a signed .7z that looks unsigned.
-          # Without clobber, gh refuses an asset that already exists.
-          gh release upload "$TAG" "$up/$SUM_ASSET" --repo "$PIRATES64" "${clobber[@]+"${clobber[@]}"}"
-          gh release upload "$TAG" "$up/$PUB_ASSET" --repo "$PIRATES64" "${clobber[@]+"${clobber[@]}"}"
+          # The checksum goes before the .7z: a failure after it leaves a release that is read as "not signed" (the checksum disagrees
+          # with the .7z, or there is no .7z), which the next tick repairs; the other order could leave a signed .7z that looks unsigned.
+          gh release upload "$TAG" "$up/$SUM_ASSET" --repo "$PIRATES64" "${sum_clobber[@]+"${sum_clobber[@]}"}"
+          gh release upload "$TAG" "$up/$PUB_ASSET" --repo "$PIRATES64"
           # Read it back.
           mkdir -p "$up/check"
           gh release download "$TAG" --repo "$PIRATES64" -p "$PUB_ASSET" -p "$SUM_ASSET" -D "$up/check"
@@ -850,6 +916,9 @@ jobs:
         run: |
           set -euo pipefail
           [[ "$TAG" =~ ^[0-9]+(\.[0-9]+)*$ ]] || { echo "::error::the tag is not a plain version"; exit 1; }
+          # gh's release-by-tag lookup never returns a draft: look in the list, and never upload into one.
+          drafts=$(T=$TAG gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[] | select(.tag_name == env.T and .draft == true) | .id')
+          [ -z "$drafts" ] || { echo "::error::this fork has a draft release for the tag $TAG; publish or delete it first (nothing is uploaded into a draft)"; exit 1; }
           up="$RUNNER_TEMP/forkup"
           mkdir -p "$up"
           cp "$RUNNER_TEMP/pub/$PUB_ASSET" "$up/$PUB_ASSET"
@@ -861,21 +930,31 @@ jobs:
             copy)  how="not signed again: an earlier run of this workflow signed this exact file, and it was copied from $COPY_FROM";;
             *)     echo "::error::unexpected input source $SOURCE"; exit 1;;
           esac
+          if [ -n "$HEAD_SHA" ] && [ -n "$RUN_ID" ]; then
+            commit_line="- Commit: [\`$HEAD_SHA\`]($UPSTREAM_URL/commit/$HEAD_SHA), built by upstream run [$RUN_ID]($UPSTREAM_URL/actions/runs/$RUN_ID); the Windows and Linux files of the official release are byte-identical to that run's artifacts."
+          else
+            commit_line="- Commit: not recorded (a copy of an earlier signed file whose upstream run could no longer be found)."
+          fi
           cat > "$RUNNER_TEMP/fork-notes.md" <<NOTES
           The macOS (Apple silicon) build of the official upstream $TAG release ($PIRATES64_URL/releases/tag/$TAG), Developer ID signed and notarized by this fork's CI.
 
-          - Commit: [\`$HEAD_SHA\`]($UPSTREAM_URL/commit/$HEAD_SHA), built by upstream run [$RUN_ID]($UPSTREAM_URL/actions/runs/$RUN_ID); the Windows and Linux files of the official release are byte-identical to that run's artifacts.
+          $commit_line
           - Input: $how.
           - SHA-256 of $PUB_ASSET: \`$out_sha\`
           - Signed by: $WORKFLOW_URL
           NOTES
           title="Pirates64 $TAG (macOS, Developer ID signed)"
-          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+          if existing=$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '[.assets[].name]' 2>/dev/null); then
+            # Same order as on pirates64: our old .7z first, so an interrupted replacement reads as "not done" and is repaired.
+            if [ "$(jq -r 'index(env.PUB_ASSET) != null' <<<"$existing")" = true ]; then
+              gh release delete-asset "$TAG" "$PUB_ASSET" -y --repo "$GITHUB_REPOSITORY"
+            fi
             gh release upload "$TAG" "$up/$SUM_ASSET" --clobber --repo "$GITHUB_REPOSITORY"
             gh release upload "$TAG" "$up/$PUB_ASSET" --clobber --repo "$GITHUB_REPOSITORY"
             gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --title "$title" --notes-file "$RUNNER_TEMP/fork-notes.md"
           else
-            gh release create "$TAG" "$up/$PUB_ASSET" "$up/$SUM_ASSET" --repo "$GITHUB_REPOSITORY" --target signing \
+            # --latest: the plain signed release is meant to be this fork's Latest (the extras releases are never Latest).
+            gh release create "$TAG" "$up/$PUB_ASSET" "$up/$SUM_ASSET" --repo "$GITHUB_REPOSITORY" --target signing --latest \
               --title "$title" --notes-file "$RUNNER_TEMP/fork-notes.md"
           fi
           mkdir -p "$up/check"
@@ -981,7 +1060,10 @@ jobs:
 
       # The published form, ad hoc: the .7z must round-trip (extract identical, codesign ok; no spctl or stapler without notarization).
       - name: Pack the .7z and verify the round trip
-        run: macos/sign/pack7z.sh "$RUNNER_TEMP/out/$OUT_ASSET" "$RUNNER_TEMP/pub/$PUB_ASSET"
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/pub"
+          macos/sign/pack7z.sh "$RUNNER_TEMP/out/$OUT_ASSET" "$RUNNER_TEMP/pub/$PUB_ASSET"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

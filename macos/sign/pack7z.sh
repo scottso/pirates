@@ -31,7 +31,10 @@ TMP=$(mktemp -d "${TMPDIR:-/tmp}/pack7z.XXXXXX")
 trap 'rm -rf "$TMP"' EXIT
 mkdir "$TMP/stage" "$TMP/check"
 shopt -s nullglob
-OUT="$(cd "$(dirname "$OUT")" && pwd)/$(basename "$OUT")"
+# The output's folder is made first (a fresh runner has no such folder); resolving it must succeed, else OUT would end up as "/<name>".
+if [ "$VERIFY_ONLY" = 0 ]; then mkdir -p "$(dirname "$OUT")" || die "cannot create the folder of $OUT"; fi
+outdir=$(cd "$(dirname "$OUT")" && pwd) || die "cannot use the folder of $OUT"
+OUT="$outdir/$(basename "$OUT")"
 if [ "$VERIFY_ONLY" = 0 ]; then
   ditto -x -k "$IN" "$TMP/stage"
   apps=("$TMP/stage"/*.app)

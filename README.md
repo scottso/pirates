@@ -23,20 +23,20 @@ and publishes it in **two places** (since 2026-12-14): attached to the pirates64
 `Pirates64-macOS-arm64.7z.sha256`), and as a release of this fork with the same tag (`1.2.4`, made on this branch, title "Pirates64 1.2.4 (macOS,
 Developer ID signed)", the same two files byte for byte, notes that link the pirates64 release, the upstream run and its commit, say which input
 path was used and give the SHA-256). The `.7z` holds `Pirates64.app` and `README.txt` (if the input had one) at its top level, like the other
-ports' archives. Only future releases are covered.
+ports' archives. **Only releases published at or after `SIGN_SINCE` (2026-12-14T00:00:00Z, an `env` value of the workflow) are handled**; earlier ones (1.2.4 and before) are never touched, by decision: detection does not list them and a manual `-f release=<tag>` for one is refused with a clear message.
 
-Every 15 minutes the `detect` job (no secrets, read-only) looks at the newest 10 published pirates64 releases (no drafts, no prereleases, tag is a
-plain version) and skips a release that is done, one whose sign job failed or was rejected before for the same input, and everything while a signing
-run waits for approval. For the others, **before** the gated job is queued:
+Every 15 minutes the `detect` job (no secrets, read-only) looks at the newest 10 published pirates64 releases (no drafts, no prereleases, published
+at or after `SIGN_SINCE`, tag is a plain version) and skips a release that is done, one whose sign or build job failed or was rejected before for the
+same Windows/Linux assets (the failure memo, below), and everything while another run of this workflow is queued, running or waiting for approval. For the others, **before** the gated job is queued:
 
 1. **Match the upstream run.** Every Windows/Linux asset of the release (`*.7z`, `*.AppImage`, our own Mac `.7z` excluded; their SHA-256 is the
    API's asset `digest`) must be byte-identical to a file inside the `windows`/`linux` artifacts of one `release.yml` run of `Pannoniae/pirates`
-   (successful, event push or workflow_dispatch, head repository upstream), created in the 7 days before the earliest of those uploads, newest
+   (completed, whatever its conclusion: a failed Linux job fails the run while its artifacts and macOS job are fine; event push or workflow_dispatch, head repository upstream), created in the 7 days before the earliest of those uploads, newest
    first, at most 10 runs, at most 8 artifact downloads per tick (the Linux artifact is only fetched when the Windows one matched). Needs at
    least a `.7z`; the assets must have been uploaded within 14 days (artifact retention) for a tick to try. No match: left alone, with a warning.
 2. **Pick the Mac input.** If that run's macOS job succeeded and its `macos` artifact is unexpired, the input is **upstream's Mac artifact from
-   that run** (its bundle id must be `org.pirates64.Pirates64` and its version the tag or `0.0.0`). Otherwise (older releases, such as 1.2.4, predate
-   the Mac job; or the job failed or the artifact expired) the input is **built by this workflow**: the `build` job (macOS runner, **no secrets**,
+   that run** (its bundle id must be `org.pirates64.Pirates64` and its version the tag or `0.0.0`). Otherwise (the run's macOS job failed or has no
+   unexpired artifact) the input is **built by this workflow**: the `build` job (macOS runner, **no secrets**,
    read-only token; same host tools as upstream's `release.yml` macOS job and `extras-macos.yml`) checks out `Pannoniae/pirates` at the matched
    run's exact `head_sha`, builds it with `python build.py --mac --app` and `-DPIRATES_VERSION=<the pirates64 tag>`, checks the bundle (version equals
    the tag, id, ad hoc signature) and uploads it as a 3-day artifact `mac-built`. A commit that cannot be built or packaged (it predates the Mac
@@ -56,7 +56,9 @@ run waits for approval. For the others, **before** the gated job is queued:
 A `.7z` replaced afterwards disagrees with its checksum and is not ours: on pirates64 such a release is left alone (never overwritten). **One
 side only** (an interrupted run, or the fork release deleted): a re-run does not sign again, because two signatures of the same app are different
 bytes and the two places would stop holding the same file. It downloads our signed file from the side that has it, checks its checksum and the same
-round trip as below, and fills in only the missing side (still behind the approval, since it uploads with the token). A lone checksum asset is repaired.
+round trip as below, and fills in only the missing side (still behind the approval, since it uploads with the token). This needs no upstream artifacts
+(they may have expired): the upstream run and commit for the notes are taken from the fork release's earlier notes, or looked up when that is still
+possible, and the notes say "not recorded" otherwise. The fork side is judged done from the asset's API digest (no download) when GitHub reports one. A lone checksum asset is repaired.
 
 If there is an input, the `sign` job starts and **waits for your approval (the per-release action: approve it in the `signing` environment, within
 14 days of the upstream run, or an upstream artifact is gone; a self-built input lives 3 days)**. Before anything is signed it checks that
@@ -70,9 +72,12 @@ The log and the job summary say which input path was used: "upstream's Mac artif
 Only then does anything go out, **pirates64 first**, in the step that alone holds the token: it re-checks that the release exists, is published, that its
 tag still points at the same commit, and that its Windows/Linux assets (id, update time, digest) are unchanged since detect (so the run match still
 holds); it uploads the `.sha256` and then the `.7z` and reads both back. A `Pirates64-macOS-arm64.7z` already there that is not our earlier signed one
-is never replaced. The release's title, notes, tag, draft and latest flags and its other assets are never touched. **Then the fork**
-(`GITHUB_TOKEN`, `contents: write`): `gh release create <tag> --target signing` with the same two files (it may become the fork's Latest), read back
-and checked; an existing fork release of that tag has its assets and notes replaced.
+is never replaced, and our own earlier one is replaced only by a manual `-f release=<tag>` run (a scheduled run that finds it there stops with "already done").
+A replacement deletes our old `.7z` first, then uploads the checksum, then the new `.7z` (same on the fork), so an interrupted re-sign reads as "not done"
+and is repaired by the next tick. The release's title, notes, tag, draft and latest flags and its other assets are never touched. **Then the fork**
+(`GITHUB_TOKEN`, `contents: write`): `gh release create <tag> --target signing --latest` with the same two files (the plain signed release is the fork's
+Latest), read back and checked; an existing fork release of that tag has its assets and notes replaced. A **draft** fork release of the tag is an error
+(detection refuses it, and the step checks again): nothing is uploaded into a draft.
 
 Two limits to know. Upstream run artifacts expire after 14 days, so approve within that time. And a build of an old commit may simply not compile
 on the current runner image: the job fails and the release stays unsigned until someone looks (the failure is the log to read).
@@ -177,13 +182,13 @@ makes for the bundle; the nested libraries keep their signatures) and `resign.sh
 
 Ad hoc identity, no notarization, no environment, no secrets, no release; the result is a workflow artifact for 3 days.
 
-    gh workflow run sign-macos.yml --repo <you>/pirates --ref signing -f dry_run=true -f release=1.2.4
+    gh workflow run sign-macos.yml --repo <you>/pirates --ref signing -f dry_run=true -f release=<ver>
 
 `release` takes the same run matching as detection (an explicit release that finds no match fails instead of warning); with `run_id` too, only that
 run is tried (it must still be a run whose artifacts hold the release's files). A dry run of a self-built input builds it too, then signs ad hoc and packs the `.7z`. With neither input, the newest matching release is used. A dry run with only `run_id=<a release.yml run>` takes that run's `macos`
 artifact directly, with no pirates64 release and no provenance check, and skips the version check.
 
-A real run of a specific release (re-signing included): `-f release=1.2.4`. It still needs the approval, and unlike detection it does not skip a
+A real run of a specific release (re-signing included): `-f release=<ver>`; only releases published at or after `SIGN_SINCE` are accepted. It still needs the approval, and unlike detection it does not skip a
 release that is already signed or whose signing failed before. A re-sign signs again and replaces our signed `.7z` and checksum on both pirates64 and the fork release. With `-f run_id=<run>` only that run is tried; it must still match the release's Windows/Linux assets byte for byte.
 
 ## Test mode
@@ -232,13 +237,15 @@ Every test-mode piece in the workflow sits between `TEST MODE` and `END TEST MOD
 ## Behaviour to know
 
 - Rejecting an approval request, or a sign job that fails (pre-checks, notarization), stops scheduled detection for that tag and that exact input:
-  the build and sign jobs are named `build|sign <tag> <key>` (key: the input zip's SHA-256, or `@<sha7>` of the commit to build, or `@copy`), and detect skips a pair whose job failed or was cancelled in the 30 most recent
-  completed runs. A new commit or zip is a new input. Retry by hand with `-f release=<tag>`. (Not verified on GitHub yet: that a rejection
+  the build and sign jobs are named `build|sign <tag> <key> m:<memo>` (key: the input zip's SHA-256, or `@<sha7>` of the commit to build, or `@copy`; memo: 8 hex of a hash
+  of the release's Windows/Linux assets, readable from the release alone). Detect asks for the 50 newest failed, cancelled and timed-out runs directly and skips a tag
+  whose memo matches, **before** searching for its upstream run, so a failed release costs no further API calls or downloads. New or replaced Windows/Linux assets are a new memo.
+  Retry by hand with `-f release=<tag>`. (Not verified on GitHub yet: that a rejection
   shows as a failed or cancelled job; if it does not, a rejected tag is requested again on the next tick.)
 - GitHub pauses schedules in a repository after 60 days without repository activity. There is no keep-alive here: re-enable
   the workflow (or run it once by hand) when that happens.
 - Signing runs are serialised per tag (concurrency group on the sign job), so ticks and manual runs for different tags do not cancel each other;
-  detection also skips while a run waits for approval. A manual run with explicit inputs does not skip.
+  detection also skips while any other run of this workflow is queued, running or waiting for approval (a dry run counts too, as it cannot be told apart). A manual run with explicit inputs does not skip.
 - `PIRATES64_TOKEN` (classic PAT, `public_repo` only) can write to every repository its account can; it is an environment secret, so only a
   sign job approved on the `signing` branch sees it, and only the two steps named above reference it. Rotate it if the account's access changes.
 - A release that is done (see above) is skipped by ticks; a manual `-f release=<tag>` signs it again and replaces our `.7z` and checksum in both places.
