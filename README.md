@@ -93,7 +93,7 @@ open with "What this build is": "An **unofficial** macOS build from the <owner> 
 with these extras merged in", then each extra in plain words, grouped as "Not in upstream (rejected, or fork only)" and "Pending upstream review (will
 drop out of extras if merged)" with the PR links, the branches left out because they are already in upstream, who it is for, that problems with the extras go to this fork's
 issues (a problem that also happens on the plain build can go upstream), and how to see what it is: the app reports the same version as the plain
-build, the main menu's version line ends in "+ <tag>" (branch `extras-version-label`), and the `PiratesBuild` key of the app's Info.plist reads
+build, the main menu's version line (bottom right) ends in "(<tag>)", e.g. "(1.2.4-extras)" (branch `extras-version-label`), and the `PiratesBuild` key of the app's Info.plist reads
 `<tag> (<release commit> + <branch>@<sha>, ...)`:
 `defaults read /path/to/Pirates64.app/Contents/Info PiratesBuild`. The release is a normal one but not marked latest (`--latest=false`), so the plain
 signed release stays "latest". Assets: `Pirates64-macOS-arm64-extras.zip` and `SHA256SUMS.txt`.

@@ -52,7 +52,7 @@ echo "Who it is for: players who want these extras. Everyone else should use the
 echo
 echo "Support: problems with the extras go to [this fork's issues]($fork_url/issues), not upstream's. A problem that also happens on the plain build can be reported upstream."
 echo
-echo "Version: the app reports $TAG, like the plain build. The main menu's version line ends in \"+ $EXTRAS_TAG\". The \`PiratesBuild\` key of the app's Info.plist says this is the extras build and what it contains:"
+echo "Version: the app reports $TAG, like the plain build. The main menu's version line (bottom right) ends in ($EXTRAS_TAG). The \`PiratesBuild\` key of the app's Info.plist says this is the extras build and what it contains:"
 echo
 echo "    defaults read /path/to/Pirates64.app/Contents/Info PiratesBuild"
 echo
