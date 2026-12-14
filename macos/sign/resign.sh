@@ -126,8 +126,10 @@ echo "input:     $INPUT_ABS"
 if [ -f "$INPUT_ABS" ]; then echo "input sha: $(shasum -a 256 "$INPUT_ABS" | cut -d' ' -f1)"; fi
 
 # 3. Re-sign inside out: libraries, executable, bundle. No --deep.
-flags=(--force --options runtime)
-if [ "$IDENTITY" = "-" ]; then flags+=(--timestamp=none); else flags+=(--timestamp); fi
+# The hardened runtime only for a real identity: an ad hoc signature has no Team ID, so library validation under
+# the runtime rejects the app's own libraries. Notarization needs the runtime; ad hoc builds are never notarized.
+flags=(--force)
+if [ "$IDENTITY" = "-" ]; then flags+=(--timestamp=none); else flags+=(--options runtime --timestamp); fi
 [ -z "$ENTITLEMENTS" ] || flags+=(--entitlements "$ENTITLEMENTS")
 for f in ${libs[@]+"${libs[@]}"}; do codesign "${flags[@]}" -s "$IDENTITY" "$f"; done
 codesign "${flags[@]}" -s "$IDENTITY" "$EXE"

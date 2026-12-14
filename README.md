@@ -78,10 +78,11 @@ and the dylibs directly in `Contents/Frameworks`, or an absolute rpath. It then 
 `spctl -a -vv -t exec` to say `source=Notarized Developer ID`. `--no-notarize` stops after signing (with `--identity -`
 that is an ad hoc dry run). The new zip's SHA-256 is printed; attach that file to a release (your fork's, or hand it to a maintainer).
 
-Hardened runtime: all the libraries are signed by the same identity, so library validation passes. Tested only ad hoc
-(no certificate here): there the libraries have no team id and the app does not start under the hardened runtime unless
-signed with `--entitlements` carrying `com.apple.security.cs.disable-library-validation`; with that alone, the headless
-intro and ship battle scenes ran as without it. If the Developer ID build fails to load a library the same way, pass such a plist.
+Hardened runtime: all the libraries are signed by the same identity, so library validation passes. Ad hoc signatures
+(`--identity -`) are signed without the hardened runtime: they have no team id, so library validation would reject the
+app's own libraries (exit 134 at launch), and ad hoc builds are never notarized. The notarized build is untested until a
+certificate exists; if the Developer ID build fails to load a library, pass an `--entitlements` plist carrying
+`com.apple.security.cs.disable-library-validation`.
 Do not add entitlements that the failure does not show. The notarize and staple steps are untested until a certificate exists.
 
 ## Extras release
