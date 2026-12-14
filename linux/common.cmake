@@ -57,6 +57,7 @@ if(NOT BUILD_COMMIT)
   set(BUILD_COMMIT nogit)
 endif()
 string(TIMESTAMP BUILD_DATE "%Y%m%d")
+set(PIRATES_VERSION_LABEL "" CACHE STRING "optional text appended to the main menu's version line (the fork's extras build); empty for none")
 file(CONFIGURE OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/generated/build_version.h CONTENT
 "#ifndef PIRATES_BUILD_VERSION_H
 #define PIRATES_BUILD_VERSION_H
@@ -67,6 +68,7 @@ file(CONFIGURE OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/generated/build_version.h CONT
 #define PIRATES_PRODUCT_NAME \"Sid Meier's Pirates! (64-bit rebuild, ${PIRATES_PLATFORM_LABEL})\"
 #define PIRATES_VERSION_NUMBERS 1,0,2,0
 #define PIRATES_VERSION_TEXT \"1, 0, 2, 0, (${BUILD_DATE}-${BUILD_COMMIT}-${PIRATES_PLATFORM_ID})\"
+#define PIRATES_VERSION_LABEL \"${PIRATES_VERSION_LABEL}\"
 #endif
 ")
 
