@@ -49,6 +49,7 @@ jobs:
       version: ${{ steps.pick.outputs.version }}
       extras_tag: ${{ steps.pick.outputs.extras_tag }}
       sha: ${{ steps.pick.outputs.sha }}
+      sha7: ${{ steps.pick.outputs.sha7 }}
       prerelease: ${{ steps.pick.outputs.prerelease }}
     steps:
       - name: Find what to build
@@ -134,6 +135,7 @@ jobs:
           out version "$ver"
           out extras_tag "$extras_tag"
           out sha "$sha"
+          out sha7 "${sha:0:7}"
           out prerelease "$prerelease"
 
   # Builds from source with a read-only token and no secrets: it compiles code from the fork's branch. Its output goes to the
@@ -141,7 +143,7 @@ jobs:
   build:
     needs: detect
     if: needs.detect.outputs.todo == 'true'
-    name: build ${{ needs.detect.outputs.extras_tag }} @${{ substr(needs.detect.outputs.sha, 0, 7) }}${{ inputs.dry_run && ' (dry run)' || '' }}
+    name: build ${{ needs.detect.outputs.extras_tag }} @${{ needs.detect.outputs.sha7 }}${{ inputs.dry_run && ' (dry run)' || '' }}
     runs-on: xcode-27
     timeout-minutes: 150
     permissions:
@@ -247,7 +249,7 @@ jobs:
   sign:
     needs: [detect, build]
     if: needs.detect.outputs.todo == 'true' && !inputs.dry_run && needs.build.result == 'success'
-    name: sign ${{ needs.detect.outputs.extras_tag }} @${{ substr(needs.detect.outputs.sha, 0, 7) }}
+    name: sign ${{ needs.detect.outputs.extras_tag }} @${{ needs.detect.outputs.sha7 }}
     runs-on: xcode-27
     timeout-minutes: 60
     environment: signing
