@@ -222,8 +222,9 @@ Requirements: `timeout` (not in stock macOS; `brew install coreutils`), and the 
 ## The .app bundle
 
 `python3 build.py --mac --app` (after the dependencies and tools above) builds the game and then makes
-`build/macos/app/Pirates64.app` and `build/macos/Pirates64-macOS-arm64.zip` (`ditto -c -k --keepParent`, which keeps
-the signature). The same from an existing build: `cmake --build build/macos --target app` (the bundle) or
+`build/macos/app/Pirates64.app` and `build/macos/Pirates64-macOS-arm64.zip` (made with `ditto -c -k`, which keeps
+the signature). The zip holds `Pirates64.app` and, next to it, `dist/README.txt` (settings, controls, saves; the bundle
+is not touched for it). The same from an existing build: `cmake --build build/macos --target app` (the bundle) or
 `--target app-zip` (bundle and zip). It is an arm64 bundle for macOS 12 or later (`LSMinimumSystemVersion`).
 
 Contents (`Info.plist.in`, `bundle.cmake`, `package/`):

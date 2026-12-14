@@ -14,6 +14,7 @@ Features
 - Water Detail now starts at its highest setting. (game, feature)
 - The first-run speed test no longer marks your machine as slow and turns the water and object detail down. (game, feature)
 - The spyglass lens (the flag or ship beside a message box) is drawn at four times the resolution, so it stays sharp on big screens. (game, feature)
+- Added the README.txt (settings, controls, saves) to the macOS download, next to the app. (game, feature)
 
 Fixes (always on)
 - Fixed options never being saved when `Config.ini` has no `[User Settings]` section, as after a first run on macOS that picked the game folder in the dialog. Such a file is repaired at the next save. (game)

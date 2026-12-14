@@ -235,8 +235,15 @@ add_custom_target(app
   DEPENDS pirates64 d3d9metal
   COMMENT "Pirates64.app" VERBATIM)
 # ditto keeps the code signature and the bundle's structure (zip(1) would store symlinks and attributes differently).
+# The zip holds Pirates64.app and dist/README.txt (the player's readme) side by side; the bundle is copied into a staging
+# folder with ditto (a byte-for-byte copy, the signature stays valid) and the folder's contents are zipped.
 add_custom_target(app-zip
   COMMAND ${CMAKE_COMMAND} -E rm -f ${APP_ZIP}
-  COMMAND ditto -c -k --keepParent ${APP} ${APP_ZIP}
+  COMMAND ${CMAKE_COMMAND} -E rm -rf ${CMAKE_BINARY_DIR}/zipstage
+  COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_BINARY_DIR}/zipstage
+  COMMAND ditto --norsrc --noextattr ${APP} ${CMAKE_BINARY_DIR}/zipstage/Pirates64.app
+  COMMAND ${CMAKE_COMMAND} -E copy ${CMAKE_CURRENT_SOURCE_DIR}/../dist/README.txt ${CMAKE_BINARY_DIR}/zipstage/README.txt
+  COMMAND ditto -c -k --norsrc --noextattr ${CMAKE_BINARY_DIR}/zipstage ${APP_ZIP}
+  COMMAND ${CMAKE_COMMAND} -E rm -rf ${CMAKE_BINARY_DIR}/zipstage
   DEPENDS app
   COMMENT "Pirates64-macOS-arm64.zip" VERBATIM)
