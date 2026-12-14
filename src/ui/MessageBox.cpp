@@ -25,8 +25,10 @@
 #include "render/Widescreen.h"
 #include "sailing/WorldLocations.h"
 #include "ui/FFont.h"
+#ifdef PIRATES_MODERN
 #if __has_include("build_version.h")
 #include "build_version.h"
+#endif
 #endif
 #if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
 #include "platform/SdlHost.h"
