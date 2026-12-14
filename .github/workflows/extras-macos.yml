@@ -114,12 +114,14 @@ jobs:
               done <<<"$tags"
               none "a tag already points at $sha"
             fi
-            # A build or sign job that failed or was rejected before is not queued again by a tick (jobs are named "build|sign <tag> @<sha7>").
+            # A commit whose run failed, was cancelled or timed out (a failed build, or a sign job that failed or was rejected) is not queued
+            # again by a tick. The sha comes from the run's build job, named "build <tag> @<sha7>", whatever that job's own conclusion
+            # (the sign job's name is static and carries no sha). Dry-run build jobs end in " (dry run)" and never match.
             ids=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/extras-macos.yml/runs?status=completed&per_page=50" \
               --jq '.workflow_runs[] | select(.conclusion == "failure" or .conclusion == "cancelled" or .conclusion == "timed_out") | .id')
             for r in $ids; do
               names=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$r/jobs?per_page=100" \
-                --jq '.jobs[] | select(.conclusion == "failure" or .conclusion == "cancelled" or .conclusion == "timed_out") | .name | select(test("^(build|sign) .* @[0-9a-f]{7}$")) | .[-7:]')
+                --jq '.jobs[] | .name | select(test("^build .* @[0-9a-f]{7}$")) | .[-7:]')
               if printf '%s\n' "$names" | grep -qx "${sha:0:7}"; then
                 none "the build of ${sha:0:7} failed or was rejected in run $r; push a new extras commit, or start it by hand to retry"
               fi
@@ -249,7 +251,7 @@ jobs:
   sign:
     needs: [detect, build]
     if: needs.detect.outputs.todo == 'true' && !inputs.dry_run && needs.build.result == 'success'
-    name: sign ${{ needs.detect.outputs.extras_tag }} @${{ needs.detect.outputs.sha7 }}
+    name: sign
     runs-on: xcode-27
     timeout-minutes: 60
     environment: signing
