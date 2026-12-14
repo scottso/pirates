@@ -432,7 +432,7 @@ jobs:
   dry:
     needs: [detect, build]
     if: needs.detect.outputs.todo == 'true' && inputs.dry_run && needs.build.result == 'success'
-    name: dry run ${{ needs.detect.outputs.extras_tag }}
+    name: dry run
     runs-on: xcode-27
     timeout-minutes: 30
     permissions:
