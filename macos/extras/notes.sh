@@ -1,11 +1,10 @@
 #!/bin/bash
 # Prints the release notes of an extras release (stdout). All inputs are environment variables:
 # UPSTREAM PIRATES64 FORK (owner/repo), VER (upstream version, 1.2.4), EXTRAS_TAG (1.2.4-extras), EXTRAS_SHA (the extras commit that was
-# built), REPORT (dir with report.tsv, meta.tsv and label, from plan.sh), PLAIN_URL (the plain release of VER: the fork's signed
-# one, or upstream's official one), PLAIN_KIND (signed or official), ZIP_NAME, ZIP_SHA, SIGN_LINE (one line on signing and
+# built), REPORT (dir with report.tsv, meta.tsv and label, from plan.sh), PLAIN_URL (the official release of VER), ZIP_NAME, ZIP_SHA, SIGN_LINE (one line on signing and
 # notarization), WORKFLOW_URL.
 set -euo pipefail
-: "${UPSTREAM:?}" "${PIRATES64:?}" "${FORK:?}" "${VER:?}" "${EXTRAS_TAG:?}" "${EXTRAS_SHA:?}" "${REPORT:?}" "${PLAIN_URL:?}" "${PLAIN_KIND:?}" "${ZIP_NAME:?}" "${ZIP_SHA:?}" "${SIGN_LINE:?}"
+: "${UPSTREAM:?}" "${PIRATES64:?}" "${FORK:?}" "${VER:?}" "${EXTRAS_TAG:?}" "${EXTRAS_SHA:?}" "${REPORT:?}" "${PLAIN_URL:?}" "${ZIP_NAME:?}" "${ZIP_SHA:?}" "${SIGN_LINE:?}"
 label=$(cat "$REPORT/label")
 meta() { awk -F'\t' -v k="$1" '$1 == k {print $2}' "$REPORT/meta.tsv"; }
 base=$(meta base) relc=$(meta release_commit) count=$(meta release_count)
@@ -56,11 +55,7 @@ if [ -n "$skipped" ]; then
   done <<<"$skipped"
   echo
 fi
-if [ "$PLAIN_KIND" = signed ]; then
-  echo "Who it is for: players who want these extras. Everyone else should use the [plain signed release]($PLAIN_URL)."
-else
-  echo "Who it is for: players who want these extras. Everyone else should use the [official release]($PLAIN_URL)."
-fi
+echo "Who it is for: players who want these extras. Everyone else should use the [official release]($PLAIN_URL)."
 echo
 echo "Support: problems with the extras go to [this fork's issues]($fork_url/issues), not upstream's. A problem that also happens on the plain build can be reported upstream."
 echo

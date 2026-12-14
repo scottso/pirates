@@ -1,9 +1,10 @@
 name: sign-macos
 
-# Re-signs the macOS zip of a Pannoniae/pirates64 release with a Developer ID, notarizes and staples it, and publishes
-# it as a release of this fork, but only when that zip is byte-identical to the "macos" artifact of a release.yml run in
-# Pannoniae/pirates. See README.md on this branch. Schedules run only from the default branch, so this branch
-# must be the fork's default branch.
+# Signs the macOS zip of a Pannoniae/pirates64 release with a Developer ID, notarizes and staples it, and attaches it to
+# that release (token: the PIRATES64_TOKEN secret of the "signing" environment). The input is the "macos" artifact of the
+# Pannoniae/pirates release.yml run of the tag v<version>, or, when the release carries an unsigned Mac zip, that zip, but
+# only when it is byte-identical to such an artifact. See README.md on this branch. Schedules run only from the default
+# branch, so this branch must be the fork's default branch.
 
 on:
   schedule:
@@ -11,11 +12,11 @@ on:
   workflow_dispatch:
     inputs:
       release:
-        description: 'Pannoniae/pirates64 release tag to (re)sign (e.g. 1.2.4), with the same provenance check. Optional: empty means detect'
+        description: 'Pannoniae/pirates64 release tag to (re)sign (e.g. 1.2.4), with the same provenance rules (an already signed release is signed again). Optional: empty means detect'
         required: false
         type: string
       run_id:
-        description: 'Pannoniae/pirates release.yml run id. With release: the only run tried for the provenance match. Alone: only with dry_run (its "macos" artifact, no provenance) or test_release'
+        description: 'Pannoniae/pirates release.yml run id. With release: the only run tried (it must still be the run of the release tag v<release>). Alone: only with dry_run (its "macos" artifact, no provenance) or test_release'
         required: false
         type: string
       dry_run:
@@ -25,7 +26,7 @@ on:
         default: false
       # TEST MODE: manual end-to-end check (see README)
       test_release:
-        description: 'TEST ONLY: really sign (environment, secrets, notarization) a non-release upstream run (needs run_id; not with release or dry_run); publishes a prerelease signing-test-<run_id>'
+        description: 'TEST ONLY: really sign (environment, secrets, notarization) a non-release upstream run (needs run_id; not with release or dry_run); publishes a prerelease signing-test-<run_id> on this fork, never touches pirates64'
         required: false
         type: boolean
         default: false
@@ -38,6 +39,9 @@ env:
   PIRATES64: Pannoniae/pirates64
   IN_ASSET: Pirates64-macOS-arm64.zip
   OUT_ASSET: Pirates64-macOS-arm64-signed.zip
+  # What the sign job attaches to the pirates64 release: the signed zip under the name players expect, and a checksum asset whose
+  # name nothing upstream produces. The checksum's presence (and agreement with the zip) is the "already signed" mark.
+  SUM_ASSET: Pirates64-macOS-arm64.zip.sha256
 
 jobs:
   detect:
@@ -52,6 +56,8 @@ jobs:
       head_sha: ${{ steps.pick.outputs.head_sha }}
       sha256: ${{ steps.pick.outputs.sha256 }}
       source: ${{ steps.pick.outputs.source }}
+      rel_id: ${{ steps.pick.outputs.rel_id }}
+      rel_sha: ${{ steps.pick.outputs.rel_sha }}
       # TEST MODE: manual end-to-end check (see README)
       test: ${{ steps.pick.outputs.test }}
       # END TEST MODE
@@ -158,29 +164,117 @@ jobs:
             [ "$ver" = "$1" ] || [ "$ver" = 0.0.0 ] || { echo "$1: the bundle version $ver is neither the tag nor 0.0.0"; return 1; }
           }
 
-          # try_tag <tag> <upload time> [run_id]: the provenance check for one pirates64 release. Sets TAG, RUN, HEAD, SHA on a match.
-          # Returns 1: no run built this zip; 2: already signed from this exact zip; 3: its signing failed or was rejected before;
-          # 4: the bundle does not pass the version and id rule; 5: the asset could not be downloaded.
+          # tag_commit <repo> <tag>: the commit a tag points at (an annotated tag is followed once). Prints nothing and fails when there is none.
+          tag_commit() {
+            local o t s
+            o=$(gh api "repos/$1/git/ref/tags/$2" --jq '"\(.object.type) \(.object.sha)"' 2>/dev/null) || return 1
+            read -r t s <<<"$o"
+            if [ "$t" = tag ]; then
+              o=$(gh api "repos/$1/git/tags/$s" --jq '"\(.object.type) \(.object.sha)"' 2>/dev/null) || return 1
+              read -r t s <<<"$o"
+            fi
+            [ "$t" = commit ] && [[ "$s" =~ ^[0-9a-f]{40}$ ]] || return 1
+            printf '%s\n' "$s"
+          }
+
+          # tag_runs <version> <commit>: upstream release.yml runs that a push of the tag v<version> started (head_branch is the tag's name for
+          # a tag push) on exactly that commit, in this repository, newest first, at most $max_runs. Prints "<id> <head_sha>".
+          tag_runs() {
+            TB="v$1" TC="$2" gh api "repos/$UPSTREAM/actions/workflows/release.yml/runs?event=push&status=completed&branch=v$1&per_page=100" \
+              --jq '.workflow_runs | map(select(.head_branch == env.TB and .head_sha == env.TC and .repository.full_name == env.UPSTREAM and .head_repository.full_name == env.UPSTREAM)) | sort_by(.created_at) | reverse | .[:'"$max_runs"'] | .[] | "\(.id) \(.head_sha)"'
+          }
+
+          # run_input <version> <commit> [run_id]: the input of a release that carries no unsigned Mac zip: the "macos" artifact of the
+          # release.yml run of the upstream tag v<version>. Sets MATCH_RUN, MATCH_HEAD, SHA (of the zip in the artifact) and keeps the
+          # extracted zip in ARTDIR. Returns 1 when there is no usable run.
+          run_input() {
+            local ver=$1 commit=$2 want=${3:-} id head d
+            MATCH_RUN="" MATCH_HEAD=""
+            while read -r id head <&3; do
+              [ -n "$id" ] || continue
+              if [ -n "$want" ] && [ "$id" != "$want" ]; then continue; fi
+              if ! macos_ok "$id"; then echo "  run $id: its macOS job did not succeed"; continue; fi
+              if ! has_artifact "$id"; then echo "  run $id: no unexpired macos artifact"; continue; fi
+              if [ "$dl_left" -le 0 ]; then echo "  run $id: not examined, the download budget of this tick ($max_dl) is used up"; continue; fi
+              dl_left=$((dl_left - 1))
+              d=$(mktemp -d "$work/art.XXXXXX")
+              if ! gh run download "$id" --repo "$UPSTREAM" -n macos -D "$d" >/dev/null 2>&1 || [ ! -f "$d/$IN_ASSET" ]; then
+                echo "  run $id: the artifact could not be downloaded or holds no $IN_ASSET"; rm -rf "$d"; continue
+              fi
+              SHA=$(sha_of "$d/$IN_ASSET") ARTDIR=$d MATCH_RUN=$id MATCH_HEAD=$head
+              return 0
+            done 3< <(tag_runs "$ver" "$commit")
+            return 1
+          }
+
+          # try_tag <tag> [run_id]: finds the input for one pirates64 release. Sets TAG, RUN, HEAD, SHA, SOURCE, REL_ID, REL_SHA on success.
+          #   source=asset: the release has an unsigned $IN_ASSET; it must be byte-identical to the zip of a release.yml run (find_run).
+          #   source=run: it has none (the usual case); the input is the macos artifact of the release.yml run of the upstream tag v<tag>.
+          # "Already signed" means: the release has the checksum asset $SUM_ASSET (named so that nothing upstream produces can collide), and the
+          # SHA-256 it records equals the digest of the release's $IN_ASSET. A zip replaced after signing no longer agrees with it, and counts
+          # as an unsigned zip again. With CHECK_DONE=true (ticks) a signed release is skipped; a manual run signs it again.
+          # Returns 1: no input found; 2: already signed; 3: signing this input failed or was rejected before; 4: the bundle does not
+          # pass the version and id rule; 5: a download failed; 6: the release is not usable (unreadable, draft, prerelease, tag unresolved).
           try_tag() {
-            local d
-            d=$(mktemp -d "$work/asset.XXXXXX")
-            if ! gh release download "$1" --repo "$PIRATES64" -p "$IN_ASSET" -D "$d" >/dev/null 2>&1 || [ ! -f "$d/$IN_ASSET" ]; then
-              echo "could not download $IN_ASSET of $PIRATES64 release $1"; rm -rf "$d"; return 5
+            local t=$1 want_run=${2:-} rel zinfo zid zupd zdig has_sum recorded signed=false d tsha
+            rel=$(gh api "repos/$PIRATES64/releases/tags/$t" 2>/dev/null) || { echo "$t: cannot read the $PIRATES64 release"; return 6; }
+            [ "$(jq -r '.draft == false and .prerelease == false' <<<"$rel")" = true ] || { echo "skip $t: a draft or a prerelease"; return 6; }
+            REL_ID=$(jq -r .id <<<"$rel")
+            REL_SHA=$(tag_commit "$PIRATES64" "$t") || { echo "skip $t: cannot resolve its tag in $PIRATES64 to a commit"; return 6; }
+            zinfo=$(jq -r '[.assets[] | select(.name == env.IN_ASSET) | "\(.id) \(.updated_at) \((.digest // "-") | sub("^sha256:"; ""))"] | first // ""' <<<"$rel")
+            has_sum=$(jq -r '[.assets[].name] | index(env.SUM_ASSET) != null' <<<"$rel")
+            if [ "$has_sum" = true ] && [ -n "$zinfo" ]; then
+              read -r zid zupd zdig <<<"$zinfo"
+              recorded=$(gh release download "$t" --repo "$PIRATES64" -p "$SUM_ASSET" -O - 2>/dev/null | awk 'NR == 1 {print $1}') || recorded=""
+              if [[ "$recorded" =~ ^[0-9a-f]{64}$ ]]; then
+                if ! [[ "$zdig" =~ ^[0-9a-f]{64}$ ]]; then      # no digest in the API: hash the asset itself
+                  d=$(mktemp -d "$work/asset.XXXXXX")
+                  gh release download "$t" --repo "$PIRATES64" -p "$IN_ASSET" -D "$d" >/dev/null 2>&1 && zdig=$(sha_of "$d/$IN_ASSET") || zdig=""
+                  rm -rf "$d"
+                fi
+                [ "$zdig" != "$recorded" ] || signed=true
+              fi
             fi
-            SHA=$(sha_of "$d/$IN_ASSET")
-            echo "$1: $IN_ASSET sha256 $SHA"
-            if [ -n "${SIGNED_SHA:-}" ] && [ "$SHA" = "$SIGNED_SHA" ]; then echo "skip $1: already signed from this zip"; rm -rf "$d"; return 2; fi
-            if grep -qx "$1 $SHA" "$work/failed"; then
-              echo "skip $1: signing this zip failed or was rejected before; start it by hand with -f release=$1 to retry"; rm -rf "$d"; return 3
+            if [ "$signed" = true ] && [ "$CHECK_DONE" = true ]; then echo "skip $t: $IN_ASSET is already our signed one ($SUM_ASSET agrees with it)"; return 2; fi
+
+            SOURCE="" ARTDIR=""
+            if [ -n "$zinfo" ] && [ "$signed" = false ]; then
+              # An unsigned zip was uploaded by hand: same rule as before, it must be byte-identical to a release.yml run's zip.
+              read -r zid zupd zdig <<<"$zinfo"
+              if [ "$CHECK_DONE" = true ] && [ $(( $(date +%s) - $(jq -rn --arg p "$zupd" '$p | fromdateiso8601') )) -gt $((window * 86400)) ]; then
+                echo "skip $t: $IN_ASSET was uploaded more than $window days ago, so the upstream artifacts have expired"; return 1
+              fi
+              d=$(mktemp -d "$work/asset.XXXXXX")
+              if ! gh release download "$t" --repo "$PIRATES64" -p "$IN_ASSET" -D "$d" >/dev/null 2>&1 || [ ! -f "$d/$IN_ASSET" ]; then
+                echo "could not download $IN_ASSET of $PIRATES64 release $t"; rm -rf "$d"; return 5
+              fi
+              SHA=$(sha_of "$d/$IN_ASSET")
+              echo "$t: unsigned $IN_ASSET sha256 $SHA"
+              SOURCE=asset
+              ARTDIR=$d
+            else
+              # No unsigned zip: the run of the upstream tag v<t> is the input.
+              tsha=$(tag_commit "$UPSTREAM" "v$t") || { echo "skip $t: $UPSTREAM has no tag v$t, so no release.yml run built it"; return 1; }
+              echo "$t: no unsigned $IN_ASSET; looking for the release.yml run of $UPSTREAM tag v$t ($tsha)"
+              run_input "$t" "$tsha" "$want_run" || { echo "skip $t: no usable release.yml run of the tag v$t (macOS job succeeded, macos artifact unexpired)"; return 1; }
+              SOURCE=run
+              echo "$t: run $MATCH_RUN, macos artifact zip sha256 $SHA"
+              if [ "$signed" = true ]; then echo "$t: re-signing: $IN_ASSET is our signed zip and will be replaced"; fi
             fi
-            check_bundle "$1" "$d/$IN_ASSET" || { rm -rf "$d"; return 4; }
-            rm -rf "$d"
-            echo "$1: looking for the release.yml run that built it"
-            find_run "$SHA" "$2" "${3:-}" || return 1
-            TAG=$1 RUN=$MATCH_RUN HEAD=$MATCH_HEAD
+            if grep -qx "$t $SHA" "$work/failed"; then
+              echo "skip $t: signing this zip failed or was rejected before; start it by hand with -f release=$t to retry"; rm -rf "$ARTDIR"; return 3
+            fi
+            check_bundle "$t" "$ARTDIR/$IN_ASSET" || { rm -rf "$ARTDIR"; return 4; }
+            if [ "$SOURCE" = asset ]; then
+              echo "$t: looking for the release.yml run that built it"
+              find_run "$SHA" "$zupd" "$want_run" || { echo "::warning::release $t: no Pannoniae/pirates release.yml run (created in the $window days before $zupd, macOS job succeeded, macos artifact unexpired, at most $max_runs examined, at most $max_dl downloads per tick) built this $IN_ASSET; not signing it"; rm -rf "$ARTDIR"; return 1; }
+            fi
+            rm -rf "$ARTDIR"
+            TAG=$t RUN=$MATCH_RUN HEAD=$MATCH_HEAD
           }
 
           if [ "$DRY" != true ]; then DRY=false; fi
+
           # TEST MODE: manual end-to-end check (see README)
           if [ "$TESTREL" != true ]; then TESTREL=false; fi
           if [ "$TESTREL" = true ]; then
@@ -190,7 +284,7 @@ jobs:
             [ -n "$IN_RUN" ] || fail "test_release needs run_id"
           fi
           # END TEST MODE
-          TAG="" RUN="" HEAD="" SHA="" source=""
+          TAG="" RUN="" HEAD="" SHA="" SOURCE="" REL_ID="" REL_SHA="" CHECK_DONE=true
           if [ -n "$IN_RUN" ]; then [[ "$IN_RUN" =~ ^[0-9]+$ ]] || fail "run_id must be a number"; fi
 
           if [ "$EVENT" = workflow_dispatch ] && [ -z "$IN_REL" ] && [ -n "$IN_RUN" ]; then
@@ -210,27 +304,21 @@ jobs:
             else
               fail "a run_id without release is only for dry_run or test_release"
             fi
-            RUN=$IN_RUN HEAD=$r_sha SHA="" source=artifact
+            RUN=$IN_RUN HEAD=$r_sha SHA="" SOURCE=artifact
           elif [ "$EVENT" = workflow_dispatch ] && [ -n "$IN_REL" ]; then
-            # An explicit release: same provenance check, but a failure is an error.
+            # An explicit release: same provenance rules, but a failure is an error, and an already signed release is signed again.
             [[ "$IN_REL" =~ $tag_re ]] || fail "release must look like 1.2.4 (digits and dots only)"
-            info=$(gh api "repos/$PIRATES64/releases/tags/$IN_REL" --jq '[.draft, .prerelease, ([.assets[] | select(.name == env.IN_ASSET) | .updated_at] | first // "")] | join(" ")') || fail "no release $IN_REL in $PIRATES64"
-            read -r r_draft r_pre r_upd <<<"$info"
-            [ "$r_draft" = false ] || fail "release $IN_REL is a draft"
-            [ "$r_pre" = false ] || fail "release $IN_REL is a prerelease"
-            [ -n "$r_upd" ] || fail "release $IN_REL has no $IN_ASSET"
-            rc=0; try_tag "$IN_REL" "$r_upd" "$IN_RUN" || rc=$?
-            [ "$rc" = 0 ] || fail "cannot sign release $IN_REL (code $rc; see the log above: no Pannoniae/pirates release.yml run matching the $IN_ASSET, a failed bundle check or a failed download)"
-            source=asset
+            CHECK_DONE=false
+            rc=0; try_tag "$IN_REL" "$IN_RUN" || rc=$?
+            [ "$rc" = 0 ] || fail "cannot sign release $IN_REL (code $rc; see the log above: no usable Pannoniae/pirates release.yml run for it, a failed bundle check, an unusable release or a failed download)"
           else
             # Real runs wait in the sign job for approval; do not queue a second request meanwhile.
             if [ "$DRY" = false ]; then
               waiting=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/sign-macos.yml/runs?status=waiting" --jq .total_count 2>/dev/null) || waiting=0
               [ "$waiting" = 0 ] || ! [[ "$waiting" =~ ^[0-9]+$ ]] || none "a signing run is already waiting for approval"
             fi
-            list=$(gh api "repos/$PIRATES64/releases?per_page=10" \
-              --jq '.[] | select(.draft == false and .prerelease == false) | . as $r | $r.assets[] | select(.name == env.IN_ASSET) | "\($r.tag_name) \(.updated_at) \((.digest // "-") | sub("^sha256:"; ""))"')
-            [ -n "$list" ] || none "no published $PIRATES64 release has $IN_ASSET"
+            list=$(gh api "repos/$PIRATES64/releases?per_page=10" --jq '.[] | select(.draft == false and .prerelease == false) | .tag_name')
+            [ -n "$list" ] || none "no published $PIRATES64 release"
             if [ "$DRY" = false ]; then
               # Sign jobs are named "sign <tag> <sha256 of the input>"; one that failed or was rejected is not queued again by a tick.
               gh api "repos/$GITHUB_REPOSITORY/actions/workflows/sign-macos.yml/runs?status=completed&per_page=30" \
@@ -240,32 +328,11 @@ jobs:
                     --jq '.jobs[] | select(.conclusion == "failure" or .conclusion == "cancelled" or .conclusion == "timed_out") | .name | select(startswith("sign "))' 2>/dev/null || true
                 done | sed 's/^sign //' > "$work/failed" || true
             fi
-            now=$(date +%s)
-            while read -r t upd dig <&3; do
+            while read -r t <&3; do
               [[ "$t" =~ $tag_re ]] || { echo "skip $t: not a plain version tag"; continue; }
-              up_s=$(jq -rn --arg p "$upd" '$p | fromdateiso8601') || { echo "skip $t: bad upload time $upd"; continue; }
-              if [ $((now - up_s)) -gt $((window * 86400)) ]; then
-                echo "skip $t: $IN_ASSET was uploaded more than $window days ago, so the upstream artifacts have expired"; continue
-              fi
-              SIGNED_SHA=""
-              if [ "$DRY" = false ]; then
-                if ! rel=$(gh release view "$t" --repo "$GITHUB_REPOSITORY" --json assets,body 2>&1); then
-                  case "$rel" in
-                    *"release not found"*) rel="";;
-                    *) echo "::warning::release $t: cannot read this fork's release, skipping it this tick: $rel"; continue;;
-                  esac
-                fi
-                if [ -n "$rel" ] && [ "$(jq -r '[.assets[].name] | index(env.OUT_ASSET) != null' <<<"$rel")" = true ]; then
-                  # The release records the input's hash in its notes; a new upload of the pirates64 zip is signed again.
-                  SIGNED_SHA=$(jq -r '.body' <<<"$rel" | sed -n 's/^- Input: .*SHA-256 `\([0-9a-f]\{64\}\)`.*/\1/p' | head -1)
-                  [ -n "$SIGNED_SHA" ] || { echo "skip $t: already signed (no input hash recorded)"; continue; }
-                  [ "$dig" != "$SIGNED_SHA" ] || { echo "skip $t: already signed from this zip"; continue; }
-                fi
-              fi
-              rc=0; try_tag "$t" "$upd" || rc=$?
+              rc=0; try_tag "$t" || rc=$?
               case "$rc" in
-                0) source=asset; break;;
-                1) echo "::warning::release $t: no Pannoniae/pirates release.yml run (created in the $window days before $upd, macOS job succeeded, macos artifact unexpired, at most $max_runs examined, at most $max_dl downloads per tick) built this $IN_ASSET; not signing it";;
+                0) break;;
                 4) echo "::warning::release $t: the zip does not pass the bundle check; not signing it";;
                 *) ;;
               esac
@@ -273,13 +340,15 @@ jobs:
             [ -n "$TAG" ] || none "nothing to sign"
           fi
 
-          echo "tag=$TAG run=$RUN head=$HEAD sha256=${SHA:-none} source=$source dry=$DRY"
+          echo "tag=$TAG run=$RUN head=$HEAD sha256=${SHA:-none} source=$SOURCE dry=$DRY"
           out todo true
           out tag "$TAG"
           out run_id "$RUN"
           out head_sha "$HEAD"
           out sha256 "$SHA"
-          out source "$source"
+          out source "$SOURCE"
+          out rel_id "$REL_ID"
+          out rel_sha "$REL_SHA"
           out test "$TESTREL"
 
   sign:
@@ -294,13 +363,15 @@ jobs:
       group: sign-macos-${{ needs.detect.outputs.tag }}
       cancel-in-progress: false
     permissions:
-      contents: write
+      contents: write     # only test mode uses it (a prerelease on this fork); the pirates64 upload uses PIRATES64_TOKEN
     env:
       TAG: ${{ needs.detect.outputs.tag }}
       RUN_ID: ${{ needs.detect.outputs.run_id }}
       HEAD_SHA: ${{ needs.detect.outputs.head_sha }}
       WANT_SHA: ${{ needs.detect.outputs.sha256 }}
       SOURCE: ${{ needs.detect.outputs.source }}
+      REL_ID: ${{ needs.detect.outputs.rel_id }}
+      REL_SHA: ${{ needs.detect.outputs.rel_sha }}
       # TEST MODE: manual end-to-end check (see README)
       TESTREL: ${{ needs.detect.outputs.test }}
       # END TEST MODE
@@ -308,6 +379,19 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
+      # Before anything is signed or notarized: the upload needs the token, and a missing or too weak one must not waste a notarization.
+      # PIRATES64_TOKEN is used by this step and by "Attach to the pirates64 release" only.
+      - name: Check the upload token
+        if: needs.detect.outputs.test != 'true'
+        env:
+          GH_TOKEN: ${{ secrets.PIRATES64_TOKEN }}
+        run: |
+          set -euo pipefail
+          [ -n "$GH_TOKEN" ] || { echo "::error::the PIRATES64_TOKEN secret of the signing environment is not set (a classic personal access token with the public_repo scope: gh secret set PIRATES64_TOKEN --env signing -R $GITHUB_REPOSITORY)"; exit 1; }
+          can=$(gh api "repos/$PIRATES64" --jq .permissions.push 2>/dev/null) || { echo "::error::PIRATES64_TOKEN cannot read $PIRATES64 (expired or revoked?)"; exit 1; }
+          [ "$can" = true ] || { echo "::error::PIRATES64_TOKEN has no write access to $PIRATES64 (the account must be a collaborator, and the classic token needs public_repo)"; exit 1; }
+          echo "PIRATES64_TOKEN is set and can write to $PIRATES64"
 
       - name: Download the input
         id: fetch
@@ -323,6 +407,14 @@ jobs:
             gh release download "$TAG" --repo "$PIRATES64" -p "$IN_ASSET" -D "$RUNNER_TEMP/in"
             have=$(shasum -a 256 "$RUNNER_TEMP/in/$IN_ASSET" | cut -d' ' -f1)
             [ "$have" = "$WANT_SHA" ] || { echo "::error::the release asset changed since detect: $have, not $WANT_SHA"; exit 1; }
+          elif [ "$SOURCE" = run ]; then
+            # The macos artifact of the release.yml run of the upstream tag v<tag> (the release has no unsigned zip). It must
+            # still be what detect hashed.
+            [[ "$WANT_SHA" =~ ^[0-9a-f]{64}$ ]] || { echo "::error::detect gave no valid SHA-256"; exit 1; }
+            [[ "$TAG" =~ ^[0-9]+(\.[0-9]+)*$ ]] || { echo "::error::the tag is not a plain version"; exit 1; }
+            gh run download "$RUN_ID" --repo "$UPSTREAM" -n macos -D "$RUNNER_TEMP/in" || { echo "::error::the macos artifact of run $RUN_ID cannot be downloaded (expired while waiting for approval? approve within 14 days of the run, or start it again)"; exit 1; }
+            have=$(shasum -a 256 "$RUNNER_TEMP/in/$IN_ASSET" | cut -d' ' -f1)
+            [ "$have" = "$WANT_SHA" ] || { echo "::error::the artifact changed since detect: $have, not $WANT_SHA"; exit 1; }
           else
             # TEST MODE: manual end-to-end check (see README)
             [ "$TESTREL" = true ] && [ "$SOURCE" = artifact ] || { echo "::error::unexpected input source $SOURCE"; exit 1; }
@@ -444,37 +536,20 @@ jobs:
           echo "TeamIdentifier matches the pin"
           rm -rf "$chk"
 
-      - name: Publish the release
+      # Test mode: a prerelease on this fork, nothing on pirates64.
+      - name: Publish the test prerelease
+        if: needs.detect.outputs.test == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           IN_SHA: ${{ steps.fetch.outputs.sha }}
-          ZERO: ${{ steps.pre.outputs.zero }}
         run: |
           set -euo pipefail
           cd "$RUNNER_TEMP/out"
           shasum -a 256 "$OUT_ASSET" > SHA256SUMS.txt
           out_sha=$(cut -d' ' -f1 SHA256SUMS.txt)
-          pirates64_url="https://github.com/$PIRATES64/releases/tag/$TAG"
-          run_url="https://github.com/$UPSTREAM/actions/runs/$RUN_ID"
-          commit_url="https://github.com/$UPSTREAM/commit/$HEAD_SHA"
+          # A prerelease on a signing-test-<run_id> tag, never a release tag: detection ignores it.
+          case "$TAG" in signing-test-[0-9]*) ;; *) echo "::error::test mode refuses the tag $TAG"; exit 1;; esac
           cat > notes.md <<NOTES
-          Pirates64 $TAG for macOS, re-signed with a Developer ID, notarized and stapled. Only the code signatures changed; the contents are the upstream build's.
-
-          - Source release: $pirates64_url
-          - Built by: $run_url, from the commit $commit_url (that run's "macos" artifact holds a zip byte-identical to the release's)
-          - Input: $IN_ASSET, SHA-256 \`$IN_SHA\`
-          - Output: $OUT_ASSET, SHA-256 \`$out_sha\`
-          NOTES
-          if [ "${ZERO:-}" = true ]; then
-            printf '%s\n' "- Version: the bundle's CFBundleShortVersionString is 0.0.0, not $TAG, because upstream's manual release.yml runs do not pass the version. Accepted until they do." >> notes.md
-          else
-            printf '%s\n' "- Version: the bundle's CFBundleShortVersionString equals the tag." >> notes.md
-          fi
-          # TEST MODE: manual end-to-end check (see README)
-          if [ "$TESTREL" = true ]; then
-            # A prerelease on a signing-test-<run_id> tag, never a v* tag: detection ignores it.
-            case "$TAG" in signing-test-[0-9]*) ;; *) echo "::error::test mode refuses the tag $TAG"; exit 1;; esac
-            cat > notes.md <<NOTES
           THIS IS A TEST. Not a release. Delete me.
 
           Signing test of upstream run https://github.com/$UPSTREAM/actions/runs/$RUN_ID (a non-tag run). Only the code signatures changed.
@@ -482,25 +557,74 @@ jobs:
           - Input: the "macos" artifact of that run, SHA-256 \`$IN_SHA\`
           - Output: $OUT_ASSET, SHA-256 \`$out_sha\`
           NOTES
-            if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-              gh release upload "$TAG" "$OUT_ASSET" SHA256SUMS.txt --clobber --repo "$GITHUB_REPOSITORY"
-              gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --notes-file notes.md
-            else
-              gh release create "$TAG" "$OUT_ASSET" SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --target signing --prerelease \
-                --title "TEST ONLY — delete me (signing test of upstream run $RUN_ID)" --notes-file notes.md
-            fi
-            exit 0
-          fi
-          # END TEST MODE
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            [ "$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft)" = false ] || { echo "::error::the release $TAG on this fork is a draft; not uploading into it"; exit 1; }
             gh release upload "$TAG" "$OUT_ASSET" SHA256SUMS.txt --clobber --repo "$GITHUB_REPOSITORY"
-            # The notes carry the input and output hashes: refresh them with the new asset.
             gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --notes-file notes.md
           else
-            gh release create "$TAG" "$OUT_ASSET" SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --target signing \
-              --title "Pirates64 $TAG (macOS, Developer ID signed)" --notes-file notes.md
+            gh release create "$TAG" "$OUT_ASSET" SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --target signing --prerelease \
+              --title "TEST ONLY - delete me (signing test of upstream run $RUN_ID)" --notes-file notes.md
           fi
+
+      # The normal path: attach the signed zip and its checksum to the pirates64 release. Nothing else of the release is touched
+      # (not its title, notes, tag, draft or latest flags, nor any other asset).
+      - name: Attach to the pirates64 release
+        if: needs.detect.outputs.test != 'true'
+        env:
+          GH_TOKEN: ${{ secrets.PIRATES64_TOKEN }}
+          IN_SHA: ${{ steps.fetch.outputs.sha }}
+        run: |
+          set -euo pipefail
+          # Everything detect saw must still hold: the release exists, is published, and its tag (here and upstream) is on the same commits.
+          rel=$(gh api "repos/$PIRATES64/releases/tags/$TAG") || { echo "::error::the release $TAG of $PIRATES64 is gone or a draft now"; exit 1; }
+          [ "$(jq -r '.id' <<<"$rel")" = "$REL_ID" ] || { echo "::error::the release $TAG was replaced since detect"; exit 1; }
+          [ "$(jq -r '.draft == false and .prerelease == false' <<<"$rel")" = true ] || { echo "::error::the release $TAG is a draft or a prerelease now"; exit 1; }
+          tag_commit() {   # as detect's: an annotated tag is followed once
+            local o t x
+            o=$(gh api "repos/$1/git/ref/tags/$2" --jq '"\(.object.type) \(.object.sha)"' 2>/dev/null) || return 0
+            read -r t x <<<"$o"
+            if [ "$t" = tag ]; then x=$(gh api "repos/$1/git/tags/$x" --jq .object.sha); fi
+            printf '%s\n' "$x"
+          }
+          now=$(tag_commit "$PIRATES64" "$TAG")
+          [ "$now" = "$REL_SHA" ] || { echo "::error::the tag $TAG of $PIRATES64 moved since detect: ${now:-none}, not $REL_SHA"; exit 1; }
+          # A run-sourced input is pinned to the upstream tag's commit; an unsigned zip's provenance is the byte match instead.
+          if [ "$SOURCE" = run ]; then
+            us=$(tag_commit "$UPSTREAM" "v$TAG")
+            [ "$us" = "$HEAD_SHA" ] || { echo "::error::the upstream tag v$TAG moved since detect: ${us:-none}, not $HEAD_SHA"; exit 1; }
+          fi
+          # The asset state: replacing is allowed only for the unsigned zip detect hashed, or for our own signed zip (manual re-sign).
+          have_zip=$(jq -r '[.assets[] | select(.name == env.IN_ASSET)] | length' <<<"$rel")
+          have_sum=$(jq -r '[.assets[] | select(.name == env.SUM_ASSET)] | length' <<<"$rel")
+          clobber=()
+          if [ "$have_zip" != 0 ]; then
+            cur=$(gh release download "$TAG" --repo "$PIRATES64" -p "$IN_ASSET" -O - | shasum -a 256 | cut -d' ' -f1)
+            if [ "$SOURCE" = asset ] && [ "$cur" = "$WANT_SHA" ]; then
+              echo "::notice::replacing the release's unsigned $IN_ASSET (sha256 $cur, built by run $RUN_ID) with the signed one, after all verification passed"
+            elif [ "$have_sum" != 0 ] && [ "$cur" = "$(gh release download "$TAG" --repo "$PIRATES64" -p "$SUM_ASSET" -O - | awk 'NR == 1 {print $1}')" ]; then
+              echo "::notice::replacing our earlier signed $IN_ASSET (sha256 $cur) with a new one"
+            else
+              echo "::error::the release's $IN_ASSET (sha256 $cur) is neither the unsigned zip detect saw nor our earlier signed zip; not replacing it"; exit 1
+            fi
+            clobber=(--clobber)
+          elif [ "$have_sum" != 0 ]; then
+            clobber=(--clobber)
+          fi
+          up="$RUNNER_TEMP/up"
+          mkdir -p "$up"
+          cp "$RUNNER_TEMP/out/$OUT_ASSET" "$up/$IN_ASSET"
+          (cd "$up" && shasum -a 256 "$IN_ASSET" > "$SUM_ASSET")
+          out_sha=$(cut -d' ' -f1 "$up/$SUM_ASSET")
+          # The checksum goes first: a failure after it leaves a release that is read as "not signed" (the checksum disagrees with the
+          # zip, or there is no zip), which the next tick repairs; the other order could leave a signed zip that looks unsigned.
+          # Without clobber, gh refuses an asset that already exists.
+          gh release upload "$TAG" "$up/$SUM_ASSET" --repo "$PIRATES64" "${clobber[@]+"${clobber[@]}"}"
+          gh release upload "$TAG" "$up/$IN_ASSET" --repo "$PIRATES64" "${clobber[@]+"${clobber[@]}"}"
+          # Read it back.
+          mkdir -p "$up/check"
+          gh release download "$TAG" --repo "$PIRATES64" -p "$IN_ASSET" -p "$SUM_ASSET" -D "$up/check"
+          [ "$(shasum -a 256 "$up/check/$IN_ASSET" | cut -d' ' -f1)" = "$out_sha" ] || { echo "::error::the uploaded $IN_ASSET does not read back with sha256 $out_sha"; exit 1; }
+          (cd "$up/check" && shasum -a 256 -c "$SUM_ASSET")
+          echo "attached $IN_ASSET (sha256 $out_sha) and $SUM_ASSET to https://github.com/$PIRATES64/releases/tag/$TAG"
 
       - name: Clean up the keychain and key files
         if: always()
@@ -541,6 +665,11 @@ jobs:
           if [ "$SOURCE" = artifact ]; then
             # A dry run on a bare run id: no pirates64 release, no provenance check.
             gh run download "$RUN_ID" --repo "$UPSTREAM" -n macos -D "$RUNNER_TEMP/in"
+          elif [ "$SOURCE" = run ]; then
+            [[ "$WANT_SHA" =~ ^[0-9a-f]{64}$ ]] || { echo "::error::detect gave no valid SHA-256"; exit 1; }
+            gh run download "$RUN_ID" --repo "$UPSTREAM" -n macos -D "$RUNNER_TEMP/in"
+            have=$(shasum -a 256 "$RUNNER_TEMP/in/$IN_ASSET" | cut -d' ' -f1)
+            [ "$have" = "$WANT_SHA" ] || { echo "::error::the artifact changed since detect: $have, not $WANT_SHA"; exit 1; }
           else
             [[ "$WANT_SHA" =~ ^[0-9a-f]{64}$ ]] || { echo "::error::detect gave no valid SHA-256"; exit 1; }
             gh release download "$TAG" --repo "$PIRATES64" -p "$IN_ASSET" -D "$RUNNER_TEMP/in"
