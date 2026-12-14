@@ -86,8 +86,7 @@ Do not add entitlements that the failure does not show. The notarize and staple 
 
 ## Extras release
 
-An unofficial macOS build next to each plain signed release: **the exact upstream source commit of the release, plus the fork branches listed in
-`extras.txt` merged in.** It is for players who want those extras; everyone else uses the plain signed release. The release is titled
+An unofficial macOS build next to each plain signed release: **the exact upstream source commit of the release, plus the fork's pre-merged `extras` branch merged in.** It is for players who want those extras; everyone else uses the plain signed release. The release is titled
 "Pirates64 <version> + extras (unofficial: upstream <version> plus features not in upstream)", tagged `<version>-extras` on this fork, and its notes
 open with "What this build is": "An **unofficial** macOS build from the <owner> fork, **not an upstream release**: upstream's <version> release (source commit ...)
 with these extras merged in", then each extra in plain words, grouped as "Not in upstream (rejected, or fork only)" and "Pending upstream review (will
@@ -114,17 +113,25 @@ publishes. `PiratesBuild` is added before signing: changing Info.plist breaks th
 signature does not verify, so the build job seals the bundle again ad hoc (`codesign --force --timestamp=none -s -`, the same call the build's install step
 makes for the bundle; the nested libraries keep their signatures) and `resign.sh` then re-signs everything. `resign.sh` is unchanged.
 
-**extras.txt.** One fork branch per line, in merge order: `<branch> [#<upstream PR>] <what it is in plain words>` (the text goes into the notes). A branch
-whose PR is merged upstream, or whose commits the release (with the branches before it) already contains, is skipped and logged in the notes. A branch
-without a PR number (`extras-version-label`, `high-res-assets`) is never skipped as merged. Changing the list does not rebuild anything by itself.
+**The `extras` branch and extras.txt.** The extras conflict with each other, so they are pre-merged by hand into one fork branch, `extras`
+(upstream `main` plus every extra, conflicts resolved, merges GPG-signed). CI merges only that branch: one `git merge --no-ff` into the release commit.
+`extras.txt` says what `extras` contains, as metadata for the notes and the `PiratesBuild` label, not as merge targets: the first line `merge: extras`,
+then one `includes: <branch> [#<upstream PR>] <what it is in plain words>` line per extra. For each included branch the build records its commit on the fork
+and requires it to be an ancestor of `extras`; if it is not, the build fails with "extras is behind <branch>" (merge the branch into `extras` and push). An included
+branch whose upstream PR is merged is listed under "Already in upstream" in the notes (its PR link), one whose commits the release already holds likewise; a
+branch without a PR number is never treated as merged upstream. Changing the list does not rebuild anything by itself.
 
-**Conflicts.** `git merge --no-ff` per branch on the release commit. If one conflicts, the job fails, nothing is published, and an issue "Extras build
-blocked: <version>" is opened (or commented on) **on this fork** naming the tag, the branch and the conflicting files. Fix the branch (or edit
-`extras.txt`), close the issue, start the workflow by hand. The fork needs Issues enabled (forks start with them off). A run where every branch is
-skipped fails with "nothing to merge" and builds nothing.
+Maintaining `extras`: when upstream moves (a new release commit, or `main` changes), merge upstream `main` into `extras`, resolve, push. When an
+extra's branch changes, or a new extra is added, merge that branch into `extras`, resolve, push, and add or keep its `includes:` line in extras.txt on `signing`.
+Retire an extra by removing its line once upstream has it (the merge into `extras` stays; it is a no-op then).
 
-**Tags.** `<version>-extras`; if it exists (a rebuild), `-extras.2`, `-extras.3` and so on. `gh workflow run extras-macos.yml --repo <you>/pirates --ref signing -f tag=1.2.4`
-forces a build (always a new tag). Merge commits are build-only and not pushed as branches; only the tag is pushed, and no tag is left behind if the release
+**Conflicts.** If merging `extras` into the release commit conflicts, the job fails, nothing is published, and an issue "Extras build blocked: <version>" is
+opened (or commented on) **on this fork** naming the tag, the branch and the conflicting files. It means `extras` needs `main` (or that release commit) merged
+into it. Fix `extras`, close the issue, start the workflow by hand. The fork needs Issues enabled (forks start with them off). A run where `extras` adds nothing
+to the release commit fails with an error and builds nothing.
+
+**Tags.** `<version>-extras`; if it exists (a rebuild, for example after `extras` changed), `-extras.2`, `-extras.3` and so on. `gh workflow run extras-macos.yml --repo <you>/pirates --ref signing -f tag=1.2.4`
+forces a build (always a new tag). The merge commit is build-only and not pushed as a branch; only the tag is pushed, and no tag is left behind if the release
 cannot be made.
 
 **GPG.** The merge commit that the tag points at is made by CI and is **unsigned** (GitHub shows it as "Unverified"), and the notes and this README say so.
@@ -138,8 +145,7 @@ message are fixed by the plan, and the sign job replays the merge and requires t
 and the issue: ad hoc identity, no notarization, no environment, no secrets; the zip is the workflow artifact `dry-run-extras-adhoc-signed` for 3 days. If the
 fork has no signed release of the version yet, add `-f commit=<upstream commit>`.
 
-Limits: the merge uses the release commit, not `main`; a branch written against a newer `main` can conflict there (a trial merge against `main` of the four
-branches conflicted in `macos/README.md` and `src/menu/OptionsMenu.cpp` for `macos-headphone-audio`). Pushing the tag may be refused if the push brings
+Limits: the merge uses the release commit, not `main`; if `extras` was made on a newer `main`, the release commit is older and the merge can still conflict. Pushing the tag may be refused if the push brings
 workflow-file changes the fork does not have (`GITHUB_TOKEN` has no `workflows` permission): keep the fork's `main` in step with upstream.
 
 ## One-time setup

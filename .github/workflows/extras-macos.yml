@@ -1,7 +1,7 @@
 name: extras-macos
 
 # Builds an "extras" macOS release of this fork: the exact Pannoniae/pirates source commit of a release that sign-macos.yml has
-# signed, plus the fork branches listed in extras.txt merged in. Developer ID signed and notarized with the same secrets as
+# signed, plus the fork's pre-merged `extras` branch (named in extras.txt) merged in. Developer ID signed and notarized with the same secrets as
 # sign-macos.yml, published on this fork as <version>-extras. See README.md on this branch ("Extras release").
 # Schedules run only from the default branch, so this branch must be the fork's default branch.
 
@@ -282,7 +282,7 @@ jobs:
           branch=$(head -1 report/conflict.txt)
           title="Extras build blocked: $TAG"
           {
-            echo "The extras build for upstream release $TAG ($EXTRAS_TAG) did not run: merging \`$branch\` into the release commit [$COMMIT](https://github.com/$UPSTREAM/commit/$COMMIT) conflicts."
+            echo "The extras build for upstream release $TAG ($EXTRAS_TAG) did not run: merging the fork's \`$branch\` branch into the release commit [$COMMIT](https://github.com/$UPSTREAM/commit/$COMMIT) conflicts."
             echo
             echo "Conflicting files:"
             echo
@@ -292,7 +292,7 @@ jobs:
             echo
             echo "Run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
             echo
-            echo "Nothing was published and no tag was made. Update \`$branch\` (or edit extras.txt on the signing branch), then start the workflow by hand: Actions, extras-macos, tag=$TAG. Ticks do not retry a blocked version while this issue is open. Close it when fixed."
+            echo "Nothing was published and no tag was made. \`$branch\` needs upstream's main (or the release commit) merged into it, with the conflicts resolved; push it, then start the workflow by hand: Actions, extras-macos, tag=$TAG. Ticks do not retry a blocked version while this issue is open. Close it when fixed."
           } > body.md
           n=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --limit 100 --json number,title --jq ".[] | select(.title == \"$title\") | .number" | head -1)
           if [ -n "$n" ]; then

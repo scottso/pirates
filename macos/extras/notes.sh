@@ -18,7 +18,7 @@ echo
 group() {
   local status b sha pr state comment st n=0 line
   while IFS=$'\t' read -r status b sha pr state comment; do
-    [ "$status" = merged ] || continue
+    [ "$status" = included ] || continue
     if [ "$2" = pending ]; then [ "$state" = open ] || continue; else [ "$state" != open ] || continue; fi
     case "$state" in
       open)   st="[PR #$pr](https://github.com/$UPSTREAM/pull/$pr)";;
@@ -34,18 +34,18 @@ group() {
 }
 group "Not in upstream (rejected, or fork only):" other
 group "Pending upstream review (will drop out of extras if merged):" pending
-skipped=$(awk -F'\t' '$1 != "merged" {print}' "$REPORT/report.tsv")
+skipped=$(awk -F'\t' '$1 == "in-upstream" || $1 == "in-release" {print}' "$REPORT/report.tsv")
 if [ -n "$skipped" ]; then
-  echo "Left out, because upstream or this build already has them:"
+  echo "Already in upstream, so not extras any more:"
   echo
   while IFS=$'\t' read -r status b sha pr state comment; do
     case "$status" in
-      skipped-pr-merged) echo "- \`$b\`: its [PR #$pr](https://github.com/$UPSTREAM/pull/$pr) is merged upstream.";;
-      *)                 echo "- \`$b\`: the release (with the branches before it) already contains its commits.";;
+      in-upstream) echo "- \`$b\`: its [PR #$pr](https://github.com/$UPSTREAM/pull/$pr) is merged upstream.";;
+      *)           echo "- \`$b\`: the release already contains its commits.";;
     esac
   done <<<"$skipped"
 else
-  echo "Nothing was left out."
+  echo "Nothing the fork's \`extras\` branch includes is in upstream yet."
 fi
 echo
 echo "Who it is for: players who want these extras. Everyone else should use the [plain signed release]($PLAIN_URL)."
@@ -59,7 +59,11 @@ echo
 echo "## Technical details"
 echo
 echo "- Contents: $EXTRAS_TAG ($label)"
+if [ -f "$REPORT/plan.tsv" ]; then
+  read -r mb msha < <(awk -F'\t' '$1=="merge"{print $2, $3}' "$REPORT/plan.tsv")
+  echo "- Merged: the fork's \`$mb\` branch at [\`${msha:0:7}\`]($fork_url/commit/$msha), which already holds the extras above with their conflicts resolved"
+fi
 echo "- Signing: $SIGN_LINE"
 echo "- $ZIP_NAME, SHA-256 \`$ZIP_SHA\`"
-echo "- Source: tag \`$EXTRAS_TAG\` on this fork, commit \`$HEAD_SHA\`. That is a merge commit made by CI in [this run](${WORKFLOW_URL:-https://github.com/$FORK/actions}): it is **not GPG-signed** and GitHub shows it as unverified. The upstream commit and the extras branches' own commits are unchanged."
+echo "- Source: tag \`$EXTRAS_TAG\` on this fork, commit \`$HEAD_SHA\`. That is a merge commit made by CI in [this run](${WORKFLOW_URL:-https://github.com/$FORK/actions}): it is **not GPG-signed** and GitHub shows it as unverified. The upstream commit and the `extras` branch's own commits are unchanged."
 echo "- Apart from the code signing and the \`PiratesBuild\` key, it is a build of exactly that source."
