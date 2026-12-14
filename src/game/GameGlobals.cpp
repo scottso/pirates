@@ -483,6 +483,9 @@ String g_emptyString;
 String g_numberText;
 NiTArray<AssetIndex*>* g_pAssetIndexes;
 AssetIndex* g_pBaseAssetIndex;
+#ifdef PIRATES_MODERN
+AssetMap* g_pHighResAssetIndex;
+#endif
 LONG g_openAssetStreams;
 bool g_assetsByPath;
 NiTArray<StringTable*>* g_openStringTables;

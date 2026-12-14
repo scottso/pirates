@@ -14,6 +14,7 @@
 #include "audio/AudioSystem.h"
 #include "audio/GameAudio.h"
 #include "core/Angles.h"
+#include "core/AssetIndex.h"
 #include "core/String.h"
 #include "core/TextFormat.h"
 #include "core/TextWrap.h"
@@ -181,6 +182,8 @@ static __forceinline bool IsOptionRowShown(int row)
 #ifdef PIRATES_MODERN
     case OPT_Monitor:
         return s_monitorCount > 1;
+    case OPT_HighResAssets:
+        return HasHighResAssets();
     case OPT_ControllerLayout:
     case OPT_DeadZone:
     case OPT_DeadZoneShape:
@@ -472,6 +475,9 @@ void SetOptionLabel(int row)
         break;
     case OPT_FieldOfView:
         g_textFormatter.SetText("Field of View");
+        break;
+    case OPT_HighResAssets:
+        g_textFormatter.SetText("High Res Textures");
         break;
 #else
     case OPT_TrilinearFiltering:
@@ -969,6 +975,10 @@ void ShowOptionRows(int first, int last, int centreX, NiPointer<FxWidget>* widge
         case OPT_VSync:
             widgets[row] = AddOptionCheckBox("VSyncCheckbox", "CheckBox24_24.kfm", OPT_VSync, g_bVsync, x, y + 4.0f);
             break;
+        case OPT_HighResAssets:
+            widgets[row] = AddOptionCheckBox("HighResAssetsCheckbox", "CheckBox24_24.kfm", OPT_HighResAssets,
+                                             g_bHighResAssets, x, y + 4.0f);
+            break;
         case OPT_DeadZone:
             widgets[row] = AddOptionSlider("DeadZoneSlider", "ScrollThumb.kfm", OPT_DeadZone, x, y, 118.75f,
                                            (int)(GAMEPAD_DEAD_ZONE_MAX / s_deadZoneStepSize + 0.5f));
@@ -1131,6 +1141,9 @@ void ApplyOptionRows(int first, int last, NiPointer<FxWidget>* widgets)
             break;
         case OPT_VSync:
             checkBox->SetChecked(g_bVsync);
+            break;
+        case OPT_HighResAssets:
+            checkBox->SetChecked(g_bHighResAssets);
             break;
         case OPT_DeadZone: {
             // The slider moved: its step, at once. Otherwise follow the setting when the shape's change moved it.
@@ -1800,6 +1813,19 @@ void RunOptionsPage(bool filesEnabled)
             // A device reset, at once; written to Config.ini when the page closes.
             SetVsync(!g_bVsync);
             QueuePlaySound2D(S2D_Generic_IFCheckBoxClick, -1, -1, -1, NULL, -1.0f, -1);
+            break;
+        case INPUT_KEY_REGION + OPT_HighResAssets:
+            // The textures are cached as they load and the folder is mounted at start-up, so the next start; written
+            // to Config.ini when the page closes.
+            PlayMenuSound(MNS_CheckBoxClick);
+            g_textFormatter.SetText("You must restart the game for this\nsetting to take full effect.\n");
+            WordWrap(48, 0);
+            SetPauseMenuWidgetsHidden(g_pPauseMenu, true);
+            g_clickRegionCount = 0;
+            ShowMessageBox(g_hudWidth / 4 + 16, g_hudHeight / 4 + 1, "pauseMenuBG.dds", 0, MESSAGE_BOX_NO_TIMEOUT,
+                           NULL, NULL, -1, 0, 0);
+            g_bHighResAssets = !g_bHighResAssets;
+            SetPauseMenuWidgetsHidden(g_pPauseMenu, false);
             break;
         case INPUT_KEY_REGION + OPT_FrameRateLimit: {
             // One limit per line; the one taken applies at once and is written to Config.ini when the page closes.

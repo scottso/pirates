@@ -251,6 +251,12 @@ static const char* const CONFIG_HUD_ANCHOR = "HudAnchor";
 // Cross-fades where the original cuts between town scenes, in [Modern]: render/TimedEffects.h's g_bSceneFades (1 on,
 // 0 the original's cuts).
 static const char* const CONFIG_SCENE_FADES = "SceneFades";
+// Denser world textures from the High Res Assets folder, in [Modern]: core/AssetIndex.h's g_bHighResAssets (1 on,
+// 0 the original's textures); /HIGHRES turns it on for one run.
+static const char* const CONFIG_HIGH_RES_ASSETS = "HighResAssets";
+#ifdef PIRATES_MODERN
+static bool s_bHighResForced;  // /HIGHRES: on for this run, not written to the file
+#endif
 // Texture filtering, in [Modern]: render/Renderer.h's eTextureFiltering (0 bilinear, 1 trilinear, 2 / 4 / 8 / 16
 // anisotropic). It takes over from TrilinearFiltering, which is still written to agree with it (0 for bilinear only).
 // A file without it gets anisotropic 16x, whatever TrilinearFiltering says.
@@ -884,6 +890,11 @@ static void LoadModernOptions(IniFile* ini, const String& path) {
     } else {
         missing = true;
     }
+    if (ini->GetInt(CONFIG_HIGH_RES_ASSETS, &value)) {
+        g_bHighResAssets = value != 0;
+    } else {
+        missing = true;
+    }
     // Applied once the renderer is made (InitEngine).
     if (ini->GetInt(CONFIG_TEXTURE_FILTERING, &value)) {
         g_textureFiltering = ToTextureFiltering(value);
@@ -1018,6 +1029,7 @@ static void WriteModernOptions(IniFile* ini) {
     WriteConfigInt(ini, CONFIG_MONITOR, g_monitorSetting);
     WriteConfigBool(ini, CONFIG_HUD_ANCHOR, g_bHudAnchor);
     WriteConfigBool(ini, CONFIG_SCENE_FADES, g_bSceneFades);
+    WriteConfigBool(ini, CONFIG_HIGH_RES_ASSETS, g_bHighResAssets);
     WriteConfigInt(ini, CONFIG_TEXTURE_FILTERING, g_textureFiltering);
     WriteConfigBool(ini, CONFIG_VSYNC, g_bVsync);
     WriteConfigInt(ini, CONFIG_FRAME_RATE_LIMIT, g_frameRateLimit);
@@ -1224,6 +1236,16 @@ bool InitEngine(HWND hWnd, int width, int height, bool fullscreen, bool lockable
     if (DoesPathExist((GetUserGameDirectory() + "custom").m_chars)) {
         MountAssetIndex((GetUserGameDirectory() + "custom").m_chars, NULL);
     }
+#ifdef PIRATES_MODERN
+    if (g_bHighResAssets || s_bHighResForced) {
+        if (DoesPathExist("High Res Assets")) {
+            MountHighResAssets("High Res Assets");
+        } else {
+            OutputMainRemarksF(RL_Warning,
+                               "High Res Assets: the High Res Assets folder is missing; using the normal textures");
+        }
+    }
+#endif
     OutputMainRemarksF(RL_Info, "FPU is %s precision", (_control87(0, 0) & _MCW_PC) == _PC_24 ? "SINGLE" : "DOUBLE");
     LoadShaderLibrary("assets/shaders/lib", "assets/shaders/fx/", "NiD3DXEffectShaderLib.nl9");
     LoadShaderLibrary("assets/shaders/lib", "assets/shaders/fx/", "NSBShaderLib.nl9");
@@ -1749,6 +1771,9 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
                        s_bConfigCreated ? ", new" : "");
 #endif
     g_bSafeMode = strstr(lpCmdLine, "/SAFEMODE") != NULL;
+#ifdef PIRATES_MODERN
+    s_bHighResForced = strstr(lpCmdLine, "/HIGHRES") != NULL;
+#endif
     if (g_bSafeMode) {
         g_windowWidth = DEFAULT_WINDOW_WIDTH;
         g_frustumWindowWidth = DEFAULT_WINDOW_WIDTH;

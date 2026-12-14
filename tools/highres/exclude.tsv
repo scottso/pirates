@@ -1,0 +1,51 @@
+# pattern	reason
+# Glob patterns (fnmatch, case-insensitive) on the texture's file name. data = images the game reads as data or sizes
+# its layout from; ui = interface art and fonts, which are laid out from the texture's real pixel size.
+caribbeanmap*	data: map screen BMPs (read as pixels)
+*_h.bmp	data: terrain height maps
+*_t.bmp	data: terrain tile maps
+*_c?.bmp	data: terrain coast, cell and blend maps
+*_l.bmp	data: terrain lookup maps
+*_n.tga	data: terrain normal maps
+*_b.tga	data: terrain blend maps
+wake*func.bmp	data: wake lookup tables
+watersparkle*.bmp	data: water sparkle lookup tables
+skydome_*	data: sky dome colour ramps
+keypad_*	ui: sailing keypad icons
+tbb*	ui: toolbar buttons
+titlescreen*	ui: title screen
+texthighlightbar*	ui: text highlight bar
+tornpaper*	ui: torn paper
+mapedgemask*	ui: map edge mask
+pausemenubg*	ui: pause menu background
+pausebuttons*	ui: pause buttons
+scrollbar*	ui: scroll bar art
+radio button*	ui: radio buttons
+*_icon.dds	ui: icons
+*_icon.tga	ui: icons
+*_128.*	ui: portraits and icons
+*_256.*	ui: portraits and icons
+*_512.*	ui: portraits and icons
+portrait_*	ui: portraits
+pedia*	ui: pedia
+keypad*	ui: keypad
+button_*	ui: buttons
+signup_*	ui: sign-up screens
+hall_*	ui: hall of fame
+top10_*	ui: top ten
+upgrade_*	ui: upgrade icons
+treasure_map_icon_*	ui: treasure map icons
+townicon*	ui: town icons
+crewcount_*	ui: crew count
+retired_pc_*	ui: retirement
+intro_s*	ui: intro quads
+spec_*	ui: specialty icons
+smallmap_*	ui: small maps
+flag_english.dds	ui: full-nation flags
+flag_dutch.dds	ui: full-nation flags
+flag_french.dds	ui: full-nation flags
+flag_spanish.dds	ui: full-nation flags
+flag_pirate.dds	ui: full-nation flags
+flag_indian.dds	ui: full-nation flags
+flag_mission.dds	ui: full-nation flags
+wake3unique.dds	data: wake texture (wake.ini WakeTexture)

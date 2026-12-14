@@ -8,6 +8,8 @@ __pycache__/
 # tools/fpk/unfpk.py reads, unpacked/ that it writes). Anyone's own install has it; it is not ours to publish.
 /Assets/
 /unpacked/
+# Optional 4x textures built by tools/highres/build_highres.py from the player's own install (docs/features/high_res_assets.md).
+/High Res Assets/
 /custom/
 /Support/
 /miles/

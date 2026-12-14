@@ -32,6 +32,8 @@ enum eOptionRow {
     OPT_VSync,                // render/FramePacing.h's g_bVsync, a check box; applied at once (a device reset)
     OPT_FrameRateLimit,       // render/FramePacing.h's g_frameRateLimit, a list; applied at once
     OPT_FieldOfView,          // render/GameCamera.h's g_fieldOfView, a slider in degrees; applied at once
+    OPT_HighResAssets,        // core/AssetIndex.h's g_bHighResAssets, a check box; the next start. Shown only with a
+                              // High Res Assets folder
 #else
     OPT_TrilinearFiltering,
 #endif

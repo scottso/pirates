@@ -2742,7 +2742,30 @@
      virtual void SetSelectiveUpdateFlags(bool& bSelectiveUpdate, 
 --- a/CoreLibs/NiSystem/NiFile.h
 +++ b/CoreLibs/NiSystem/NiFile.h
-@@ -75,7 +75,8 @@
+@@ -56,6 +56,22 @@
+     // if pfnFunc is NULL.
+     static void SetFileCreateFunc(FILECREATEFUNC pfnFunc);
+     
++    // Pirates (modern build): the engine is making a texture for the GPU (NiDX9SourceTextureData::Create) on this
++    // thread. The game's file callback serves its optional High Res Assets folder only then, so no other reader of an
++    // image (terrain maps, lookup tables, interface art) sees it. Thread-local: NIFs load on a background thread.
++    static int& TextureUploadDepth()
++    {
++        static thread_local int ms_iDepth = 0;
++        return ms_iDepth;
++    }
++    static bool InTextureUpload() { return TextureUploadDepth() > 0; }
++    class TextureUploadScope
++    {
++    public:
++        TextureUploadScope() { TextureUploadDepth()++; }
++        ~TextureUploadScope() { TextureUploadDepth()--; }
++    };
++
+     // Check if a file exists with permissions defined by eMode.
+     static bool Access(const char* pcName, OpenMode eMode);
+ 
+@@ -75,7 +91,8 @@
      virtual unsigned int Write(const void* pvBuffer, unsigned int uiBytes);
  
  #if defined(WIN32) && !defined(_XBOX)
@@ -2943,3 +2966,14 @@
  
      // Create the effect compiler from the code
      HRESULT eResult = ::D3DXCreateEffectCompiler((LPCSTR)pvCode, uiCodeSize, NULL, 
+--- a/CoreLibs/NiDX9Renderer/NiDX9SourceTextureData.cpp
++++ b/CoreLibs/NiDX9Renderer/NiDX9SourceTextureData.cpp
+@@ -46,6 +46,8 @@
+ 
+     if (pkSrcPixels == NULL)
+     {
++        // Pirates: the file is read for the GPU (see NiFile::InTextureUpload).
++        NiFile::TextureUploadScope kTextureUpload;
+         // Import file into pixel data object
+         const char* pcFilename = pkTexture->GetPlatformSpecificFilename();
+ 

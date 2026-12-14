@@ -21,6 +21,7 @@ class StringTable;
 class Thread;
 class TlsSlot;
 struct AssetIndex;
+struct AssetMap;
 struct Crc32Table;
 template <class T> class NiTArray;
 template <class TVAL> class NiTStringMap;
@@ -336,6 +337,11 @@ extern Mutex g_fileMutex;            // held while a string table or a file copy
 extern Crc32Table g_assetNameCrc;    // the table asset names are hashed with
 extern NiTArray<AssetIndex*>* g_pAssetIndexes;  // the mounted indexes, searched last mounted first
 extern AssetIndex* g_pBaseAssetIndex;
+#ifdef PIRATES_MODERN
+// The High Res Assets folder's files (core/AssetIndex.h's MountHighResAssets), NULL when the option is off. Not in
+// g_pAssetIndexes, so no reader of the asset indexes finds them.
+extern AssetMap* g_pHighResAssetIndex;
+#endif
 extern LONG g_openAssetStreams;
 // When set, asset entries are named by their path under the virtual root instead of by their file name, and a path
 // with a folder in it is looked up in the asset indexes before the disk.

@@ -1,0 +1,8 @@
+# pattern	reason
+# NIF / KFM members the code loads as interface models through a helper (no g_spInterfaceRoot in the statement, and not
+# in a ui/, menu/ or pedia/ source). Glob patterns on the member name, case-insensitive. Models of the 3D world are not here.
+button_*	button KFMs (shipwright, pause menu, map screen)
+buttons_*	shipwright button groups
+tm_*_menu.nif	town menu panels
+scrollbar*	scroll bars
+scrollthumb*	scroll thumb

@@ -486,6 +486,18 @@ only sky at Water Detail 2 and 3 (ships, ports and clouds not reflected; player 
 oracle's dance row (stage 1 PROJECTED -> DISABLE). The three writes are removed. port.patch:
 NiD3DXEffectStateManager.cpp, NiD3DXEffectShader.cpp. The CommitChanges after BeginPass stays (no state of its own).
 
+## 21. A thread-local "making a GPU texture" scope (Pirates! port, modern build only; 2026-12-12)
+
+Not a Firaxis change: lets the game's file callback tell the engine's texture uploads from every other image read.
+`NiFile::TextureUploadScope` (RAII, a thread-local depth) and `NiFile::InTextureUpload()` are added to NiFile.h, and
+`NiDX9SourceTextureData::Create` holds a scope around both of its file reads (`LoadTextureFile` and the
+`ReadImageFile` fallback). `AssetFile`'s create path (core/AssetIndex.cpp, `FindHighResAsset`) serves the optional
+High Res Assets folder only while a scope is open on the calling thread, so the image reads that go through
+`NiImageConverter` or `NiSourceTexture::LoadPixelDataFromFile` elsewhere (terrain height / tile maps in
+FLandscape, the wake function BMPs, `CreateTgaTexture`, font glyph pixels) never get a file from it. Thread-local
+because NIFs and their textures load on the background stream thread. port.patch: NiFile.h,
+NiDX9SourceTextureData.cpp.
+
 ## 9. NiFile: the game's files by default (2026-11-13, build lane; missed by the first inventory)
 
 `NiFile::GetFile` (fcad0) is `jmp [326594]`, and 326594 holds fcaa0 (`AssetFile::Create`, core/AssetIndex) in

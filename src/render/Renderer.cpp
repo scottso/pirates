@@ -25,6 +25,7 @@
 #include <NiSourceTexture.h>
 #include <NiStaticDataManager.h>
 
+#include "core/AssetIndex.h"
 #include "core/BackgroundLoader.h"
 #include "core/Remarks.h"
 #include "game/GameGlobals.h"
@@ -547,6 +548,13 @@ NiTexture* LoadTexture(const char* path, NiTexture::FormatPrefs* prefs) {
         formatPrefs.m_ePixelLayout = NiTexture::FormatPrefs::COMPRESSED;
         formatPrefs.m_eMipMapped = NiTexture::FormatPrefs::NO;
         formatPrefs.m_eAlphaFmt = NiTexture::FormatPrefs::ALPHA_DEFAULT;
+#ifdef PIRATES_MODERN
+        // A texture served from the High Res Assets folder is several times denser than the original this was
+        // chosen for: with no chain, minifying it to a figure or a ship on screen would alias.
+        if (IsHighResAsset(path)) {
+            formatPrefs.m_eMipMapped = NiTexture::FormatPrefs::YES;
+        }
+#endif
     } else {
         formatPrefs.m_ePixelLayout = NiTexture::FormatPrefs::TRUE_COLOR_32;
         formatPrefs.m_eMipMapped = NiTexture::FormatPrefs::NO;

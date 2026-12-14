@@ -36,6 +36,33 @@ You need:
 
 The `README.txt` in the archive covers settings, controls, saves and what to send when it crashes.
 
+## High-resolution textures (optional)
+
+The game can load denser world textures (terrain, ocean, ships, props, crew; not the menus, fonts or the HUD) from a
+`High Res Assets` folder you build from your own install. Details and limits: `docs/features/high_res_assets.md`.
+
+1. **Unpack the packs:** `python tools/fpk/unfpk.py` writes `unpacked/<pack>/<name>` for every `Assets/*.FPK`.
+2. **Upscale the textures** with [texup](https://github.com/veryCoolTimo/texture-auto-upscaler), a local CLI that
+   keeps each texture's format, alpha and mips. Its DXT1-alpha and normal-map fixes are in
+   [PR #2](https://github.com/veryCoolTimo/texture-auto-upscaler/pull/2); until it merges, install from the PR branch
+   (`scottso/texture-auto-upscaler`, branch `fix-dxt1-alpha-normal-maps`). Then:
+
+   ```bash
+   texup scan unpacked --out upscaled
+   texup upscale upscaled
+   ```
+
+   Any other upscaler (chaiNNer, another ESRGAN-based tool) works if it writes `upscaled/<Pak folder>/<name>`
+   (for example `upscaled/Pak0/hull.dds`) with the same file names and formats as `unpacked/`. Keep the alpha of
+   DXT1 cutouts, do not run normal maps through a colour model, and keep each texture's original format.
+3. **Build the folder:** `python3 tools/highres/build_highres.py upscaled unpacked <game folder>` copies the safe
+   world textures into `<game folder>/High Res Assets/` and leaves the interface, fonts and data maps out
+   (`--dry-run` lists what it would do).
+4. **Turn it on:** Options, Video Settings, High Res Textures (takes effect after a restart), or `HighResAssets = 1`
+   under `[Modern]` in `Config.ini`, or `/HIGHRES` on the command line for one run. The game uses only the textures
+   in the folder and falls back to the originals for the rest. Expect roughly 200-400 MB more memory, and about
+   3.2 GB of disk for the full set.
+
 ## Building it
 
 Needs Visual Studio 2022 or newer with the C++ desktop workload, Python 3.11 or newer, and Git on the `PATH`.

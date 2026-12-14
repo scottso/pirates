@@ -11,6 +11,7 @@
 
 #include "core/Crc32Table.h"
 #include "core/FileStream.h"
+#include "core/Remarks.h"
 #include "core/String.h"
 #include "core/StringTable.h"
 #include "core/Thread.h"
@@ -360,6 +361,100 @@ bool AssetMissing(const char* path) {
 // ---- AssetFile
 
 #ifdef PIRATES_MODERN
+bool g_bHighResAssets;
+
+static bool IsTextureName(const char* name) {
+    const char* extension = strrchr(name, '.');
+    return extension != NULL && (_stricmp(extension, ".dds") == 0 || _stricmp(extension, ".tga") == 0 ||
+                                 _stricmp(extension, ".bmp") == 0 || _stricmp(extension, ".jpg") == 0);
+}
+
+static int CountTextures(AssetMap* map) {
+    int textures = 0;
+    NiTMapIterator pos = map->m_entries.GetFirstPos();
+    while (pos != NULL) {
+        unsigned int key;
+        AssetEntry* entry;
+        map->m_entries.GetNext(pos, key, entry);
+        if (IsTextureName(entry->name.m_chars)) {
+            textures++;
+        }
+    }
+    return textures;
+}
+
+bool HasHighResAssets() {
+    static int s_has = -1;
+    if (s_has < 0) {
+        AssetMap map(ASSET_MAP_HASH_SIZE);
+        map.ScanFolder("High Res Assets", false, NULL);
+        s_has = CountTextures(&map) > 0;
+    }
+    return s_has != 0;
+}
+
+void MountHighResAssets(const char* dir) {
+    if (g_pHighResAssetIndex != NULL) {
+        return;
+    }
+    g_pHighResAssetIndex = new AssetMap(ASSET_MAP_HASH_SIZE);
+    g_pHighResAssetIndex->ScanFolder(dir, false, NULL);
+    int textures = CountTextures(g_pHighResAssetIndex);
+    String full;
+    GetCurrentDirectoryA(MAX_PATH, full.GetBuffer(MAX_PATH));
+    full.ReleaseBuffer();
+    OutputMainRemarksF(RL_Info, "High Res Assets: %d textures from %s\\%s", textures, full.m_chars, dir);
+}
+
+// The High Res Assets entry that would be served for a texture name, whatever thread asks: NULL when the option is
+// off, the file is not a texture, the folder has no file of that name, or the name resolves to a loose file elsewhere
+// (custom/ wins).
+static AssetEntry* HighResEntryFor(const char* path) {
+    if (g_pHighResAssetIndex == NULL || path == NULL || !IsTextureName(path)) {
+        return NULL;
+    }
+    String name = path;
+    int separator = name.ReverseFind('\\');
+    if (separator < 0) {
+        separator = name.ReverseFind('/');
+    }
+    if (separator >= 0) {
+        String bare = name.Mid(separator + 1, name.Length() - (separator + 1));
+        name = bare;
+    }
+    _strlwr(name.m_chars);
+    AssetEntry* entry = g_pHighResAssetIndex->Find(path);
+    if (entry == NULL || !(entry->name == name)) {
+        return NULL;
+    }
+    g_assetMutex.Lock();
+    FpkArchive* archive = NULL;
+    AssetEntry* other = FindAsset(path, &archive);
+    ReleaseMutex(g_assetMutex.m_handle);
+    if (other != NULL && archive == NULL) {
+        return NULL;
+    }
+    return entry;
+}
+
+bool IsHighResAsset(const char* path) {
+    return HighResEntryFor(path) != NULL;
+}
+
+// The entry to serve to a texture read, only while the engine makes a texture for the GPU on this thread
+// (NiFile::InTextureUpload; the engine port sets it around the file read in NiDX9SourceTextureData::Create), so no
+// other reader of an image (terrain maps, lookup tables, interface art) is given one.
+static AssetEntry* FindHighResAsset(const char* path) {
+    if (!NiFile::InTextureUpload()) {
+        return NULL;
+    }
+    AssetEntry* entry = HighResEntryFor(path);
+    if (entry != NULL) {
+        OutputMainRemarksF(RL_Detail, "High Res Assets: %s", entry->name.m_chars);
+    }
+    return entry;
+}
+
 NiFile* AssetFile::Create(const char* path, NiFile::OpenMode niFileMode, unsigned int bufferSize) {
     return new AssetFile(path, niFileMode, bufferSize);
 }
@@ -400,6 +495,13 @@ AssetFile::AssetFile(const char* path, int niFileMode, unsigned int bufferSize) 
     m_stream = NULL;
     AssetStream* stream = new AssetStream;
     if (stream != NULL) {
+#ifdef PIRATES_MODERN
+        AssetEntry* highRes = niFileMode == NiFile::READ_ONLY ? FindHighResAsset(path) : NULL;
+        if (highRes != NULL && stream->OpenEntry(highRes, NULL, FM_Read, FF_None, bufferSize, true) == FR_Ok) {
+            m_stream = stream;
+            return;
+        }
+#endif
         if (path != NULL) {
             stream->Open(path, (eFileMode)(niFileMode + 1), FF_None, bufferSize);
         }
@@ -713,6 +815,12 @@ void UnmountAllAssetIndexes(bool freeList) {
 }
 
 void ShutdownAssetIndexes() {
+#ifdef PIRATES_MODERN
+    if (g_pHighResAssetIndex != NULL) {
+        delete g_pHighResAssetIndex;
+        g_pHighResAssetIndex = NULL;
+    }
+#endif
     if (g_pBaseAssetIndex != NULL) {
         delete g_pBaseAssetIndex;
         g_pBaseAssetIndex = NULL;
