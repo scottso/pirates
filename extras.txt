@@ -1,4 +1,4 @@
-# What the fork's "extras" macOS release contains (see README.md, "Extras release").
+# What the fork's "extras" release contains (see README.md, "Extras release").
 #
 # build:     the fork branch that is built, as it stands: upstream main plus every extra, merged by hand (every merge GPG-signed)
 #            and pushed. Nothing is merged by CI. Always `extras`.

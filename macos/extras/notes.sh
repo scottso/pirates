@@ -3,7 +3,7 @@
 # UPSTREAM PIRATES64 FORK (owner/repo), VER (upstream version, 1.2.4), EXTRAS_TAG (1.2.4-extras), EXTRAS_SHA (the extras commit that was
 # built), REPORT (dir with report.tsv, meta.tsv and label, from plan.sh), PLAIN_URL (the official release of VER), ZIP_NAME, ZIP_SHA, SIGN_LINE (one line on signing and
 # notarization), WORKFLOW_URL.
-# Optional, for the Linux AppImage and the Windows 7z when they were built and are attached: LINUX_NAME and LINUX_SHA, WINDOWS_NAME and
+# Optional, for the Linux and Windows .7z files when they were built and are attached: LINUX_NAME and LINUX_SHA, WINDOWS_NAME and
 # WINDOWS_SHA (each pair set or both unset). With neither pair the notes are those of a macOS-only release, unchanged.
 set -euo pipefail
 : "${UPSTREAM:?}" "${PIRATES64:?}" "${FORK:?}" "${VER:?}" "${EXTRAS_TAG:?}" "${EXTRAS_SHA:?}" "${REPORT:?}" "${PLAIN_URL:?}" "${ZIP_NAME:?}" "${ZIP_SHA:?}" "${SIGN_LINE:?}"
@@ -70,43 +70,46 @@ if [ "$others" = true ]; then
   # Which file is for which system, and what is signed
   echo "## Which file is for which system"
   echo
-  echo "- \`$ZIP_NAME\`: **macOS** (Apple silicon). The only signed file: Developer ID signed and notarized."
+  echo "- \`$ZIP_NAME\`: **macOS** (Apple silicon): \`Pirates64.app\` and a \`README.txt\`. Developer ID signed and notarized."
   if [ -n "$LINUX_NAME" ]; then
-    echo "- \`$LINUX_NAME\`: **Linux** x86-64, an AppImage (\`chmod +x\` it, then run it). **Not code-signed.**"
+    echo "- \`$LINUX_NAME\`: **Linux** x86-64, the AppImage, which keeps its executable permission when unpacked, and a \`README.txt\`. It needs your own copy of the game (the folder with \`Assets\`): it looks for a Steam or GOG install and asks if it finds none."
   fi
   if [ -n "$WINDOWS_NAME" ]; then
-    echo "- \`$WINDOWS_NAME\`: **Windows** x64. Unpack it into your Pirates! install folder (nothing of the game's own files is replaced). **Not code-signed**, so Windows SmartScreen may warn."
+    echo "- \`$WINDOWS_NAME\`: **Windows** x64, with its readme as \`pirates64_readme.txt\`. Unpack it into your Pirates! install folder (nothing of the game's own files is replaced)."
   fi
   echo
-  echo "Only the macOS file is signed and notarized; the others are built by this workflow from the same source but carry no signature of the maintainer's."
+  echo "Only the macOS file is signed and notarized. The Linux and Windows files are built by this workflow from the same source but are not code-signed (Windows SmartScreen may warn)."
   echo
+  if awk -F'\t' '$1 == "included" && $2 == "high-res-assets" {f = 1} END {exit !f}' "$REPORT/report.tsv"; then
+    echo "The optional High Res Textures setting reads a \`High Res Assets\` folder that you make from your own game files (each \`README.txt\` says how). On all three systems it goes in your Pirates! folder, next to \`Assets\`."
+    echo
+  fi
 fi
 echo "Who it is for: players who want these extras. Everyone else should use the [official release]($PLAIN_URL)."
 echo
 echo "Support: problems with the extras go to [this fork's issues]($fork_url/issues), not upstream's. A problem that also happens on the plain build can be reported upstream."
 echo
-echo "Version: the app reports $VER, like the plain build. The main menu's version line (bottom right) ends in ($EXTRAS_TAG). The \`PiratesBuild\` key of the app's Info.plist says this is the extras build and what it contains:"
+echo "The macOS file is a .7z, which Finder cannot open: unpack it with Keka or The Unarchiver, or with \`7zz x\` (the \`sevenzip\` Homebrew package). It holds \`Pirates64.app\` and a \`README.txt\`."
+echo
+if [ "$others" = true ]; then
+  echo "Version: the main menu's version line (bottom right) ends in ($EXTRAS_TAG) on every system; before it come the game version and the build's date and commit, as in \`1, 0, 2, 0, (<date>-<commit>)\`. On macOS the app also reports $VER, like the plain build, and the \`PiratesBuild\` key of its Info.plist says this is the extras build and what it contains:"
+else
+  echo "Version: the app reports $VER, like the plain build. The main menu's version line (bottom right) ends in ($EXTRAS_TAG). The \`PiratesBuild\` key of the app's Info.plist says this is the extras build and what it contains:"
+fi
 echo
 echo "    defaults read /path/to/Pirates64.app/Contents/Info PiratesBuild"
 echo
-if [ "$others" = true ]; then
-  names=""
-  [ -z "$LINUX_NAME" ] || names="Linux"
-  [ -z "$WINDOWS_NAME" ] || names="${names:+$names and }Windows"
-  echo "On $names the main menu's version line ends in ($EXTRAS_TAG) too."
-  echo
-fi
 echo "## Technical details"
 echo
 echo "- Contents: $EXTRAS_TAG ($label)"
 echo "- Built from the fork's \`extras\` branch at [\`${EXTRAS_SHA:0:7}\`]($fork_url/commit/$EXTRAS_SHA): upstream \`main\` and the branches above, merged by the maintainer"
 if [ "$others" = true ]; then echo "- Signing (macOS file): $SIGN_LINE"; else echo "- Signing: $SIGN_LINE"; fi
 echo "- $ZIP_NAME, SHA-256 \`$ZIP_SHA\`"
-if [ -n "$LINUX_NAME" ]; then echo "- $LINUX_NAME, SHA-256 \`$LINUX_SHA\` (not code-signed)"; fi
-if [ -n "$WINDOWS_NAME" ]; then echo "- $WINDOWS_NAME, SHA-256 \`$WINDOWS_SHA\` (not code-signed)"; fi
+if [ -n "$LINUX_NAME" ]; then echo "- $LINUX_NAME, SHA-256 \`$LINUX_SHA\`"; fi
+if [ -n "$WINDOWS_NAME" ]; then echo "- $WINDOWS_NAME, SHA-256 \`$WINDOWS_SHA\`"; fi
 echo "- Source: tag \`$EXTRAS_TAG\` on this fork, the \`extras\` branch's commit \`$EXTRAS_SHA\` (GPG-signed by the maintainer; GitHub shows it as Verified). Built in [this run](${WORKFLOW_URL:-https://github.com/$FORK/actions})."
 if [ "$others" = true ]; then
-  echo "- Apart from the code signing and the macOS \`PiratesBuild\` key, they are builds of exactly that source."
+  echo "- Apart from the code signing, the \`README.txt\` text written by this workflow and the macOS \`PiratesBuild\` key, they are builds of exactly that source."
 else
-  echo "- Apart from the code signing and the \`PiratesBuild\` key, it is a build of exactly that source."
+  echo "- Apart from the code signing, the \`README.txt\` text written by this workflow and the \`PiratesBuild\` key, it is a build of exactly that source."
 fi
