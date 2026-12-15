@@ -41,6 +41,7 @@ cp linux/README.md "$app/share/doc/pirates64/linux.md"
 cp linux/README-steamdeck.md "$app/share/doc/pirates64/steamdeck.md"
 cp linux/THIRD_PARTY_LINUX.txt "$app/share/doc/pirates64/"
 cp linux/d3dx/wine/COPYING.LIB "$app/share/doc/pirates64/COPYING.LGPL-2.1.txt"
+cp linux/miles/third_party/sadie2_d1/LICENSE.txt "$app/share/doc/pirates64/SADIE-II-LICENSE.txt"
 
 install -m 755 linux/package/AppRun "$app/AppRun"
 cp linux/package/pirates64.desktop "$app/"

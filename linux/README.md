@@ -9,7 +9,7 @@ What Windows and its middleware provide is replaced by:
 | `../src/platform/SdlHost.*` | the window, the event loop, keys, mouse cursor, monitors (user32): the game calls SDL here itself | SDL3 |
 | `winshim/` | the kernel32 / shell32 / winmm calls the game and engine make (files, threads, timers); the program's entry | SDL3 |
 | `d3dx/` | D3DX 9 (`d3dx9_43.dll`) | Wine's d3dx9 sources built natively, vkd3d-shader for HLSL |
-| `miles/` | Miles Sound System (`mss64.dll`): the 52 calls the game makes | a software mixer on an SDL3 audio stream |
+| `miles/` | Miles Sound System (`mss64.dll`): the 52 calls the game makes | a software mixer on an SDL3 audio stream, with an optional software HRTF for headphones |
 | `bink/` | Bink (`binkw64.dll`): the 10 calls the game makes | FFmpeg's Bink decoder |
 | DXVK, built natively | Direct3D 9 (`d3d9x64.dll`) | Vulkan 1.4 |
 
@@ -56,5 +56,11 @@ prints with `--steamdeck`.
 - `cpu_gate.cpp` and `CrashHandler.cpp` are not built: a crash prints a stack to stderr, there is no hang watchdog
   and no minidump.
 - No Steam presence, no file type registration, no shortcuts (the Windows shell's).
-- 3D sound is this project's stereo panner, not Miles's; movies' sound is a voice of the same mixer.
+- 3D sound is this project's stereo panner, not Miles's; movies' sound is a voice of the same mixer. With `HeadphoneAudio`
+  (`[Modern]` in `Config.ini`, or Options, Audio Settings, "3D Headphone Audio": Off / On) 1 or 2, positioned sounds are
+  instead rendered by a software HRTF (SADIE II subject D1, the University of York's dummy-head measurements, Apache 2.0;
+  `miles/src/hrtf.cpp`) from their direction, height included, for headphones: front/back and height cues, still plain
+  stereo for music, the interface and movies. It applies at the next start, is off by default, and is cheap (about 1.4 per cent of a core
+  for 32 moving voices on an Apple M-series chip; not measured on a Deck); with a muted SDL audio driver it stays off. No reverb or head tracking on it. Details:
+  `docs/features/headphone_audio.md`.
 - The number pad is the arrow block, as on Windows with Num Lock off (Num Lock is not consulted; its digits only type into text fields), and the animated wait cursor is the system's.

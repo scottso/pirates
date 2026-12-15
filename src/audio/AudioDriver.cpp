@@ -1,11 +1,43 @@
 #include "audio/AudioDriver.h"
 
 #include <new>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
+#include <miles_ext.h>
+#endif
+
 #include "audio/AudioSystem.h"
 #include "game/GameGlobals.h"
+
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
+int g_headphoneAudio = HEADPHONE_AUDIO_Off;
+
+const char* GetHeadphoneAudioName(int mode) {
+    if (mode == HEADPHONE_AUDIO_Off) {
+        return "Off";
+    }
+#if defined(PIRATES_MACOS)
+    // 1 is Apple's where it exists, our HRTF where not.
+    return mode == HEADPHONE_AUDIO_Best && MilesAppleSpatialAvailable() ? "Apple Spatial" : "HRTF";
+#else
+    return "On";
+#endif
+}
+
+int NextHeadphoneAudio(int mode) {
+#if defined(PIRATES_MACOS)
+    if (mode == HEADPHONE_AUDIO_Off) {
+        return MilesAppleSpatialAvailable() ? HEADPHONE_AUDIO_Best : HEADPHONE_AUDIO_HrtfOnly;
+    }
+    return mode == HEADPHONE_AUDIO_Best && MilesAppleSpatialAvailable() ? HEADPHONE_AUDIO_HrtfOnly : HEADPHONE_AUDIO_Off;
+#else
+    return mode == HEADPHONE_AUDIO_Off ? HEADPHONE_AUDIO_Best : HEADPHONE_AUDIO_Off;
+#endif
+}
+#endif
 
 bool g_3DProviderUsable[MAX_3D_PROVIDERS];
 unsigned int g_3DProviders[MAX_3D_PROVIDERS];
@@ -245,10 +277,17 @@ bool AudioDriver::Init(int sampleRate, int bits, int channels, bool use3D) {
     // the preferences.
     AIL_set_preference(DIG_DS_MIX_FRAGMENT_CNT, 6);
 #endif
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
+    // The back end is chosen as the driver opens.
+    MilesSetHeadphoneMode(g_headphoneAudio);
+#endif
     m_digitalDriver = AIL_open_digital_driver(sampleRate, bits, channels, 0);
     if (m_digitalDriver == NULL) {
         return false;
     }
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
+    fprintf(stderr, "pirates64: audio back end: %s\n", MilesActiveAudioBackend());
+#endif
 #ifdef PIRATES_MODERN
     // Miles 9.x leaves the driver's 3D falloff power at 0 and divides by its square root, so every 3D sound is silent
     // until it is set (NOTES, med2's port); 1 is constant-power panning. NULL / 0 keep the default speakers.
@@ -907,6 +946,10 @@ bool AudioDriver::SetPosition3D(int type, int index, NiPoint3 position) {
 #ifdef PIRATES_MODERN
         // Giving it a position is what makes a Miles 9.x sample a 3D one.
         AIL_set_sample_3D_position(GetSample3D(index), position.x, position.y, 0.0f);
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
+        // The loudness stays the position's (z 0); the height sets the direction a headphone back end renders it from.
+        MilesSetSample3DHeight(GetSample3D(index), position.z);
+#endif
 #else
         AIL_set_3D_position(GetSample3D(index), position.x, position.y, 0.0f);
 #endif
@@ -920,6 +963,52 @@ bool AudioDriver::SetPosition3D(int type, int index, NiPoint3 position) {
     }
     return true;
 }
+
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
+bool AudioDriver::SetElevation3D(int type, int index, float degrees) {
+    if (index == -1 || type != AVT_Sample3D) {
+        return false;
+    }
+    MilesSetSample3DElevation(GetSample3D(index), degrees);
+    return true;
+}
+#endif
+
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
+// The Miles sample of a driver voice: a stream's is its own sample.
+static HSAMPLE RoutedSample(AudioDriver* driver, int type, int index) {
+    if (index == -1) {
+        return NULL;
+    }
+    switch (type) {
+    case AVT_Sample:
+        return driver->GetSample(index);
+    case AVT_Sample3D:
+        return driver->GetSample3D(index);
+    case AVT_Stream:
+        return AIL_stream_sample_handle(driver->m_streams[index].handle);
+    }
+    return NULL;
+}
+
+bool AudioDriver::SetAmbience2D(int type, int index, bool bed) {
+    HSAMPLE sample = RoutedSample(this, type, index);
+    if (sample == NULL) {
+        return false;
+    }
+    MilesSetSampleAmbience(sample, bed ? 1 : 0);
+    return true;
+}
+
+bool AudioDriver::SetReverbSend(int type, int index, float send) {
+    HSAMPLE sample = RoutedSample(this, type, index);
+    if (sample == NULL) {
+        return false;
+    }
+    MilesSetSampleReverb(sample, send);
+    return true;
+}
+#endif
 
 bool AudioDriver::GetVelocity(int type, int index, NiPoint3* velocity) {
     return true;

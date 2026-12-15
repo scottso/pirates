@@ -243,6 +243,9 @@ public:
         m_playing = false;
         m_playTime = 0.0f;
         m_initialised = false;
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
+        m_headphoneDry = false;
+#endif
     }
     virtual ~Sound2D();
 
@@ -335,6 +338,17 @@ private:
         return m_params.streamed ? m_stream : m_sample;
     }
     bool OpenSample(bool isMp3);
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
+public:
+    // The music path (PrepareMusic's stream) is never an ambience bed and never sends to the reverb, whatever its script.
+    void SetHeadphoneDry();
+
+private:
+    // The headphone audio's routing of this sound in the driver (ambience bed, reverb send): by its script, after every
+    // open of the driver's sample or stream.
+    void ApplyHeadphoneRouting();
+    bool m_headphoneDry;
+#endif
     // The volume the driver gets: the sound's, its scale and its script's volume channel.
     float GetMixVolume();
     void UpdateVolume();
@@ -438,6 +452,14 @@ public:
     bool m_playing;
     bool m_paused;
     float m_playTime;
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
+    // The elevation the headphone audio renders a script-placed sound from, when its script is in the table of
+    // Sound3D.cpp.
+    bool m_hasElevation;
+    float m_elevation;
+    // How much of the sound goes to the reverb (before the scene's amount), by its script (Sound3D.cpp).
+    float m_reverbSend;
+#endif
 
 private:
     // The driver's type and handle of the sound: its 3D stream or its 3D sample (AudioDriver::Open).

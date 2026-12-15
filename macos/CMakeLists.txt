@@ -126,6 +126,22 @@ target_compile_options(cocoa_menu PRIVATE -fobjc-arc)
 target_sources(pirates64 PRIVATE $<TARGET_OBJECTS:cocoa_menu>)
 target_link_libraries(pirates64 PRIVATE "-framework Cocoa")
 
+# Apple Spatial Audio for linux/miles (headphone audio, docs/features/headphone_audio.md): AUSpatialMixer through the
+# AudioToolbox C API, plain C++. Its own object library for the same reason, and linked into miles, which alone gets
+# PIRATES_MILES_APPLE_SPATIAL (the Linux miles compiles none of it).
+add_library(miles_spatial OBJECT miles_spatial.cpp)
+target_include_directories(miles_spatial PRIVATE ${LINUX}/miles/src)
+target_compile_options(miles_spatial PRIVATE -Wall -Wextra -fno-rtti -fno-exceptions)
+set_target_properties(miles_spatial PROPERTIES CXX_STANDARD 17 CXX_EXTENSIONS OFF)
+if(TARGET miles)
+  get_target_property(MILES_TYPE miles TYPE)
+  if(MILES_TYPE STREQUAL "STATIC_LIBRARY")
+    target_sources(miles PRIVATE $<TARGET_OBJECTS:miles_spatial>)
+    target_compile_definitions(miles PRIVATE PIRATES_MILES_APPLE_SPATIAL)
+    target_link_libraries(miles PUBLIC "-framework AudioToolbox" "-framework CoreAudio" "-framework CoreFoundation")
+  endif()
+endif()
+
 # Direct3DCreate9: d3d9metal's.
 set(PIRATES_RPATHS @loader_path/lib ${SDL3_PREFIX}/lib ${CMAKE_CURRENT_BINARY_DIR}/d3d9metal)
 add_subdirectory(d3d9metal)
@@ -195,7 +211,7 @@ install(FILES ${CMAKE_CURRENT_BINARY_DIR}/d3d9metal/d3d9metal.metallib ${ROOT}/d
         ${CMAKE_CURRENT_SOURCE_DIR}/package/README.txt ${CMAKE_CURRENT_SOURCE_DIR}/package/THIRD_PARTY_MACOS.txt
         DESTINATION Pirates64.app/Contents/Resources COMPONENT app)
 install(DIRECTORY ${ROOT}/dist/pirates64_assets DESTINATION Pirates64.app/Contents/Resources COMPONENT app)
-# The licence texts: SDL3 (zlib), the LGPL 2.1 (FFmpeg, Wine, vkd3d), d3d9metal's DXVK and dxbc-spirv notices, and the MIT notices of the vendored bcdec, stb_dxt and dr_libs.
+# The licence texts: SDL3 (zlib), the LGPL 2.1 (FFmpeg, Wine, vkd3d), d3d9metal's DXVK and dxbc-spirv notices, the MIT notices of the vendored bcdec, stb_dxt and dr_libs, and the Apache 2.0 text of the SADIE II HRIRs.
 install(FILES ${SDL3_PREFIX}/share/licenses/SDL3/LICENSE.txt
         DESTINATION Pirates64.app/Contents/Resources/licenses RENAME SDL3-LICENSE.txt COMPONENT app)
 install(FILES ${LINUX}/d3dx/wine/COPYING.LIB
@@ -204,6 +220,8 @@ install(FILES ${CMAKE_CURRENT_SOURCE_DIR}/d3d9metal/LICENSES.md
         DESTINATION Pirates64.app/Contents/Resources/licenses RENAME d3d9metal-LICENSES.md COMPONENT app)
 install(FILES ${CMAKE_CURRENT_SOURCE_DIR}/package/licenses/EMBEDDED-SOURCES.txt
         DESTINATION Pirates64.app/Contents/Resources/licenses COMPONENT app)
+install(FILES ${LINUX}/miles/third_party/sadie2_d1/LICENSE.txt
+        DESTINATION Pirates64.app/Contents/Resources/licenses RENAME SADIE-II-LICENSE.txt COMPONENT app)
 # Last: rpaths, ad hoc signature (inside out), and the check that nothing outside the bundle is referenced.
 install(CODE "
   set(APP_DIR \"\$ENV{DESTDIR}\${CMAKE_INSTALL_PREFIX}/Pirates64.app\")
@@ -217,8 +235,15 @@ add_custom_target(app
   DEPENDS pirates64 d3d9metal
   COMMENT "Pirates64.app" VERBATIM)
 # ditto keeps the code signature and the bundle's structure (zip(1) would store symlinks and attributes differently).
+# The zip holds Pirates64.app and dist/README.txt (the player's readme) side by side; the bundle is copied into a staging
+# folder with ditto (a byte-for-byte copy, the signature stays valid) and the folder's contents are zipped.
 add_custom_target(app-zip
   COMMAND ${CMAKE_COMMAND} -E rm -f ${APP_ZIP}
-  COMMAND ditto -c -k --keepParent ${APP} ${APP_ZIP}
+  COMMAND ${CMAKE_COMMAND} -E rm -rf ${CMAKE_BINARY_DIR}/zipstage
+  COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_BINARY_DIR}/zipstage
+  COMMAND ditto --norsrc --noextattr ${APP} ${CMAKE_BINARY_DIR}/zipstage/Pirates64.app
+  COMMAND ${CMAKE_COMMAND} -E copy ${CMAKE_CURRENT_SOURCE_DIR}/../dist/README.txt ${CMAKE_BINARY_DIR}/zipstage/README.txt
+  COMMAND ditto -c -k --norsrc --noextattr ${CMAKE_BINARY_DIR}/zipstage ${APP_ZIP}
+  COMMAND ${CMAKE_COMMAND} -E rm -rf ${CMAKE_BINARY_DIR}/zipstage
   DEPENDS app
   COMMENT "Pirates64-macOS-arm64.zip" VERBATIM)

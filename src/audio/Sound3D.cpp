@@ -3,10 +3,198 @@
 #include <string.h>
 
 #include "audio/AudioDriver.h"
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
+#include "audio/AudioScripts.h"
+#endif
 #include "audio/AudioSystem.h"
 #include "audio/SharedSoundData.h"
 #include "core/MathUtil.h"
 #include "game/GameGlobals.h"
+
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
+// The elevation (degrees above the listener's horizon, negative below) the headphone audio hears a script-placed
+// sound from. GetPlacement puts these sounds level with the listener, so without a row they come from the horizon;
+// the gulls, birds and creaks are not there. The ship battle's splashes and sail sounds sit on the listener by
+// decision (0). A row with two values is a random one in the range, drawn for every play.
+struct ScriptElevation {
+    int script;  // eScript3D
+    float minDegrees;
+    float maxDegrees;
+};
+
+static const ScriptElevation s_scriptElevations[] = {
+    {S3D_Sailing_SeagullsGroup, 20.0f, 45.0f},
+    {S3D_Sailing_SeagullSingle, 20.0f, 45.0f},
+    {S3D_Sailing_SeagullSingleAmb, 20.0f, 45.0f},
+    {S3D_Sailing_Birds, 20.0f, 45.0f},
+    {S3D_LandBattle_Birds, 20.0f, 45.0f},
+    {S3D_Duel_Bird, 20.0f, 45.0f},
+    {S3D_LandBattle_BirdsDisperse1, 30.0f, 45.0f},
+    {S3D_LandBattle_BirdsDisperse2, 30.0f, 45.0f},
+    {S3D_LandBattle_BirdsDisperse3, 30.0f, 45.0f},
+    {S3D_LandBattle_BirdsDisperse4, 30.0f, 45.0f},
+    {S3D_LandBattle_BirdsSquak, 25.0f, 40.0f},
+    {S3D_Sailing_ThunderStorm, 20.0f, 20.0f},
+    {S3D_Town_Owl, 25.0f, 25.0f},
+    {S3D_Sailing_WindInSail, 10.0f, 10.0f},
+    {S3D_ShipBattle_WindAgainst, 10.0f, 10.0f},
+    {S3D_Sailing_ToFullSail, 10.0f, 10.0f},
+    {S3D_Sailing_FromFullSail, 10.0f, 10.0f},
+    {S3D_Sailing_SailsStorm, 10.0f, 10.0f},
+    {S3D_Sailing_GustStorm, 10.0f, 10.0f},
+    {S3D_Carib_MerchantPulley, 10.0f, 10.0f},
+    {S3D_Carib_ShipwrightPulley, 10.0f, 10.0f},
+    {S3D_Sailing_ShipWake, -10.0f, -10.0f},
+    {S3D_ShipBattle_Wake, -10.0f, -10.0f},
+    {S3D_Sailing_SplashLeft, -10.0f, -10.0f},
+    {S3D_Sailing_SplashRight, -10.0f, -10.0f},
+    {S3D_Sailing_SplashLeftChase, -10.0f, -10.0f},
+    {S3D_Sailing_SplashRightChase, -10.0f, -10.0f},
+    {S3D_Sailing_Reef, -10.0f, -10.0f},
+    {S3D_Sailing_SplashStorm, -10.0f, -10.0f},
+    {S3D_Town_Crickets, -10.0f, -10.0f},
+    {S3D_Town_Mice, -15.0f, -15.0f},
+    // Level by decision: they sit on the listener, and without a row a raised battle listener would hear them below.
+    {S3D_ShipBattle_SplashLeft, 0.0f, 0.0f},
+    {S3D_ShipBattle_SplashRight, 0.0f, 0.0f},
+    {S3D_ShipBattle_SailUp, 0.0f, 0.0f},
+    {S3D_ShipBattle_SailDown, 0.0f, 0.0f},
+    {S3D_Sailing_Creak, -5.0f, -5.0f},
+    {S3D_Sailing_CreakChase, -5.0f, -5.0f},
+    {S3D_Sailing_CreakStorm, -5.0f, -5.0f},
+    {S3D_Carib_Chickens, -5.0f, -5.0f},
+    {S3D_Carib_Pigs, -5.0f, -5.0f},
+    {S3D_Carib_Sheep, -5.0f, -5.0f},
+};
+
+// How much of a 3D sound goes to the scene's reverb, as a multiplier of the scene's amount (AudioManager.cpp), by its
+// script: wet 1.0, light 0.4; a script not here is dry. The duel's hit, parry and miss cues (the weapons, the
+// reactions, the swooshes), the stealth alerts, the animals outdoors and the sea are all dry, and the town sneak's
+// crew loop (CrewSneak) was decided dry; the 2D scripts are in
+// Sound.cpp.
+static const float REVERB_WET = 1.0f;
+static const float REVERB_LIGHT = 0.4f;
+
+struct ScriptReverb3D {
+    int script;  // eScript3D
+    float send;
+};
+
+static const ScriptReverb3D s_reverb3DScripts[] = {
+    // The cannon salute at the port (also at sea, where the scene has no room).
+    {S3D_Sailing_ECannon, REVERB_WET},
+    // The merchant's and shipwright's work.
+    {S3D_Carib_BoardDrop, REVERB_LIGHT},
+    {S3D_Carib_Hammer, REVERB_LIGHT},
+    {S3D_Carib_Saw, REVERB_LIGHT},
+    {S3D_Carib_ShipwrightCreak, REVERB_LIGHT},
+    {S3D_Carib_MerchantPulley, REVERB_LIGHT},
+    {S3D_Carib_ShipwrightPulley, REVERB_LIGHT},
+    {S3D_Carib_ShipwrightVox, REVERB_LIGHT},
+    // The duels at the courtyard, the fountain and the tavern: the fountain, the props and the movement wet, birds,
+    // fire and voices light.
+    {S3D_Duel_Fountain, REVERB_WET},
+    {S3D_Duel_RopeCreak, REVERB_WET},
+    {S3D_Duel_PMissed, REVERB_LIGHT},
+    {S3D_Duel_Chair, REVERB_WET},
+    {S3D_Duel_Bottle, REVERB_WET},
+    {S3D_Duel_Cough, REVERB_WET},
+    {S3D_Duel_FeetLand, REVERB_WET},
+    {S3D_Duel_ChopStep, REVERB_WET},
+    {S3D_Duel_FootRegular1, REVERB_WET},
+    {S3D_Duel_WarriorFoot, REVERB_WET},
+    {S3D_Duel_PullSwordStep, REVERB_WET},
+    {S3D_Duel_FootSlide2, REVERB_WET},
+    {S3D_Duel_GovFoot1, REVERB_WET},
+    {S3D_Duel_FootHard, REVERB_WET},
+    {S3D_Duel_FootSoft, REVERB_WET},
+    {S3D_Duel_FootGalNorm, REVERB_WET},
+    {S3D_Duel_StaffTap1, REVERB_WET},
+    {S3D_Duel_Jump2, REVERB_WET},
+    {S3D_Duel_BodyFall, REVERB_WET},
+    {S3D_Duel_Clothes1, REVERB_WET},
+    {S3D_Duel_Armour, REVERB_WET},
+    {S3D_Duel_Vest, REVERB_WET},
+    {S3D_Duel_Bird, REVERB_LIGHT},
+    {S3D_Duel_Fire, REVERB_LIGHT},
+    {S3D_Duel_FireVariant, REVERB_LIGHT},
+    {S3D_Duel_PSurrender, REVERB_LIGHT},
+    {S3D_Duel_PTaunt, REVERB_LIGHT},
+    {S3D_Duel_PVictory, REVERB_LIGHT},
+    {S3D_Duel_PHitVoice, REVERB_LIGHT},
+    {S3D_Duel_Scream, REVERB_LIGHT},
+    {S3D_Duel_Grunt1, REVERB_LIGHT},
+    {S3D_Duel_Grunt2, REVERB_LIGHT},
+    {S3D_Duel_PCAhha, REVERB_LIGHT},
+    {S3D_Duel_OPAhha, REVERB_LIGHT},
+    {S3D_Duel_Capt1Hit, REVERB_LIGHT},  {S3D_Duel_Capt1Miss, REVERB_LIGHT},  {S3D_Duel_Capt1Surr, REVERB_LIGHT},
+    {S3D_Duel_Capt1Taunt, REVERB_LIGHT}, {S3D_Duel_Capt1Vict, REVERB_LIGHT},
+    {S3D_Duel_Capt2Hit, REVERB_LIGHT},  {S3D_Duel_Capt2Miss, REVERB_LIGHT},  {S3D_Duel_Capt2Surr, REVERB_LIGHT},
+    {S3D_Duel_Capt2Taunt, REVERB_LIGHT}, {S3D_Duel_Capt2Vict, REVERB_LIGHT},
+    {S3D_Duel_Capt3Hit, REVERB_LIGHT},  {S3D_Duel_Capt3Miss, REVERB_LIGHT},  {S3D_Duel_Capt3Surr, REVERB_LIGHT},
+    {S3D_Duel_Capt3Taunt, REVERB_LIGHT}, {S3D_Duel_Capt3Vict, REVERB_LIGHT},
+    {S3D_Duel_Capt4Hit, REVERB_LIGHT},  {S3D_Duel_Capt4Miss, REVERB_LIGHT},  {S3D_Duel_Capt4Surr, REVERB_LIGHT},
+    {S3D_Duel_Capt4Taunt, REVERB_LIGHT}, {S3D_Duel_Capt4Vict, REVERB_LIGHT},
+    {S3D_Duel_Pir1Hit, REVERB_LIGHT},   {S3D_Duel_Pir1Miss, REVERB_LIGHT},   {S3D_Duel_Pir1Surr, REVERB_LIGHT},
+    {S3D_Duel_Pir1Taunt, REVERB_LIGHT}, {S3D_Duel_Pir1Vict, REVERB_LIGHT},
+    {S3D_Duel_Pir2Hit, REVERB_LIGHT},   {S3D_Duel_Pir2Miss, REVERB_LIGHT},   {S3D_Duel_Pir2Surr, REVERB_LIGHT},
+    {S3D_Duel_Pir2Taunt, REVERB_LIGHT}, {S3D_Duel_Pir2Vict, REVERB_LIGHT},
+    {S3D_Duel_UberHit, REVERB_LIGHT},   {S3D_Duel_UberMiss, REVERB_LIGHT},   {S3D_Duel_UberSurrender, REVERB_LIGHT},
+    {S3D_Duel_UberTaunt, REVERB_LIGHT}, {S3D_Duel_UberVictory, REVERB_LIGHT},
+    // The town sneak: the player's and the guards' foley and the buildings' tones light; the alerts, the crickets, the
+    // owl, the dog and the mice dry.
+    {S3D_Town_SneakWalk, REVERB_LIGHT},
+    {S3D_Town_SneakRun, REVERB_LIGHT},
+    {S3D_Town_WallGrab, REVERB_LIGHT},
+    {S3D_Town_WallJump, REVERB_LIGHT},
+    {S3D_Town_WallLand, REVERB_LIGHT},
+    {S3D_Town_BonkHit, REVERB_LIGHT},
+    {S3D_Town_BonkSwoosh, REVERB_LIGHT},
+    {S3D_Town_BonkGrunt, REVERB_LIGHT},
+    {S3D_Town_GuardFall, REVERB_LIGHT},
+    {S3D_Town_GuardFallFace, REVERB_LIGHT},
+    {S3D_Town_SneakWalkGuard, REVERB_LIGHT},
+    {S3D_Town_SneakRunGuard, REVERB_LIGHT},
+    {S3D_Town_LanternCrash, REVERB_LIGHT},
+    {S3D_Town_GetupFoot1, REVERB_LIGHT},
+    {S3D_Town_GetupFoot2, REVERB_LIGHT},
+    {S3D_Town_GetupHand, REVERB_LIGHT},
+    {S3D_Town_GetupLantern, REVERB_LIGHT},
+    {S3D_Town_GetupSlideKnee, REVERB_LIGHT},
+    {S3D_Town_TavernSneakAmb, REVERB_LIGHT},
+    {S3D_Town_MansionSneakAmb, REVERB_LIGHT},
+    {S3D_Town_ChurchSneakAmb, REVERB_LIGHT},
+    {S3D_Town_JailSneakAmb, REVERB_LIGHT},
+    // The tavern: the crowd's loops and the props wet.
+    {S3D_Tavern_TavAmbMen, REVERB_WET},
+    {S3D_Tavern_TavAmbWomen, REVERB_WET},
+    {S3D_Tavern_TavAmbMenLaugh, REVERB_WET},
+    {S3D_Tavern_TavAmbWomenLaugh, REVERB_WET},
+    {S3D_Tavern_Bottle, REVERB_WET},
+    {S3D_Tavern_Chair, REVERB_WET},
+    {S3D_Tavern_Cough, REVERB_WET},
+};
+
+static float Reverb3DFor(int script) {
+    for (const ScriptReverb3D& row : s_reverb3DScripts) {
+        if (row.script == script) {
+            return row.send;
+        }
+    }
+    return 0.0f;
+}
+
+// A generator of its own, so that choosing a bird's height never takes a number from the game's (g_audioRandomSeed
+// and rand): a seeded run plays the same with or without the headphone audio.
+static unsigned int s_elevationRandom = 0x2545f491u;
+
+static float NextElevationFraction() {
+    s_elevationRandom ^= s_elevationRandom << 13;
+    s_elevationRandom ^= s_elevationRandom >> 17;
+    s_elevationRandom ^= s_elevationRandom << 5;
+    return (float)(s_elevationRandom >> 8) * (1.0f / 16777216.0f);
+}
+#endif
 
 Sound3D::Sound3D() {
     m_hasParams = false;
@@ -18,6 +206,11 @@ Sound3D::Sound3D() {
     m_playing = false;
     m_playTime = 0.0f;
     m_initialised = false;
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
+    m_hasElevation = false;
+    m_elevation = 0.0f;
+    m_reverbSend = 0.0f;
+#endif
 }
 
 Sound3D::~Sound3D() {
@@ -123,6 +316,10 @@ void Sound3D::Clear() {
     m_playing = false;
     m_playTime = 0.0f;
     m_initialised = false;
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
+    m_hasElevation = false;
+    m_reverbSend = 0.0f;
+#endif
 }
 
 void Sound3D::Destroy() {
@@ -420,6 +617,21 @@ Script3D* Sound3D::GetScript3D() {
 
 void Sound3D::ApplyScript() {
     if (m_params.script != NULL) {
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
+        // Before the placement: a sound the caller placed (the wake, the sails, the reef) gets its elevation by id too.
+        m_hasElevation = false;
+        m_reverbSend = 0.0f;
+        if (g_headphoneAudio != HEADPHONE_AUDIO_Off) {
+            m_reverbSend = Reverb3DFor(m_params.script->id);
+            for (const ScriptElevation& row : s_scriptElevations) {
+                if (row.script == m_params.script->id) {
+                    m_hasElevation = true;
+                    m_elevation = row.minDegrees + (row.maxDegrees - row.minDegrees) * NextElevationFraction();
+                    break;
+                }
+            }
+        }
+#endif
         RandomizePlacement();
         RandomizeDistances();
         RandomizeVolume();
@@ -628,6 +840,15 @@ float Sound3D::GetPriority() {
 bool Sound3D::SetPosition3D(const NiPoint3& position) {
     m_params.settings.position = position;
     g_audioSystem.m_driver->SetPosition3D(GetDriverType(), GetDriverHandle(), position);
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
+    if (m_hasElevation) {
+        g_audioSystem.m_driver->SetElevation3D(GetDriverType(), GetDriverHandle(), m_elevation);
+    }
+    if (m_reverbSend > 0.0f) {
+        // Set again with every position: a loaded sample starts with none.
+        g_audioSystem.m_driver->SetReverbSend(GetDriverType(), GetDriverHandle(), m_reverbSend);
+    }
+#endif
     return true;
 }
 
