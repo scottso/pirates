@@ -5,16 +5,16 @@ name: extras-macos
 # notarized with the same secrets as sign-macos.yml, published on this fork as <version>-extras, <version>-extras.2 ... where <version>
 # is the latest release of Pannoniae/pirates64. See README.md on this branch ("Extras release").
 # Schedules run only from the default branch, so this branch must be the fork's default branch. A push to `extras` cannot start this
-# workflow (a push runs the workflow files of the pushed commit, and `extras` has none of ours): the next scheduled run (noon or midnight New York time) picks it up; the update job there merges what upstream moved first.
+# workflow (a push runs the workflow files of the pushed commit, and `extras` has none of ours): the next scheduled run (10:00 or 22:00 New York time) picks it up; the update job there merges what upstream moved first.
 
 run-name: extras-macos${{ inputs.dry_run && ' (dry run)' || '' }}
 
 on:
   schedule:
-    # Noon and midnight New York time, DST included (GitHub's `timezone:` key, IANA names).
-    - cron: '0 0 * * *'
+    # 10:00 and 22:00 New York time, DST included (GitHub's `timezone:` key, IANA names).
+    - cron: '0 10 * * *'
       timezone: 'America/New_York'
-    - cron: '0 12 * * *'
+    - cron: '0 22 * * *'
       timezone: 'America/New_York'
   workflow_dispatch:
     inputs:
