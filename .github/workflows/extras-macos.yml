@@ -10,16 +10,16 @@ name: extras
 # out of the release). See README.md on this branch ("Extras release").
 # The file is still called extras-macos.yml (the schedule, `gh workflow run` and the runs API all use the file name).
 # Schedules run only from the default branch, so this branch must be the fork's default branch. A push to `extras` cannot start this
-# workflow (a push runs the workflow files of the pushed commit, and `extras` has none of ours): the next scheduled run (10:00 or 22:00 New York time) picks it up; the update job there merges what upstream moved first.
+# workflow (a push runs the workflow files of the pushed commit, and `extras` has none of ours): the next scheduled run (10:17 or 22:17 New York time) picks it up; the update job there merges what upstream moved first.
 
 run-name: extras${{ inputs.dry_run && ' (dry run)' || '' }}
 
 on:
   schedule:
-    # 10:00 and 22:00 New York time, DST included (GitHub's `timezone:` key, IANA names).
-    - cron: '0 10 * * *'
+    # 10:17 and 22:17 New York time (off the hour, when GitHub delays or drops fewer scheduled runs), DST included (GitHub's `timezone:` key, IANA names).
+    - cron: '17 10 * * *'
       timezone: 'America/New_York'
-    - cron: '0 22 * * *'
+    - cron: '17 22 * * *'
       timezone: 'America/New_York'
   workflow_dispatch:
     inputs:
