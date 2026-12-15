@@ -23,6 +23,11 @@ on:
         required: false
         type: boolean
         default: false
+      skip_update:
+        description: 'Skip the update job (no merges of upstream into the fork) and build extras as it stands; for when the update fails and you want a build anyway'
+        required: false
+        type: boolean
+        default: false
 
 permissions: {}
 
@@ -45,12 +50,16 @@ jobs:
   # resolved here: the job fails and the build is skipped. This is the only job with write access, and it builds and runs nothing
   # from the repository. A dry run only logs what would be merged.
   update:
+    if: ${{ !inputs.skip_update }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    outputs:
+      sha: ${{ steps.merge.outputs.sha }}
     permissions:
       contents: write
     steps:
       - name: Merge upstream into the fork
+        id: merge
         env:
           GH_TOKEN: ${{ github.token }}
           DRY: ${{ inputs.dry_run }}
@@ -65,13 +74,13 @@ jobs:
           # $1 = what was being done, $2 = the branches (for the message), $3 = the error text.
           api_error() {
             case "$3" in
-              *workflow*) fail "$1: GitHub refused, most likely because the merge changes .github/workflows/* (the workflow token cannot create such commits). Needs a manual merge of $2: merge by hand, signed, and push. API said: $3" ;;
+              *workflow*|*"HTTP 403"*|*"not accessible by integration"*) fail "$1: GitHub refused (403 or a workflow message), most likely because upstream changed .github/workflows/* (the workflow token cannot create such commits). Needs a manual merge of $2: merge by hand, signed, and push. API said: $3" ;;
               *"HTTP 409"*|*onflict*) fail "$1: merge conflict between $2. Merge by hand, signed, and push. Nothing else was attempted. API said: $3" ;;
               *) fail "$1: unexpected API error between $2: $3" ;;
             esac
           }
           # The commits $2 has that $1 lacks (refs, or owner:branch).
-          ahead() { gh api "repos/$GITHUB_REPOSITORY/compare/$1...$2" --jq .ahead_by; }
+          ahead() { gh api "repos/$GITHUB_REPOSITORY/compare/$1...$2?per_page=1" --jq .ahead_by; }
 
           # merge <base> <head> <message>: merges head into base on the fork, through the API. 201 merged, 204 nothing to merge.
           merge() {
@@ -86,6 +95,8 @@ jobs:
 
           # a. The fork's main to upstream's main (fast-forward only).
           up_ahead=$(ahead main "$owner:main")
+          fork_ahead=$(ahead "$owner:main" main)
+          [ "$fork_ahead" = 0 ] || fail "the fork's main is $fork_ahead commits ahead of $UPSTREAM main (not fast-forwardable): fix by hand (merge upstream main into it, signed, and push)"
           if [ "$up_ahead" = 0 ]; then
             echo "main is up to date with $UPSTREAM"
           elif [ "$DRY" = true ]; then
@@ -96,11 +107,12 @@ jobs:
               err=$(cat "$errfile")
               case "$err" in
                 *workflow*|*"HTTP 409"*|*onflict*) ;;
-                *"HTTP 422"*) err="$err (422: the branch is not a fork's branch, or is not fast-forwardable)" ;;
+                *"HTTP 422"*) err="$err (422: the branch is not a branch of a fork, or the sync was refused)" ;;
               esac
               api_error "syncing main with $UPSTREAM" "main and $UPSTREAM main" "$err"
             fi
             echo "merge-upstream: $(jq -c '[.merge_type,.message]' "$RUNNER_TEMP/mu.json")"
+            [ "$(jq -r .merge_type "$RUNNER_TEMP/mu.json")" != merge ] || fail "merge-upstream made a merge commit on main, not a fast-forward: check main"
           fi
           # Compare against what main will be: in a dry run main is not moved, so upstream's main stands in for it.
           main_ref=main; [ "$DRY" != true ] || main_ref="$owner:main"
@@ -126,13 +138,17 @@ jobs:
             elif [ "$DRY" = true ]; then echo "DRY RUN: would merge main ($x_main commits) into extras"
             else merge extras main "Merge upstream main into extras"; fi
           fi
-          echo "extras is at $(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/extras" --jq .object.sha)"
+          x_sha=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/extras" --jq .object.sha)
+          echo "extras is at $x_sha"
+          echo "sha=$x_sha" >> "$GITHUB_OUTPUT"
 
   # What to build: the commit the fork's refs/heads/extras points at, as the version of upstream's latest release. A tick builds
   # it when no `*-extras*` tag points at it yet, no build or sign job for it failed or was rejected before, and no other run of
-  # this workflow is active. A manual run always builds.
+  # this workflow is active. A manual run always builds (but needs a successful update, or `skip_update`).
   detect:
     needs: update
+    # After a successful update, or when a manual run skipped it on purpose; a failed update on any trigger stops everything.
+    if: ${{ always() && (needs.update.result == 'success' || (needs.update.result == 'skipped' && inputs.skip_update)) }}
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -153,6 +169,7 @@ jobs:
           EVENT: ${{ github.event_name }}
           DRY: ${{ inputs.dry_run }}
           RUN_ID: ${{ github.run_id }}
+          UPDATED_SHA: ${{ needs.update.outputs.sha }}
         run: |
           set -euo pipefail
           out() { echo "$1=$2" >> "$GITHUB_OUTPUT"; }
@@ -178,7 +195,8 @@ jobs:
           latest=$(gh api "repos/$PIRATES64/releases/latest" --jq .tag_name)
           ver=${latest#v}
           [[ "$ver" =~ ^[0-9]+(\.[0-9]+)*$ ]] || fail "the latest $PIRATES64 release is '$latest', not a version"
-          sha=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/extras" --jq .object.sha)
+          # The commit the update job left extras at; without it (update skipped) the ref as it is now.
+          sha=${UPDATED_SHA:-$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/extras" --jq .object.sha)}
           [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || fail "cannot read the fork's extras branch"
           echo "latest upstream release $ver; extras at $sha"
 
