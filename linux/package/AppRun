@@ -74,6 +74,22 @@ find_game_data() {
     return 1
 }
 
+# Makes <target> (in the game's folder) a link to <source>, a folder of the player's install that the game looks for in its working
+# directory ("High Res Assets"); <source> is empty when the install has none. The link is made again on every start (an install can
+# move), and removed when the folder is gone from the install. Only a link that is ours is touched: one that points at a folder of
+# the same name (a player's own link to somewhere else is left alone), and a real file or folder at <target> is never replaced or removed.
+link_optional_dir() {
+    local source="$1" target="$2" name
+    name="$(basename "$target")"
+    if [ -L "$target" ]; then
+        [ "$(basename "$(readlink "$target")" | tr 'A-Z' 'a-z')" = "$(echo "$name" | tr 'A-Z' 'a-z')" ] || return 0
+        if [ -n "$source" ]; then ln -sfn "$source" "$target"; else rm -f "$target"; fi
+    elif [ ! -e "$target" ] && [ -n "$source" ]; then
+        ln -s "$source" "$target"
+    fi
+    return 0
+}
+
 # The game's folder: links to the original's data and to this build's own files. The links are remade on every
 # start, since an AppImage is mounted somewhere else each time.
 prepare_game_folder() {
@@ -82,6 +98,7 @@ prepare_game_folder() {
     ln -sfn "$(assets_of "$GAME_DATA")" "$GAME/Assets"
     custom="$(find -L "$GAME_DATA" -maxdepth 1 -iname custom -type d 2>/dev/null | head -n1)"
     [ -n "$custom" ] && ln -sfn "$custom" "$GAME/custom"
+    link_optional_dir "$(find -L "$GAME_DATA" -maxdepth 1 -iname 'High Res Assets' -type d 2>/dev/null | head -n1)" "$GAME/High Res Assets"
     ln -sfn "$HERE/share/pirates64/pirates64_assets" "$GAME/pirates64_assets"
     cp -f "$HERE/share/pirates64/KeyMap_WASD.ini" "$GAME/KeyMap_WASD.ini"
     ln -sfn "$SAVES" "$DATA/saves"
