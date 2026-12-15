@@ -47,6 +47,21 @@ enum {
 
 const HPROVIDER NO_3D_PROVIDER = (HPROVIDER)-1;
 
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
+// Config.ini's [Modern] HeadphoneAudio: how the 3D sounds are rendered (linux/miles/include/miles_ext.h).
+enum eHeadphoneAudio {
+    HEADPHONE_AUDIO_Off,        // the plain stereo pan, the original's
+    HEADPHONE_AUDIO_Best,       // the best 3D back end the platform has (macOS: Apple Spatial Audio, else our HRTF)
+    HEADPHONE_AUDIO_HrtfOnly,   // our own HRTF (software, on the stereo output), whatever else there is
+    HEADPHONE_AUDIO_COUNT,
+};
+extern int g_headphoneAudio;
+// What the Options row shows for a mode, and the mode its click selects next. On Linux the row is Off / On (the HRTF);
+// on macOS Off / Apple Spatial / HRTF (just Off / HRTF where the Apple back end is not there).
+const char* GetHeadphoneAudioName(int mode);
+int NextHeadphoneAudio(int mode);
+#endif
+
 // One of the driver's Miles handles and whether it is free to hand out.
 template <class H>
 struct AudioVoice {
@@ -223,6 +238,15 @@ public:
     virtual bool SetCone(int type, int index, int innerAngle, int outerAngle, float outerVolume);
     virtual bool GetOrientation(int type, int index, NiPoint3* front, NiPoint3* up);
     virtual bool SetOrientation(int type, int index, NiPoint3 front, NiPoint3 up);
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
+    // The elevation (degrees above the listener's horizon) a 3D sample is heard from by the headphone audio, whatever
+    // its height; not a slot of the original's.
+    bool SetElevation3D(int type, int index, float degrees);
+    // The headphone audio's routing of a sample or stream (a 3D sample too): whether it is an ambience bed, and how much
+    // of it goes to the reverb (before the scene's amount). Set after every open: a loaded voice starts with neither.
+    bool SetAmbience2D(int type, int index, bool bed);
+    bool SetReverbSend(int type, int index, float send);
+#endif
     virtual void Reset();
     virtual bool CountVoices();
     virtual bool CreateVoices(int type);

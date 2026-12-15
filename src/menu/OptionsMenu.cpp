@@ -2,6 +2,9 @@
 
 #include <string.h>
 
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
+#include <miles_ext.h>
+#endif
 #include <NiDX9Renderer.h>
 #include <NiDX9SystemDesc.h>
 #include <NiSourceTexture.h>
@@ -184,6 +187,10 @@ static __forceinline bool IsOptionRowShown(int row)
         return s_monitorCount > 1;
     case OPT_HighResAssets:
         return HasHighResAssets();
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
+    case OPT_HeadphoneAudio:
+        return MilesHeadphoneAudioAvailable();
+#endif
     case OPT_ControllerLayout:
     case OPT_DeadZone:
     case OPT_DeadZoneShape:
@@ -505,6 +512,11 @@ void SetOptionLabel(int row)
     case OPT_3DSoundDriver:
         g_textFormatter.SetText("3D Sound Driver");
         break;
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
+    case OPT_HeadphoneAudio:
+        g_textFormatter.SetText("3D Headphone Audio");
+        break;
+#endif
     case OPT_ExitAudioSettings:
         g_textFormatter.SetText("Exit Audio Settings");
         break;
@@ -753,6 +765,12 @@ void DrawOptionValue(int row, NiPointer<FxWidget>* widgets, int x, int y)
         g_textFormatter.SetText(GetFrameRateLimitName(g_frameRateLimit));
         g_hudTextSize = 100;
         DrawHudText(NULL, g_strBuffer, x, y, 100, 0xffffffff, HUD_ALIGN_LEFT, -1, 0);
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
+    } else if (row == OPT_HeadphoneAudio) {
+        g_textFormatter.SetText(GetHeadphoneAudioName(g_headphoneAudio));
+        g_hudTextSize = 100;
+        DrawHudText(NULL, g_strBuffer, x, y, 100, 0xffffffff, HUD_ALIGN_LEFT, -1, 0);
+#endif
     } else if (row == OPT_Aging || row == OPT_ShotSpeed || row == OPT_PromotionDifficulty
                || row == OPT_AttackCostsRank) {
         const char* value;
@@ -1827,6 +1845,21 @@ void RunOptionsPage(bool filesEnabled)
             g_bHighResAssets = !g_bHighResAssets;
             SetPauseMenuWidgetsHidden(g_pPauseMenu, false);
             break;
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
+        case INPUT_KEY_REGION + OPT_HeadphoneAudio:
+            // The next mode (Off and On; on the Mac Off, Apple Spatial and HRTF); the back end is chosen when the audio
+            // driver opens, so the next start. Written to Config.ini when the page closes.
+            PlayMenuSound(MNS_CheckBoxClick);
+            g_textFormatter.SetText("You must restart the game for this\nsetting to take full effect.\n");
+            WordWrap(48, 0);
+            SetPauseMenuWidgetsHidden(g_pPauseMenu, true);
+            g_clickRegionCount = 0;
+            ShowMessageBox(g_hudWidth / 4 + 16, g_hudHeight / 4 + 1, "pauseMenuBG.dds", 0, MESSAGE_BOX_NO_TIMEOUT,
+                           NULL, NULL, -1, 0, 0);
+            g_headphoneAudio = NextHeadphoneAudio(g_headphoneAudio);
+            SetPauseMenuWidgetsHidden(g_pPauseMenu, false);
+            break;
+#endif
         case INPUT_KEY_REGION + OPT_FrameRateLimit: {
             // One limit per line; the one taken applies at once and is written to Config.ini when the page closes.
             PlayMenuSound(MNS_Select2);

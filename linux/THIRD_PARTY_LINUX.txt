@@ -20,6 +20,14 @@ FFmpeg 7.1.1, the Bink decoders and demuxer only (linked in: the movies)
 dr_wav, dr_mp3 by David Reid (linked in: sound decoding)
     https://github.com/mackron/dr_libs           public domain / MIT-0
 
+SADIE II HRIR database, subject D1 (Neumann KU100), University of York (linked in: the HRTF for 3D headphone audio)
+    https://www.york.ac.uk/sadie-project/database.html    Apache License 2.0 (SADIE-II-LICENSE.txt)
+    "Copyright 2018, University of York. All measurements are Copyright University of York."
+    Citation: C. Armstrong, L. Thresh, D. Murphy, G. Kearney, "A Perceptual Evaluation of Individual and Non-Individual
+    HRTFs: A Case Study of the SADIE II Database", Applied Sciences 8(11), 2029 (2018), doi:10.3390/app8112029
+    Modified: resampled to 22050 Hz, 128 taps, 721 directions, int16, by linux/miles/third_party/sadie2_d1/convert.py
+    (the table is hrtf_sadie2_d1_22k.h next to it; its header comment names the source file and its hash).
+
 The LGPL parts are linked statically; the whole program builds from the public repository
 (https://github.com/Pannoniae/pirates, linux/), which is how to relink it against changed versions of them.
 

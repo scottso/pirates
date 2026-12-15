@@ -6,6 +6,9 @@
 
 #include "audio/AudioControl.h"
 #include "audio/AudioDriver.h"
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
+#include "audio/AudioScripts.h"
+#endif
 #include "audio/AudioSystem.h"
 #include "audio/SharedSoundData.h"
 #include "core/MathUtil.h"
@@ -441,6 +444,87 @@ float SoundFade::Update(float time) {
     return to;
 }
 
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
+// The headphone audio's ambience beds (macOS): 2D scripts of constant sound around the listener (wind, waves, rain, a
+// room's tone) that a spatial back end renders as a bed turning with the head, instead of in the head. One-shots (the
+// rumble's RumbleAmb) and anything the music path plays (Sound2D::SetHeadphoneDry) stay on the stereo bypass.
+static const int s_ambienceScripts[] = {
+    S2D_Sailing_SmoothWind,   S2D_Duel_SSWindRampart, S2D_Sailing_OceanWaves, S2D_Sailing_BeachWaves,
+    S2D_Sailing_WindStream,   S2D_Sailing_RainStorm,  S2D_Sailing_Rumble,     S2D_Duel_ShipDuelSFXBed,
+    S2D_Duel_DuelCourtAmb,    S2D_Duel_DuelTavernAmb, S2D_LandBattle_AmbientBed, S2D_Tavern_TavernAmbBed,
+};
+
+// How much of a 2D sound goes to the scene's reverb, as a multiplier of the scene's amount (AudioManager.cpp): wet 1.0,
+// light 0.4, and the dance's few at the weights of its table. A sound not here is dry. The first row that holds the
+// script wins, so a single script is listed before the range it lies in. The tables of the 3D scripts are in
+// Sound3D.cpp. Everything the music path plays is dry whatever it is here (SetHeadphoneDry).
+static const float REVERB_WET = 1.0f;
+static const float REVERB_LIGHT = 0.4f;
+
+struct ScriptReverb {
+    int first;  // eScript2D
+    int last;
+    float send;
+};
+
+static const ScriptReverb s_reverb2DScripts[] = {
+    // The dance: the baton wet, the daughter's cheers and sighs half, the tuning and the outros a third. The tuning and
+    // the outro rows are dead: the music path plays them and forces them dry (SetHeadphoneDry), kept at the dance's
+    // weights in case that changes. The stumble footsteps (FootHard, FootNorm, FootSoft, FootSlide) were decided dry.
+    {S2D_Dance_ConductBaton, S2D_Dance_ConductBaton, REVERB_WET},
+    {S2D_Dance_FemaleNeg1, S2D_Dance_FemalePos3, 0.5f},
+    {S2D_Dance_Tuning, S2D_Dance_Tuning, 0.33f},
+    {S2D_Dance_DanceOutroGood, S2D_Dance_DanceOutroPoor, 0.33f},
+    // The cannon salute (also played at sea, where the scene has no room).
+    {S2D_Carib_ECannon, S2D_Carib_ECannon, REVERB_WET},
+    {S2D_Sailing_ECannon, S2D_Sailing_ECannon, REVERB_WET},
+    // The merchant's and shipwright's foley.
+    {S2D_Carib_MShipBagCatch, S2D_Carib_MShipPencil3, REVERB_LIGHT},
+    {S2D_Carib_MShipSWRepair, S2D_Carib_MShipSWUpgrade, REVERB_LIGHT},
+    {S2D_Carib_MShipMerchFarsight, S2D_Carib_MShipMerchFarsight, REVERB_WET},
+    {S2D_Carib_MShipMerchPCGives, S2D_Carib_MShipMerchPCRecvs, REVERB_WET},
+    // The shops' room tones: light, and ordinary stereo (not in the bed list).
+    {S2D_Carib_MerchantAmbBed, S2D_Carib_ShipwrightAmbBed, REVERB_LIGHT},
+    // Decided dry (no row): the interface sounds (S2D_Generic_ IF*, PriceUp, Boing, Pencil), ShipBell, CoinLoop,
+    // CoinsEnd, the fame sting, the Caribbean leaders' speeches (Chief, Monk, HavenMustache, HavenKnife), the opening
+    // narration (OpenBart, OpenPC, OpenPoints, OpenChoice) and the dance stumble footsteps.
+    // The courtyard and tavern duels: the room tones and the stage cues wet, the cheers and the ship's bed light.
+    {S2D_Duel_TavDuelUpstairs, S2D_Duel_TavDuelEnemyFallsAlt, REVERB_WET},
+    {S2D_Duel_ShipDuelSFXBed, S2D_Duel_ShipDuelSFXBed, REVERB_LIGHT},
+    {S2D_Duel_CheerPirates, S2D_Duel_CheerSoldiers, REVERB_LIGHT},
+    {S2D_Duel_DuelCourtAmb, S2D_Duel_DuelTavernAmb, REVERB_WET},
+    {S2D_LandBattle_AmbientBed, S2D_LandBattle_AmbientBed, REVERB_LIGHT},
+    // The governor's mansion: its foley wet, the voices light (his and the daughter's speech, the player's).
+    {S2D_Mansion_GovPCButtVox, S2D_Mansion_GovPCButtVox, REVERB_LIGHT},
+    {S2D_Mansion_GovBodyFallBut, S2D_Mansion_GovSwordOut, REVERB_WET},
+    {S2D_Mansion_PCButtVox, S2D_MansionGov_GovWelcome, REVERB_LIGHT},
+    // The tavern: the room tone and the foley (boots, hands, coins, maps, chairs, steps) wet, the speech light.
+    {S2D_TavSpeech_TavBarmAdmire, S2D_Tavern_TavPCAYes, REVERB_LIGHT},
+    {S2D_Tavern_TavBootRug1, S2D_Tavern_TavChair4, REVERB_WET},
+    {S2D_Tavern_TavernAmbBed, S2D_Tavern_TavernAmbBed, REVERB_WET},
+    {S2D_Tavern_Tav_CrewAccept, S2D_Tavern_Tav_CrewGreet, REVERB_LIGHT},
+    {S2D_Tavern_PCFoot3, S2D_Tavern_GalFoot, REVERB_WET},
+};
+
+static float Reverb2DFor(int script) {
+    for (const ScriptReverb& row : s_reverb2DScripts) {
+        if (script >= row.first && script <= row.last) {
+            return row.send;
+        }
+    }
+    return 0.0f;
+}
+
+static bool IsAmbienceBed(int script) {
+    for (int bed : s_ambienceScripts) {
+        if (bed == script) {
+            return true;
+        }
+    }
+    return false;
+}
+#endif
+
 Sound2D::~Sound2D() {
     Clear();
 }
@@ -456,6 +540,25 @@ bool Sound2D::OpenSample(bool isMp3) {
                                             m_data->GetDataSize(m_params.variant), isMp3);
     return m_sample != -1;
 }
+
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
+void Sound2D::ApplyHeadphoneRouting() {
+    if (g_headphoneAudio == HEADPHONE_AUDIO_Off || m_params.script == NULL) {
+        return;
+    }
+    bool bed = !m_headphoneDry && IsAmbienceBed(m_params.script->id);
+    float send = m_headphoneDry ? 0.0f : Reverb2DFor(m_params.script->id);
+    g_audioSystem.m_driver->SetAmbience2D(GetDriverType(), GetDriverHandle(), bed);
+    g_audioSystem.m_driver->SetReverbSend(GetDriverType(), GetDriverHandle(), send);
+}
+
+void Sound2D::SetHeadphoneDry() {
+    m_headphoneDry = true;
+    if (m_initialised) {
+        ApplyHeadphoneRouting();
+    }
+}
+#endif
 
 void Sound2D::Update(float elapsed) {
     if (IsPaused()) {
@@ -577,6 +680,10 @@ bool Sound2D::Open(const char* name) {
     g_audioSystem.m_driver->GetPlaybackRate(GetDriverType(), GetDriverHandle(), &m_params.settings.baseRate);
     g_audioSystem.AddSound2D(this);
     ApplyScript();
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
+    m_headphoneDry = false;
+    ApplyHeadphoneRouting();
+#endif
     // The driver starts at volume 0; Update applies the volume.
     float volume = m_params.settings.volume;
     SetVolume(0.0f, false);
@@ -820,6 +927,10 @@ void Sound2D::UpdateDelay() {
             m_sample = g_audioSystem.m_driver->Open(AVT_Sample, m_data->GetData(m_params.variant),
                                                     m_data->GetDataSize(m_params.variant), false);
         }
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
+        // The loaded voice starts with no bed mark and no send.
+        ApplyHeadphoneRouting();
+#endif
         Script2D* script = m_params.script;
         if (script->maxTimeDelay != -1 && script->minTimeDelay != -1) {
             m_params.nextPlayTime =
