@@ -1,5 +1,5 @@
 #!/bin/bash
-# Writes the README.txt of one platform's extras download (all three are .7z archives with this readme inside).
+# Writes the README.txt of one platform's extras download (all three are .zip archives with this readme inside).
 #
 #   readme.sh <mac|linux|windows> <out file> [<base readme>]
 #
@@ -8,7 +8,7 @@
 #   mac      written here (upstream's macos/package/README.txt describes the ad hoc signed plain build: wrong for this signed one)
 #   linux    written here (linux/README.md is for people who build the game; the AppImage's own text is in AppRun and
 #            README-steamdeck.md, which this readme summarises)
-#   windows  the readme the build's .7z already holds (pirates64_readme.txt), given as <base readme>; its lines are kept as they are
+#   windows  the readme the build's package already holds (pirates64_readme.txt), given as <base readme>; its lines are kept as they are
 #            and the notice is put in front of them (CRLF, like the file)
 # Environment: TAG (1.2.4-extras), VER (1.2.4), FORK and UPSTREAM (owner/repo), SIGNING (mac only: adhoc for a dry run, else
 # developer-id). The Windows output has CRLF line ends, the others LF.
@@ -100,7 +100,7 @@ DXVK on Vulkan 1.4, so it needs a graphics card and driver that support it.
 
 Start
 -----
-1. Run Pirates64-x86_64.AppImage. This .7z keeps its executable permission; if your unpacking tool dropped it, make it
+1. Run Pirates64-x86_64.AppImage. The .zip stores its executable permission; if your unpacking tool dropped it, make it
    executable again (chmod +x Pirates64-x86_64.AppImage).
 2. The game needs the folder of your Pirates! install (the one that holds Pirates!.exe and Assets with Pak0.FPK). It
    looks for it by itself, in this order: PIRATES_GAME_DATA, the folder it used last time, the folder the AppImage is

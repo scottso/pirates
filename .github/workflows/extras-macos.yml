@@ -2,8 +2,8 @@ name: extras
 
 # Builds an "extras" release of this fork: the fork's `extras` branch, as it stands, built directly for macOS, Linux and Windows.
 # `extras` is upstream's `main` plus the extras' branches, merged by the maintainer (every merge GPG-signed) and pushed. The macOS
-# build is Developer ID signed and notarized with the same secrets as sign-macos.yml; the Linux AppImage and the Windows 7z are
-# built the way upstream's release.yml builds them and are not code-signed. Every download is a .7z with the program and a
+# build is Developer ID signed and notarized with the same secrets as sign-macos.yml; the Linux AppImage and the Windows package are
+# built the way upstream's release.yml builds them and are not code-signed. Every download is a .zip with the program and a
 # README.txt that says this is the extras build (macos/extras/readme.sh). All are published on this fork in one release,
 # <version>-extras, <version>-extras.2 ... where <version> is the latest release of Pannoniae/pirates64. Only the macOS build is
 # required: the Linux and Windows jobs are optional and independent (a failed one is a red job in the run and its file is left
@@ -47,11 +47,10 @@ env:
   PLAIN_ASSET: Pirates64-macOS-arm64-signed.zip
   PKG_ASSET: Pirates64-macOS-arm64.zip
   OUT_ASSET: Pirates64-macOS-arm64-extras.zip
-  # What is published: one .7z a platform, each holding the program and a README.txt (the Windows one keeps the name the
-  # build gives it, pirates64_readme.txt). The macOS zip above is only the form resign.sh takes and gives.
-  MAC_ASSET: Pirates64-macOS-arm64-extras.7z
-  LINUX_ASSET: Pirates64-Linux-x86_64-extras.7z
-  WINDOWS_ASSET: Pirates64-Windows-x64-extras.7z
+  # What is published: one .zip a platform, each holding the program and a README.txt (the Windows one keeps the name the
+  # build gives it, pirates64_readme.txt).
+  LINUX_ASSET: Pirates64-Linux-x86_64-extras.zip
+  WINDOWS_ASSET: Pirates64-Windows-x64-extras.zip
 
 jobs:
   # Brings the fork up to date before anything is detected: the fork's `main` fast-forwarded to upstream's, `main` merged into
@@ -358,7 +357,7 @@ jobs:
           [ -d "$app" ] || { echo "::error::the build's zip holds no Pirates64.app"; exit 1; }
           ver=$(plutil -extract CFBundleShortVersionString raw -o - "$app/Contents/Info.plist")
           [ "$ver" = "$VER" ] || { echo "::error::the bundle's version is $ver, not $VER"; exit 1; }
-          # The README.txt beside the app (not part of the signed bundle) is the extras one; resign.sh and pack7z.sh carry it over.
+          # The README.txt beside the app (not part of the signed bundle) is the extras one; resign.sh carries it over.
           # A dry run signs ad hoc later, so its readme must not say the app is notarized.
           TAG=$EXTRAS_TAG FORK=$FORK UPSTREAM=$UPSTREAM VER=$VER SIGNING=$README_SIGNING macos/extras/readme.sh mac "$st/README.txt"
           plutil -insert PiratesBuild -string "$EXTRAS_TAG ($LABEL)" "$app/Contents/Info.plist"
@@ -421,7 +420,7 @@ jobs:
       - name: Host tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends squashfs-tools p7zip-full
+          sudo apt-get install -y --no-install-recommends squashfs-tools zip unzip
           python -m pip install pillow
 
       - name: Restore the build image
@@ -463,11 +462,11 @@ jobs:
         working-directory: extras-src
         run: linux/package/build-appimage.sh
 
-      # The download is a .7z (it keeps the AppImage's executable permission, which a workflow artifact does not) with the
+      # The download is a .zip (Info-ZIP zip stores the executable permission, which a workflow artifact does not keep) with the
       # AppImage and a README.txt for Linux players. It is extracted again and what came out is checked: the files, the
       # executable bit, and the label in the program. The squashfs starts after the runtime (the AppImage is the runtime followed by
       # the image, as build-appimage.sh writes it), so unsquashfs reads the program out of it without running or mounting anything.
-      - name: Make the .7z and check it
+      - name: Make the .zip and check it
         id: pkg
         timeout-minutes: 10
         run: |
@@ -480,17 +479,18 @@ jobs:
           cp "$src" "$stage/Pirates64-x86_64.AppImage"
           chmod +x "$stage/Pirates64-x86_64.AppImage"
           TAG=$EXTRAS_TAG VER=$VER FORK=$FORK UPSTREAM=$UPSTREAM macos/extras/readme.sh linux "$stage/README.txt"
-          (cd "$stage" && 7z a -t7z -mx=9 "$RUNNER_TEMP/pkg/$LINUX_ASSET" Pirates64-x86_64.AppImage README.txt >/dev/null)
-          7z x -o"$chk" "$RUNNER_TEMP/pkg/$LINUX_ASSET" >/dev/null
-          [ "$(ls -A "$chk" | sort | tr '\n' ' ')" = "Pirates64-x86_64.AppImage README.txt " ] || { echo "::error::the .7z does not hold exactly the AppImage and README.txt"; ls -A "$chk"; exit 1; }
-          [ -x "$chk/Pirates64-x86_64.AppImage" ] || { echo "::error::the AppImage lost its executable permission in the .7z"; exit 1; }
+          # -X: no extra file attributes (owner ids); the Unix permissions stay. The AppImage is compressed already, but zip is cheap.
+          (cd "$stage" && zip -q -X -9 "$RUNNER_TEMP/pkg/$LINUX_ASSET" Pirates64-x86_64.AppImage README.txt)
+          unzip -q "$RUNNER_TEMP/pkg/$LINUX_ASSET" -d "$chk"
+          [ "$(ls -A "$chk" | sort | tr '\n' ' ')" = "Pirates64-x86_64.AppImage README.txt " ] || { echo "::error::the .zip does not hold exactly the AppImage and README.txt"; ls -A "$chk"; exit 1; }
+          [ -x "$chk/Pirates64-x86_64.AppImage" ] || { echo "::error::the AppImage lost its executable permission in the .zip"; exit 1; }
           grep -qF "Pirates64 $EXTRAS_TAG: the extras build" "$chk/README.txt" || { echo "::error::README.txt is not the extras readme"; exit 1; }
           unsquashfs -o "$(stat -c %s extras-src/build/appimage/runtime-x86_64)" -d "$RUNNER_TEMP/sq" "$chk/Pirates64-x86_64.AppImage" bin/pirates64 >/dev/null
           grep -aqF "$EXTRAS_TAG" "$RUNNER_TEMP/sq/bin/pirates64" || { echo "::error::the program does not hold the label $EXTRAS_TAG (is the PIRATES_VERSION_LABEL commit in extras?)"; exit 1; }
           echo "the program holds the label $EXTRAS_TAG"
-          7z l "$RUNNER_TEMP/pkg/$LINUX_ASSET"
+          unzip -l "$RUNNER_TEMP/pkg/$LINUX_ASSET"
           sha=$(sha256sum < "$RUNNER_TEMP/pkg/$LINUX_ASSET" | cut -d' ' -f1)
-          [[ "$sha" =~ ^[0-9a-f]{64}$ ]] || { echo "::error::cannot hash the .7z ('$sha')"; exit 1; }
+          [[ "$sha" =~ ^[0-9a-f]{64}$ ]] || { echo "::error::cannot hash the .zip ('$sha')"; exit 1; }
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -500,7 +500,7 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-  # Windows x64 7z, optional: the same steps as upstream's release.yml `windows` job (`python build.py -b`: the engine, Release|x64,
+  # Windows x64 .zip, optional: the same steps as upstream's release.yml `windows` job (`python build.py -b`: the engine, Release|x64,
   # the package), on the extras commit. Read-only token, no secrets, no environment. Not code-signed. Its failure fails this job and
   # nothing else.
   build-windows:
@@ -554,9 +554,10 @@ jobs:
         run: python build.py -b
 
       # The build's .7z (package.py) holds the readme as pirates64_readme.txt, a Windows readme already. The extras notice goes in front
-      # of its text: the archive is extracted, the readme replaced, and packed again the way package.py packs it. What the .7z
-      # holds is then checked from a fresh extraction: the program, its Direct3D DLL, the readme with the notice, the label.
-      - name: Make the .7z and check it
+      # of its text: the archive is extracted, the readme replaced, and the same tree packed as a .zip (files at the top level, as in the
+      # .7z; 7-Zip writes "/" in entry names). The .zip is then extracted again and compared with the tree, file for file, and checked
+      # for the program, its Direct3D DLL, the readme with the notice and the label.
+      - name: Make the .zip and check it
         id: pkg
         timeout-minutes: 10
         run: |
@@ -569,10 +570,13 @@ jobs:
           [ -f "$stage/pirates64_readme.txt" ] || { echo "::error::the build's .7z has no pirates64_readme.txt"; exit 1; }
           TAG=$EXTRAS_TAG VER=$VER FORK=$FORK UPSTREAM=$UPSTREAM macos/extras/readme.sh windows "$RUNNER_TEMP/readme.txt" "$stage/pirates64_readme.txt"
           cp "$RUNNER_TEMP/readme.txt" "$stage/pirates64_readme.txt"
-          (cd "$stage" && "$SZ" a -t7z "$RUNNER_TEMP/pkg/$WINDOWS_ASSET" '*' -mx=9 -mmt=on >/dev/null)
+          (cd "$stage" && "$SZ" a -tzip "$RUNNER_TEMP/pkg/$WINDOWS_ASSET" '*' -mx=9 -mmt=on >/dev/null)
           "$SZ" x -o"$chk" "$RUNNER_TEMP/pkg/$WINDOWS_ASSET" -y >/dev/null
+          # nothing lost, nothing added, nothing changed
+          diff -r "$stage" "$chk" || { echo "::error::the .zip does not hold the same files as the build's package"; exit 1; }
+          python -c "import sys, zipfile; n = zipfile.ZipFile(sys.argv[1]).namelist(); bad = [x for x in n if '\\\\' in x or x.startswith('/')]; sys.exit('bad entry names: %s' % bad[:5] if bad else 0)" "$RUNNER_TEMP/pkg/$WINDOWS_ASSET"
           for f in pirates64.exe d3d9x64.dll pirates64_readme.txt; do
-            [ -f "$chk/$f" ] || { echo "::error::the .7z has no $f"; exit 1; }
+            [ -f "$chk/$f" ] || { echo "::error::the .zip has no $f"; exit 1; }
           done
           grep -qF "Pirates64 $EXTRAS_TAG: the extras build" "$chk/pirates64_readme.txt" || { echo "::error::pirates64_readme.txt does not start with the extras notice"; exit 1; }
           grep -aqF "$EXTRAS_TAG" "$chk/pirates64.exe" || { echo "::error::pirates64.exe does not hold the label $EXTRAS_TAG (is the PIRATES_VERSION_LABEL commit in extras?)"; exit 1; }
@@ -580,7 +584,7 @@ jobs:
           "$SZ" l "$RUNNER_TEMP/pkg/$WINDOWS_ASSET"
           # From stdin: given a file name with a backslash (RUNNER_TEMP is D:\a\_temp here), GNU sha256sum starts its line with a "\"
           sha=$(sha256sum < "$RUNNER_TEMP/pkg/$WINDOWS_ASSET" | cut -d' ' -f1)
-          [[ "$sha" =~ ^[0-9a-f]{64}$ ]] || { echo "::error::cannot hash the .7z ('$sha')"; exit 1; }
+          [[ "$sha" =~ ^[0-9a-f]{64}$ ]] || { echo "::error::cannot hash the .zip ('$sha')"; exit 1; }
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -755,6 +759,9 @@ jobs:
           mkdir -p "$chk"
           ditto -x -k "$RUNNER_TEMP/out/$OUT_ASSET" "$chk"
           app=$(find "$chk" -maxdepth 1 -name '*.app')
+          # the published zip: the app and README.txt at the top level, nothing else, and the extras readme
+          [ "$(ls -A "$chk" | sort | tr '\n' ' ')" = "Pirates64.app README.txt " ] || { echo "::error::the signed zip does not hold exactly Pirates64.app and README.txt"; ls -A "$chk"; exit 1; }
+          grep -qF "Pirates64 $EXTRAS_TAG: the extras build" "$chk/README.txt" || { echo "::error::README.txt is not the extras readme"; exit 1; }
           spctl_out=$(spctl -a -vv -t exec "$app" 2>&1) || { echo "::error::spctl rejected the app"; exit 1; }
           case "$spctl_out" in *"source=Notarized Developer ID"*) echo "spctl: Notarized Developer ID";; *) echo "::error::spctl did not report Notarized Developer ID"; exit 1;; esac
           xcrun stapler validate "$app"
@@ -762,22 +769,6 @@ jobs:
           [ -n "$team" ] && [ "$team" = "$APPLE_TEAM_ID" ] || { echo "::error::the signed app's TeamIdentifier is not the pinned team"; exit 1; }
           echo "TeamIdentifier matches the pin"
           plutil -extract PiratesBuild raw -o - "$app/Contents/Info.plist" | grep -q "^$EXTRAS_TAG (" || { echo "::error::PiratesBuild is gone from the signed app"; exit 1; }
-          rm -rf "$chk"
-
-      # The published form: the stapled app and README.txt as a .7z, as sign-macos.yml publishes upstream's. pack7z.sh extracts it again and
-      # checks the extracted app: identical to the signed one, codesign, spctl (Notarized Developer ID), stapler. Signing and
-      # notarizing are done by now and are not touched.
-      - name: Pack the .7z and verify the round trip
-        run: |
-          set -euo pipefail
-          macos/sign/pack7z.sh "$RUNNER_TEMP/out/$OUT_ASSET" "$RUNNER_TEMP/out/$MAC_ASSET" --full
-          SZ=$(command -v 7zz || command -v 7z)
-          list=$("$SZ" l -ba "$RUNNER_TEMP/out/$MAC_ASSET" | awk '{print $NF}')
-          printf '%s\n' "$list" | grep -qx 'README.txt' || { echo "::error::the .7z has no README.txt at its top level"; exit 1; }
-          printf '%s\n' "$list" | grep -qx 'Pirates64.app/Contents/MacOS/pirates64' || { echo "::error::the .7z has no program"; exit 1; }
-          chk="$RUNNER_TEMP/chk7"; rm -rf "$chk"; mkdir "$chk"
-          "$SZ" x -o"$chk" "$RUNNER_TEMP/out/$MAC_ASSET" README.txt >/dev/null
-          grep -qF "Pirates64 $EXTRAS_TAG: the extras build" "$chk/README.txt" || { echo "::error::the .7z's README.txt is not the extras readme"; exit 1; }
           rm -rf "$chk"
 
       # The tag points at the maintainer's own commit, which is already on the fork: creating the tag adds no objects. The commit
@@ -800,8 +791,8 @@ jobs:
             exit 1
           fi
           cd "$RUNNER_TEMP/out"
-          # The files of the release: the macOS .7z, then the optional ones that were built (SHA256SUMS.txt lists them all).
-          files=("$MAC_ASSET")
+          # The files of the release: the macOS zip, then the optional ones that were built (SHA256SUMS.txt lists them all).
+          files=("$OUT_ASSET")
           unset LINUX_NAME LINUX_SHA WINDOWS_NAME WINDOWS_SHA
           if [ "$HAVE_LINUX" = true ]; then
             cp "$RUNNER_TEMP/in-linux/$LINUX_ASSET" .
@@ -816,7 +807,7 @@ jobs:
             export WINDOWS_NAME=$WINDOWS_ASSET WINDOWS_SHA
           fi
           shasum -a 256 "${files[@]}" > SHA256SUMS.txt
-          zip_sha=$(shasum -a 256 "$MAC_ASSET" | cut -d' ' -f1)
+          zip_sha=$(shasum -a 256 "$OUT_ASSET" | cut -d' ' -f1)
           {
             echo "### Release files"
             printf -- '- %s\n' "${files[@]}"
@@ -825,7 +816,7 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
           # The plain release of the version: the official one (it carries the Developer ID signed .7z, see sign-macos.yml).
           plain_url="https://github.com/$PIRATES64/releases/tag/$VER"
-          export PLAIN_URL=$plain_url ZIP_NAME=$MAC_ASSET ZIP_SHA=$zip_sha REPORT="$RUNNER_TEMP/report" PIRATES64 UPSTREAM FORK VER EXTRAS_TAG EXTRAS_SHA
+          export PLAIN_URL=$plain_url ZIP_NAME=$OUT_ASSET ZIP_SHA=$zip_sha REPORT="$RUNNER_TEMP/report" PIRATES64 UPSTREAM FORK VER EXTRAS_TAG EXTRAS_SHA
           export SIGN_LINE="Developer ID signed, notarized and stapled by this workflow (spctl reports Notarized Developer ID, the ticket validates, the team id equals the pinned one)."
           "$GITHUB_WORKSPACE/macos/extras/notes.sh" > notes.md
           title=$(head -1 notes.md)
@@ -905,16 +896,14 @@ jobs:
           codesign --verify --deep --strict "$app"
           rm -rf "$chk"
 
-      # As the sign job, with an ad hoc identity: the same .7z (pack7z.sh without --full, which needs a Developer ID app).
-      - name: Re-sign ad hoc (no notarization) and pack the .7z
+      - name: Re-sign ad hoc (no notarization)
         run: |
           set -euo pipefail
           macos/sign/resign.sh "$RUNNER_TEMP/in/$PKG_ASSET" --identity - --no-notarize --out "$RUNNER_TEMP/out"
           mv "$RUNNER_TEMP/out/$PLAIN_ASSET" "$RUNNER_TEMP/out/$OUT_ASSET"
-          macos/sign/pack7z.sh "$RUNNER_TEMP/out/$OUT_ASSET" "$RUNNER_TEMP/out/$MAC_ASSET"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: dry-run-extras-adhoc-signed
-          path: ${{ runner.temp }}/out/${{ env.MAC_ASSET }}
+          path: ${{ runner.temp }}/out/${{ env.OUT_ASSET }}
           retention-days: 14

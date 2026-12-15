@@ -3,7 +3,7 @@
 # UPSTREAM PIRATES64 FORK (owner/repo), VER (upstream version, 1.2.4), EXTRAS_TAG (1.2.4-extras), EXTRAS_SHA (the extras commit that was
 # built), REPORT (dir with report.tsv, meta.tsv and label, from plan.sh), PLAIN_URL (the official release of VER), ZIP_NAME, ZIP_SHA, SIGN_LINE (one line on signing and
 # notarization), WORKFLOW_URL.
-# Optional, for the Linux and Windows .7z files when they were built and are attached: LINUX_NAME and LINUX_SHA, WINDOWS_NAME and
+# Optional, for the Linux and Windows .zip files when they were built and are attached: LINUX_NAME and LINUX_SHA, WINDOWS_NAME and
 # WINDOWS_SHA (each pair set or both unset). With neither pair the notes are those of a macOS-only release (the same text, without
 # the sections that name several files).
 set -euo pipefail
@@ -73,7 +73,7 @@ if [ "$others" = true ]; then
   echo
   echo "- \`$ZIP_NAME\`: **macOS** (Apple silicon): \`Pirates64.app\` and a \`README.txt\`. Developer ID signed and notarized."
   if [ -n "$LINUX_NAME" ]; then
-    echo "- \`$LINUX_NAME\`: **Linux** x86-64, the AppImage, which keeps its executable permission when unpacked, and a \`README.txt\`. It needs your own copy of the game (the folder with \`Assets\`): it looks for a Steam or GOG install and asks if it finds none."
+    echo "- \`$LINUX_NAME\`: **Linux** x86-64, the AppImage and a \`README.txt\`. The .zip stores the AppImage's executable permission; if your unpacker drops it, \`chmod +x\` it. It needs your own copy of the game (the folder with \`Assets\`): it looks for a Steam or GOG install and asks if it finds none."
   fi
   if [ -n "$WINDOWS_NAME" ]; then
     echo "- \`$WINDOWS_NAME\`: **Windows** x64, with its readme as \`pirates64_readme.txt\`. Unpack it into your Pirates! install folder (nothing of the game's own files is replaced)."
@@ -89,8 +89,6 @@ fi
 echo "Who it is for: players who want these extras. Everyone else should use the [official release]($PLAIN_URL)."
 echo
 echo "Support: problems with the extras go to [this fork's issues]($fork_url/issues), not upstream's. A problem that also happens on the plain build can be reported upstream."
-echo
-echo "The macOS file is a .7z. On recent macOS, double-clicking it unpacks it; if that does not work, Keka, The Unarchiver or \`7zz x\` (the \`sevenzip\` Homebrew package) will. It holds \`Pirates64.app\` and a \`README.txt\`."
 echo
 if [ "$others" = true ]; then
   echo "Version: the main menu's version line (bottom right) ends in ($EXTRAS_TAG) on every system; before it come the game version and the build's date and commit, as in \`1, 0, 2, 0, (<date>-<commit>)\`. On macOS the app also reports $VER, like the plain build, and the \`PiratesBuild\` key of its Info.plist says this is the extras build and what it contains:"
