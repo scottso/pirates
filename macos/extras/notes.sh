@@ -4,7 +4,8 @@
 # built), REPORT (dir with report.tsv, meta.tsv and label, from plan.sh), PLAIN_URL (the official release of VER), ZIP_NAME, ZIP_SHA, SIGN_LINE (one line on signing and
 # notarization), WORKFLOW_URL.
 # Optional, for the Linux and Windows .7z files when they were built and are attached: LINUX_NAME and LINUX_SHA, WINDOWS_NAME and
-# WINDOWS_SHA (each pair set or both unset). With neither pair the notes are those of a macOS-only release, unchanged.
+# WINDOWS_SHA (each pair set or both unset). With neither pair the notes are those of a macOS-only release (the same text, without
+# the sections that name several files).
 set -euo pipefail
 : "${UPSTREAM:?}" "${PIRATES64:?}" "${FORK:?}" "${VER:?}" "${EXTRAS_TAG:?}" "${EXTRAS_SHA:?}" "${REPORT:?}" "${PLAIN_URL:?}" "${ZIP_NAME:?}" "${ZIP_SHA:?}" "${SIGN_LINE:?}"
 label=$(cat "$REPORT/label")

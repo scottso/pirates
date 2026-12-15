@@ -347,6 +347,7 @@ jobs:
         id: pkg
         env:
           LABEL: ${{ steps.plan.outputs.label }}
+          README_SIGNING: ${{ inputs.dry_run && 'adhoc' || 'developer-id' }}
         run: |
           set -euo pipefail
           st="$RUNNER_TEMP/stage"
@@ -358,7 +359,8 @@ jobs:
           ver=$(plutil -extract CFBundleShortVersionString raw -o - "$app/Contents/Info.plist")
           [ "$ver" = "$VER" ] || { echo "::error::the bundle's version is $ver, not $VER"; exit 1; }
           # The README.txt beside the app (not part of the signed bundle) is the extras one; resign.sh and pack7z.sh carry it over.
-          TAG=$EXTRAS_TAG FORK=$FORK UPSTREAM=$UPSTREAM VER=$VER macos/extras/readme.sh mac "$st/README.txt"
+          # A dry run signs ad hoc later, so its readme must not say the app is notarized.
+          TAG=$EXTRAS_TAG FORK=$FORK UPSTREAM=$UPSTREAM VER=$VER SIGNING=$README_SIGNING macos/extras/readme.sh mac "$st/README.txt"
           plutil -insert PiratesBuild -string "$EXTRAS_TAG ($LABEL)" "$app/Contents/Info.plist"
           codesign --force --timestamp=none -s - "$app"
           codesign --verify --deep --strict "$app"
@@ -484,7 +486,6 @@ jobs:
           [ -x "$chk/Pirates64-x86_64.AppImage" ] || { echo "::error::the AppImage lost its executable permission in the .7z"; exit 1; }
           grep -qF "Pirates64 $EXTRAS_TAG: the extras build" "$chk/README.txt" || { echo "::error::README.txt is not the extras readme"; exit 1; }
           unsquashfs -o "$(stat -c %s extras-src/build/appimage/runtime-x86_64)" -d "$RUNNER_TEMP/sq" "$chk/Pirates64-x86_64.AppImage" bin/pirates64 >/dev/null
-          unsquashfs -o "$(stat -c %s extras-src/build/appimage/runtime-x86_64)" -d "$RUNNER_TEMP/sq" "$RUNNER_TEMP/pkg/$LINUX_ASSET" bin/pirates64 >/dev/null
           grep -aqF "$EXTRAS_TAG" "$RUNNER_TEMP/sq/bin/pirates64" || { echo "::error::the program does not hold the label $EXTRAS_TAG (is the PIRATES_VERSION_LABEL commit in extras?)"; exit 1; }
           echo "the program holds the label $EXTRAS_TAG"
           7z l "$RUNNER_TEMP/pkg/$LINUX_ASSET"

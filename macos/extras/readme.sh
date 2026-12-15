@@ -10,7 +10,8 @@
 #            README-steamdeck.md, which this readme summarises)
 #   windows  the readme the build's .7z already holds (pirates64_readme.txt), given as <base readme>; its lines are kept as they are
 #            and the notice is put in front of them (CRLF, like the file)
-# Environment: TAG (1.2.4-extras), VER (1.2.4), FORK and UPSTREAM (owner/repo). The Windows output has CRLF line ends, the others LF.
+# Environment: TAG (1.2.4-extras), VER (1.2.4), FORK and UPSTREAM (owner/repo), SIGNING (mac only: adhoc for a dry run, else
+# developer-id). The Windows output has CRLF line ends, the others LF.
 set -euo pipefail
 die() { echo "readme.sh: $*" >&2; exit 1; }
 [ $# -ge 2 ] && [ $# -le 3 ] || die "usage: readme.sh <mac|linux|windows> <out file> [<base readme>]"
@@ -21,7 +22,13 @@ up_url="https://github.com/$UPSTREAM"
 
 case "$platform" in
   mac)
-    signed="This copy of Pirates64.app is signed with a Developer ID and notarized by Apple."
+    if [ "${SIGNING:-developer-id}" = adhoc ]; then
+      signed="This copy of Pirates64.app is only ad hoc signed and not notarized (a dry run of the build workflow), so macOS may
+refuse a downloaded copy: try to open it once, then System Settings > Privacy & Security > Open Anyway, or run
+xattr -dr com.apple.quarantine /path/to/Pirates64.app in Terminal."
+    else
+      signed="This copy of Pirates64.app is signed with a Developer ID and notarized by Apple."
+    fi
     folder="your Pirates! folder (the one you chose when the game first asked for it)"
     folder_note=""
     ;;
