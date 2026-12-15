@@ -12,5 +12,4 @@
 # Everything after a " | " (space, bar, space) in a line is a private note for this file: it never reaches the notes.
 # The second word of an includes: line is the PR number only when it is "#" and digits. Lines starting with # are ignored.
 build: extras
-internal: extras-version-label   fork-only: the main menu's version line ends in the extras tag; never proposed upstream, not a PR
 includes: high-res-assets        optional higher-resolution textures, off by default, needs textures you build yourself (see the docs) | rejected upstream, PR #15 closed

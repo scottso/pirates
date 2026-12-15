@@ -125,7 +125,7 @@ An unofficial macOS build of the fork's `extras` branch: **upstream `main` plus 
 "Pirates64 <version> + extras (unofficial: upstream plus features not in upstream)", tagged `<version>-extras` on this fork, where `<version>` is the latest release of `Pannoniae/pirates64` (its tag, without a leading `v`). Its notes
 open with "What this build is": "An **unofficial** macOS build from the <owner> fork, **not an upstream release**: upstream `main` at <commit> (N commits newer than the <version> release) with these extras:", then each extra in plain words, grouped as "Not in upstream" and "Proposed upstream, not merged yet (if upstream merges one, it will be in the official release too)" with the PR links, the extras already in upstream, who it is for (upstream's official release of the version), that problems with the extras go to this fork's
 issues (a problem that also happens on the plain build can go upstream), and how to see what it is: the app reports the same version as the plain
-build, the main menu's version line (bottom right) ends in "(<tag>)", e.g. "(1.2.4-extras)" (branch `extras-version-label`), and the `PiratesBuild` key of the app's Info.plist reads
+build, the main menu's version line (bottom right) ends in "(<tag>)", e.g. "(1.2.4-extras)" (a fork-only commit on `extras`, never proposed upstream), and the `PiratesBuild` key of the app's Info.plist reads
 `<tag> (upstream main <base> + extras@<sha> (includes <branch>@<sha>, ...))`:
 `defaults read /path/to/Pirates64.app/Contents/Info PiratesBuild`. Assets: `Pirates64-macOS-arm64-extras.zip` and `SHA256SUMS.txt`.
 

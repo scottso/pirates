@@ -212,7 +212,7 @@ jobs:
         working-directory: extras-src
         env:
           # The bundle's version is the upstream release's, like the plain build's; the label is shown on the main menu
-          # (branch extras-version-label).
+          # (a fork-only commit on extras).
           CMAKE_ARGS: -DPIRATES_VERSION=${{ needs.detect.outputs.version }} -DPIRATES_VERSION_LABEL=${{ needs.detect.outputs.extras_tag }}
         run: python build.py --mac --app
 
