@@ -953,7 +953,7 @@ jobs:
             gh release upload "$TAG" "$up/$PUB_ASSET" --clobber --repo "$GITHUB_REPOSITORY"
             gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --title "$title" --notes-file "$RUNNER_TEMP/fork-notes.md"
           else
-            # --latest: the plain signed release is meant to be this fork's Latest (the extras releases are never Latest).
+            # --latest: the plain signed release is published as this fork's Latest; Latest is simply whichever release, plain or extras, was published last.
             gh release create "$TAG" "$up/$PUB_ASSET" "$up/$SUM_ASSET" --repo "$GITHUB_REPOSITORY" --target signing --latest \
               --title "$title" --notes-file "$RUNNER_TEMP/fork-notes.md"
           fi

@@ -166,7 +166,6 @@ jobs:
       extras_tag: ${{ steps.pick.outputs.extras_tag }}
       sha: ${{ steps.pick.outputs.sha }}
       sha7: ${{ steps.pick.outputs.sha7 }}
-      prerelease: ${{ steps.pick.outputs.prerelease }}
     steps:
       - name: Find what to build
         id: pick
@@ -251,16 +250,12 @@ jobs:
           fi
 
           extras_tag=$(next_extras_tag "$ver")
-          # The first build of a version is a normal release, every later one a pre-release.
-          prerelease=true
-          [ "$extras_tag" != "$ver-extras" ] || prerelease=false
-          echo "version=$ver extras_tag=$extras_tag sha=$sha prerelease=$prerelease dry=$DRY"
+          echo "version=$ver extras_tag=$extras_tag sha=$sha dry=$DRY"
           out todo true
           out version "$ver"
           out extras_tag "$extras_tag"
           out sha "$sha"
           out sha7 "${sha:0:7}"
-          out prerelease "$prerelease"
 
   # Builds from source with a read-only token and no secrets: it compiles code from the fork's branch. Its output goes to the
   # sign job as an artifact.
@@ -610,7 +605,6 @@ jobs:
       VER: ${{ needs.detect.outputs.version }}
       EXTRAS_TAG: ${{ needs.detect.outputs.extras_tag }}
       EXTRAS_SHA: ${{ needs.detect.outputs.sha }}
-      PRERELEASE: ${{ needs.detect.outputs.prerelease }}
       WANT_SHA: ${{ needs.build.outputs.zip_sha }}
       FORK: ${{ github.repository }}
     steps:
@@ -822,8 +816,8 @@ jobs:
           "$GITHUB_WORKSPACE/macos/extras/notes.sh" > notes.md
           title=$(head -1 notes.md)
           sed -i '' 1,2d notes.md      # the first line of the notes is the title, which the release has already
-          flags=(--latest=false)
-          if [ "$PRERELEASE" = true ]; then flags+=(--prerelease); fi
+          # Every extras release is a normal release and the fork's Latest (the newest one published wins).
+          flags=(--latest)
           # No force: an existing tag of that name is an error.
           gh api -X POST "repos/$FORK/git/refs" -f "ref=refs/tags/$EXTRAS_TAG" -f "sha=$EXTRAS_SHA" --silent
           if ! gh release create "$EXTRAS_TAG" "${files[@]}" SHA256SUMS.txt --repo "$FORK" --verify-tag "${flags[@]}" \
