@@ -792,6 +792,7 @@ enum eGameplayFix {
     FIX_DanceSymmetricFlourish,  // the dance's flourish window is as wide before the downbeat as after it
     FIX_AppointedTownAttack,   // a town the player gave a governor can be attacked before the plunder is next divided
     FIX_NationUniforms,        // a land battle's defenders wear the town's nation's uniform, not always the Spanish one
+    FIX_SeaLife,               // gulls and dolphins come about the flagship; the map's dolphins are drawn larger
     FIX_COUNT
 };
 extern bool g_fixEnabled[FIX_COUNT];

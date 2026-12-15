@@ -10,6 +10,12 @@ enum {
     DOLPHIN_COUNT = 3,
 };
 
+#ifdef PIRATES_MODERN
+// The size (percent) the dolphins are drawn at, the map's and the sea life's (SeaLife.cpp), with FIX_SeaLife on; at the
+// original's 150 they are hard to see.
+const int DOLPHIN_MODERN_SIZE = 250;
+#endif
+
 // g_dolphinModel's animations (dolphin.kfm).
 enum eDolphinAnimation {
     DA_Swim = 2,

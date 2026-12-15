@@ -7,6 +7,7 @@
 #include "audio/TownSounds.h"
 #include "core/Angles.h"
 #include "core/FrameTime.h"
+#include "core/MathUtil.h"
 #include "core/TextFormat.h"
 #include "game/CityEconomy.h"
 #include "game/CityQueries.h"
@@ -269,7 +270,7 @@ void DrawMapCells(bool* townAudible, bool* townNear, int* townFade, bool inBattl
                     for (int i = 0; i < fortSteps; i++) {
                         DrawModelAt(g_fortCornerModel, town.fortXPosMed, town.fortYPosMed, -20,
                                     loc.pierHeading
-                                         - (int)((285 - fortSteps * 45 + i * 90) * -CELLS_HEADING_PER_DEGREE),
+                                         - X87Ftol((285 - fortSteps * 45 + i * 90) * -CELLS_HEADING_PER_DEGREE),
                                     0, 0, -1, g_cityWealthModelTimes[CellsWealthStep(stats.wealthLevel)],
                                     size * 3 * 4 / (10 - g_townSizeStep));
                     }
@@ -332,8 +333,8 @@ void DrawMapCells(bool* townAudible, bool* townNear, int* townFade, bool inBattl
                             }
                             if (!moored) {
                                 int roughDistance = GetRoughDistanceFromComponents(place, across);
-                                int heading = (int)(((across * place % 3 + (across + place) * 6) * 15 - 15)
-                                                    * CELLS_HEADING_PER_DEGREE);
+                                int heading = X87Ftol(((across * place % 3 + (across + place) * 6) * 15 - 15)
+                                                      * CELLS_HEADING_PER_DEGREE);
                                 NiMatrix3 rotation = MakeEulerRotation(HeadingToRadians(heading), 0.0f, 0.0f);
                                 g_cityModels[stats.nation][CM_Scattered]->Draw(
                                     bx, by, z, rotation, size * 16 / (roughDistance - g_townSizeStep + 10), -1,
@@ -342,7 +343,7 @@ void DrawMapCells(bool* townAudible, bool* townNear, int* townFade, bool inBattl
                                 int direction = town.shipLaunchDirection;
                                 bx += g_dirToXOffset[direction] * MED_PER_LO / 4;
                                 by += g_dirToYOffset[direction] * MED_PER_LO / 4;
-                                int heading = ANGLE_DEGREES((direction | 1) * 45);
+                                int heading = DegreesToHeading((direction | 1) * 45);
                                 NiMatrix3 rotation = MakeEulerRotation(HeadingToRadians(heading), 0.0f, 0.0f);
                                 g_cityModels[NAT_Pirate][CM_Scattered]->Draw(
                                     bx, by, z - 150, rotation, size * 22 / (9 - g_townSizeStep), -1, 0);

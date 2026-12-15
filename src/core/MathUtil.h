@@ -70,6 +70,13 @@ __forceinline bool IsNanUnderFastMath(float) {
 }
 #endif
 
+// A heading from degrees, wrapping past a full turn as the original's __ftol2 does (ANGLE_DEGREES is for constants
+// under 180). Where the original multiplied by the negative constant, write X87Ftol(degrees * -ANGLE_UNITS_PER_DEGREE)
+// rather than negating this: the values are the same, and the matching build keeps the original's negative constant.
+__forceinline int DegreesToHeading(double degrees) {
+    return X87Ftol(degrees * ANGLE_UNITS_PER_DEGREE);
+}
+
 // Rounds to the nearest integer, halves toward zero.
 __forceinline int RoundHalfTowardZero(double value) {
     double whole;

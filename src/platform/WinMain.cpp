@@ -185,6 +185,7 @@ static constexpr FixOption s_fixOptions[] = {
     {FIX_DanceSymmetricFlourish, "DanceSymmetricFlourish", "Dance: even flourish window"},
     {FIX_AppointedTownAttack, "AppointedTownAttack", "Attack towns you handed over"},
     {FIX_NationUniforms, "NationUniforms", "Land battle: nation uniforms"},
+    {FIX_SeaLife, "SeaLife", "Gulls and dolphins at sea"},
 };
 static_assert(sizeof(s_fixOptions) / sizeof(s_fixOptions[0]) == FIX_COUNT, "an entry for every gameplay fix");
 static constexpr bool AreFixOptionsInOrder() {

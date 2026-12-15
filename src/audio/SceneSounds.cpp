@@ -37,7 +37,6 @@ enum {
 
 #define HULL_HIT_WINDOW_SECS 3.0f
 #define CREW_REACTION_COOLDOWN_SECS 5.0f
-#define STAGE_ANGLE_PER_DEGREE (4294967296.0 / 360.0)
 
 static const MusicCue s_duelMusicCues[DUEL_MUSIC_CUE_COUNT] = {
     { S2D_Duel_Music, SND_DuelMusic, true },
@@ -53,7 +52,8 @@ static const MusicCue s_bossDuelMusicCues[DUEL_MUSIC_CUE_COUNT] = {
 // A stage placement's heading (degrees) as the radians the stage is turned by: through the binary angle.
 static __forceinline float StageHeadingToRadians(int degrees)
 {
-    unsigned int angle = (unsigned int)(degrees * STAGE_ANGLE_PER_DEGREE);
+    // DegreesToHeading: -90 wraps to 0xc0000000 (a plain unsigned cast of a negative gives 0 on arm64).
+    unsigned int angle = (unsigned int)DegreesToHeading(degrees);
     return (float)(angle * (6.283185307179586 / 4294967296.0));
 }
 

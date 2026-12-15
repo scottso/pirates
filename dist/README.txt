@@ -89,6 +89,16 @@ Settings and saves
   35 to 70). The number is the sailing camera's horizontal field of view in degrees, measured on a 4:3 screen; 41 is
   the original's. Sea battles, land battles and sneaking into towns widen in the same proportion; the spyglass, the
   duel and the dance keep the original's.
+- Sea life: gulls follow your ship near land (they use the game's parrot model) and dolphins swim alongside it out at
+  sea. One of the Gameplay Fixes ("Gulls and dolphins at sea", or SeaLife in the [Fixes] group of Config.ini); off,
+  neither appears, those out leave, and the dolphins that swim about the map are drawn at the original's size. At
+  the original's size they are too small to notice in the sailing view, so gulls are drawn three times as big and
+  all dolphins about two thirds bigger. MaxGullz and MaxDolphinz (3 each; 0 turns that kind off) are the most at
+  once; GullzFreq (300) and DolphinzFreq (600) say how rarely a new one comes (one chance in that many per original
+  tick, about 32 a second); GullzEndAt (2) and DolphinzStartAt (3) only limit, in map cells from land, where new
+  gulls and dolphins appear. Leaving is fixed: a gull turns home once your ship is more than 2 cells from land, and
+  a dolphin dives once it is under 3 cells. Add the keys to the [User Settings] group of Config.ini; the
+  game does not write them.
 - The lines other ships hail you with at sea can stay up longer: Options, "Ship Hails" (Normal is the original's
   time; or ShipHailTime = 100 to 400 in the [Modern] group of Config.ini, in percent of it).
 - Land battles: the defenders wear the town's nation's uniform (English, French, Dutch; Spanish and every other

@@ -594,9 +594,9 @@ void DrawTownCardScene()
     int flag = rich + place * 2;
     SceneModel* model = DrawModelAt(g_cityFlagModel, s_townCardFlagPositions[flag][0], s_townCardFlagPositions[flag][1],
                                      s_townCardFlagPositions[flag][2],
-                                     (int)(s_townCardFlagAngles[flag][0] * ANGLE_UNITS_PER_DEGREE),
-                                     (int)(s_townCardFlagAngles[flag][1] * ANGLE_UNITS_PER_DEGREE),
-                                     (int)(s_townCardFlagAngles[flag][2] * ANGLE_UNITS_PER_DEGREE), -1,
+                                     DegreesToHeading(s_townCardFlagAngles[flag][0]),
+                                     DegreesToHeading(s_townCardFlagAngles[flag][1]),
+                                     DegreesToHeading(s_townCardFlagAngles[flag][2]), -1,
 #ifdef PIRATES_MODERN
                                      g_currentScaledInputLogTimeMs, s_townCardFlagSizes[flag]);
 #else

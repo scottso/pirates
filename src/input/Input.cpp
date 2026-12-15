@@ -1683,8 +1683,8 @@ static void UpdateFreeCamera() {
 #else
     if (GetAsyncKeyState(VK_LBUTTON) != 0) {
 #endif
-        g_freeCameraAngles[0] += (int)((g_cursorX - s_freeCameraLastX) / 2 * ANGLE_UNITS_PER_DEGREE);
-        g_freeCameraAngles[1] += (int)((g_cursorY - s_freeCameraLastY) / 2 * ANGLE_UNITS_PER_DEGREE);
+        g_freeCameraAngles[0] += DegreesToHeading((g_cursorX - s_freeCameraLastX) / 2);
+        g_freeCameraAngles[1] += DegreesToHeading((g_cursorY - s_freeCameraLastY) / 2);
     }
 #if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
     if (SdlKeyState(VK_RBUTTON) != 0) {
