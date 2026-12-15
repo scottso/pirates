@@ -442,7 +442,8 @@ jobs:
         run: linux/package/build-appimage.sh
 
       # The file gets the extras name; the label must be in the program (a build of an extras commit without the label commit
-      # is not an extras build). The AppImage is unpacked with its own runtime (--appimage-extract needs no FUSE).
+      # is not an extras build). The squashfs starts after the runtime (the AppImage is the runtime followed by the image, as
+      # build-appimage.sh writes it), so unsquashfs reads the program out of it without running or mounting anything.
       - name: Name and check the AppImage
         id: pkg
         run: |
@@ -452,8 +453,8 @@ jobs:
           mkdir -p "$RUNNER_TEMP/pkg" "$RUNNER_TEMP/chk"
           cp "$src" "$RUNNER_TEMP/pkg/$LINUX_ASSET"
           chmod +x "$RUNNER_TEMP/pkg/$LINUX_ASSET"
-          (cd "$RUNNER_TEMP/chk" && "$RUNNER_TEMP/pkg/$LINUX_ASSET" --appimage-extract bin/pirates64 >/dev/null)
-          grep -aqF "$EXTRAS_TAG" "$RUNNER_TEMP/chk/squashfs-root/bin/pirates64" || { echo "::error::the program does not hold the label $EXTRAS_TAG (is the PIRATES_VERSION_LABEL commit in extras?)"; exit 1; }
+          unsquashfs -o "$(stat -c %s extras-src/build/appimage/runtime-x86_64)" -d "$RUNNER_TEMP/chk/sq" "$RUNNER_TEMP/pkg/$LINUX_ASSET" bin/pirates64 >/dev/null
+          grep -aqF "$EXTRAS_TAG" "$RUNNER_TEMP/chk/sq/bin/pirates64" || { echo "::error::the program does not hold the label $EXTRAS_TAG (is the PIRATES_VERSION_LABEL commit in extras?)"; exit 1; }
           echo "the program holds the label $EXTRAS_TAG"
           echo "sha=$(sha256sum "$RUNNER_TEMP/pkg/$LINUX_ASSET" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
 
