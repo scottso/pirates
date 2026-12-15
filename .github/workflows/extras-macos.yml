@@ -10,17 +10,14 @@ name: extras
 # out of the release). See README.md on this branch ("Extras release").
 # The file is still called extras-macos.yml (the schedule, `gh workflow run` and the runs API all use the file name).
 # Schedules run only from the default branch, so this branch must be the fork's default branch. A push to `extras` cannot start this
-# workflow (a push runs the workflow files of the pushed commit, and `extras` has none of ours): the next scheduled run (10:17 or 22:17 New York time) picks it up; the update job there merges what upstream moved first.
+# workflow (a push runs the workflow files of the pushed commit, and `extras` has none of ours): the next scheduled run (at 23 minutes past the hour) picks it up; the update job there merges what upstream moved first.
 
 run-name: extras${{ inputs.dry_run && ' (dry run)' || '' }}
 
 on:
   schedule:
-    # 10:17 and 22:17 New York time (off the hour, when GitHub delays or drops fewer scheduled runs), DST included (GitHub's `timezone:` key, IANA names).
-    - cron: '17 10 * * *'
-      timezone: 'America/New_York'
-    - cron: '17 22 * * *'
-      timezone: 'America/New_York'
+    # Every hour, at 23 minutes past (UTC, the default; off the hour, when GitHub delays or drops fewer scheduled runs). Most runs find nothing to do.
+    - cron: '23 * * * *'
   workflow_dispatch:
     inputs:
       dry_run:
@@ -235,11 +232,15 @@ jobs:
               done <<<"$tags"
               none "a tag already points at $sha"
             fi
+            # (The three conclusions are asked for one by one: with hourly ticks, a single list of the latest 50 completed runs would be
+            # all successful do-nothing ticks within two days, and the memory of a failed commit would be lost.)
             # A commit whose run failed, was cancelled or timed out (a failed build, or a sign job that failed or was rejected) is not queued
             # again by a tick. The sha comes from the run's build job, named "build <tag> @<sha7>", whatever that job's own conclusion
             # (the sign job's name is static and carries no sha). Dry-run build jobs end in " (dry run)" and never match.
-            ids=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/extras-macos.yml/runs?status=completed&per_page=50" \
-              --jq '.workflow_runs[] | select(.conclusion == "failure" or .conclusion == "cancelled" or .conclusion == "timed_out") | .id')
+            ids=""
+            for c in failure cancelled timed_out; do
+              ids+=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/extras-macos.yml/runs?status=$c&per_page=100" --jq '.workflow_runs[].id')$'\n'
+            done
             for r in $ids; do
               names=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$r/jobs?per_page=100" \
                 --jq '.jobs[] | .name | select(test("^build .* @[0-9a-f]{7}$")) | .[-7:]')
