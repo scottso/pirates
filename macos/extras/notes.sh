@@ -3,9 +3,16 @@
 # UPSTREAM PIRATES64 FORK (owner/repo), VER (upstream version, 1.2.4), EXTRAS_TAG (1.2.4-extras), EXTRAS_SHA (the extras commit that was
 # built), REPORT (dir with report.tsv, meta.tsv and label, from plan.sh), PLAIN_URL (the official release of VER), ZIP_NAME, ZIP_SHA, SIGN_LINE (one line on signing and
 # notarization), WORKFLOW_URL.
+# Optional, for the Linux AppImage and the Windows 7z when they were built and are attached: LINUX_NAME and LINUX_SHA, WINDOWS_NAME and
+# WINDOWS_SHA (each pair set or both unset). With neither pair the notes are those of a macOS-only release, unchanged.
 set -euo pipefail
 : "${UPSTREAM:?}" "${PIRATES64:?}" "${FORK:?}" "${VER:?}" "${EXTRAS_TAG:?}" "${EXTRAS_SHA:?}" "${REPORT:?}" "${PLAIN_URL:?}" "${ZIP_NAME:?}" "${ZIP_SHA:?}" "${SIGN_LINE:?}"
 label=$(cat "$REPORT/label")
+LINUX_NAME=${LINUX_NAME:-} LINUX_SHA=${LINUX_SHA:-} WINDOWS_NAME=${WINDOWS_NAME:-} WINDOWS_SHA=${WINDOWS_SHA:-}
+[ -z "$LINUX_NAME" ] || [ -n "$LINUX_SHA" ] || { echo "LINUX_NAME without LINUX_SHA" >&2; exit 1; }
+[ -z "$WINDOWS_NAME" ] || [ -n "$WINDOWS_SHA" ] || { echo "WINDOWS_NAME without WINDOWS_SHA" >&2; exit 1; }
+others=false
+if [ -n "$LINUX_NAME" ] || [ -n "$WINDOWS_NAME" ]; then others=true; fi
 meta() { awk -F'\t' -v k="$1" '$1 == k {print $2}' "$REPORT/meta.tsv"; }
 base=$(meta base) relc=$(meta release_commit) count=$(meta release_count)
 fork_url="${GITHUB_SERVER_URL:-https://github.com}/$FORK"
@@ -22,7 +29,11 @@ elif [ -n "$count" ]; then
 else
   basephrase="upstream \`main\` at [\`${base:0:7}\`](https://github.com/$UPSTREAM/commit/$base) (newer than the [$VER release]($rel_url))"
 fi
-echo "An **unofficial** macOS build from the [${FORK%%/*} fork]($fork_url), **not an upstream release**: $basephrase with these extras:"
+if [ "$others" = true ]; then
+  echo "An **unofficial** build from the [${FORK%%/*} fork]($fork_url), **not an upstream release**: $basephrase with these extras:"
+else
+  echo "An **unofficial** macOS build from the [${FORK%%/*} fork]($fork_url), **not an upstream release**: $basephrase with these extras:"
+fi
 echo
 # group <heading> <pending|other>: the extras of one group
 group() {
@@ -55,6 +66,21 @@ if [ -n "$skipped" ]; then
   done <<<"$skipped"
   echo
 fi
+if [ "$others" = true ]; then
+  # Which file is for which system, and what is signed
+  echo "## Which file is for which system"
+  echo
+  echo "- \`$ZIP_NAME\`: **macOS** (Apple silicon). The only signed file: Developer ID signed and notarized."
+  if [ -n "$LINUX_NAME" ]; then
+    echo "- \`$LINUX_NAME\`: **Linux** x86-64, an AppImage (\`chmod +x\` it, then run it). **Not code-signed.**"
+  fi
+  if [ -n "$WINDOWS_NAME" ]; then
+    echo "- \`$WINDOWS_NAME\`: **Windows** x64. Unpack it into your Pirates! install folder (nothing of the game's own files is replaced). **Not code-signed**, so Windows SmartScreen may warn."
+  fi
+  echo
+  echo "Only the macOS file is signed and notarized; the others are built by this workflow from the same source but carry no signature of the maintainer's."
+  echo
+fi
 echo "Who it is for: players who want these extras. Everyone else should use the [official release]($PLAIN_URL)."
 echo
 echo "Support: problems with the extras go to [this fork's issues]($fork_url/issues), not upstream's. A problem that also happens on the plain build can be reported upstream."
@@ -63,11 +89,24 @@ echo "Version: the app reports $VER, like the plain build. The main menu's versi
 echo
 echo "    defaults read /path/to/Pirates64.app/Contents/Info PiratesBuild"
 echo
+if [ "$others" = true ]; then
+  names=""
+  [ -z "$LINUX_NAME" ] || names="Linux"
+  [ -z "$WINDOWS_NAME" ] || names="${names:+$names and }Windows"
+  echo "On $names the main menu's version line ends in ($EXTRAS_TAG) too."
+  echo
+fi
 echo "## Technical details"
 echo
 echo "- Contents: $EXTRAS_TAG ($label)"
 echo "- Built from the fork's \`extras\` branch at [\`${EXTRAS_SHA:0:7}\`]($fork_url/commit/$EXTRAS_SHA): upstream \`main\` and the branches above, merged by the maintainer"
-echo "- Signing: $SIGN_LINE"
+if [ "$others" = true ]; then echo "- Signing (macOS file): $SIGN_LINE"; else echo "- Signing: $SIGN_LINE"; fi
 echo "- $ZIP_NAME, SHA-256 \`$ZIP_SHA\`"
+if [ -n "$LINUX_NAME" ]; then echo "- $LINUX_NAME, SHA-256 \`$LINUX_SHA\` (not code-signed)"; fi
+if [ -n "$WINDOWS_NAME" ]; then echo "- $WINDOWS_NAME, SHA-256 \`$WINDOWS_SHA\` (not code-signed)"; fi
 echo "- Source: tag \`$EXTRAS_TAG\` on this fork, the \`extras\` branch's commit \`$EXTRAS_SHA\` (GPG-signed by the maintainer; GitHub shows it as Verified). Built in [this run](${WORKFLOW_URL:-https://github.com/$FORK/actions})."
-echo "- Apart from the code signing and the \`PiratesBuild\` key, it is a build of exactly that source."
+if [ "$others" = true ]; then
+  echo "- Apart from the code signing and the macOS \`PiratesBuild\` key, they are builds of exactly that source."
+else
+  echo "- Apart from the code signing and the \`PiratesBuild\` key, it is a build of exactly that source."
+fi
