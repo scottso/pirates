@@ -75,14 +75,15 @@ find_game_data() {
 }
 
 # Makes <target> (in the game's folder) a link to <source>, a folder of the player's install that the game looks for in its working
-# directory ("High Res Assets"); <source> is empty when the install has none. The link is made again on every start (an install can
-# move), and removed when the folder is gone from the install. Only a link that is ours is touched: one that points at a folder of
-# the same name (a player's own link to somewhere else is left alone), and a real file or folder at <target> is never replaced or removed.
+# directory ("High Res Assets"); <source> is empty when the install has none. Made again only when it is missing, and a link that
+# no longer leads anywhere (the install's folder was moved or removed) is replaced by the new one or removed. A link that still
+# resolves is left exactly as it is, whoever made it: a player's own link to another folder is never redirected or removed, and if the
+# install moved but the old place still exists the link stays pointed at the old place until that is gone. A real file or folder at
+# <target> is never replaced or removed.
 link_optional_dir() {
-    local source="$1" target="$2" name
-    name="$(basename "$target")"
+    local source="$1" target="$2"
     if [ -L "$target" ]; then
-        [ "$(basename "$(readlink "$target")" | tr 'A-Z' 'a-z')" = "$(echo "$name" | tr 'A-Z' 'a-z')" ] || return 0
+        [ ! -e "$target" ] || return 0
         if [ -n "$source" ]; then ln -sfn "$source" "$target"; else rm -f "$target"; fi
     elif [ ! -e "$target" ] && [ -n "$source" ]; then
         ln -s "$source" "$target"
