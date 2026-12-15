@@ -22,15 +22,20 @@ up_url="https://github.com/$UPSTREAM"
 case "$platform" in
   mac)
     signed="This copy of Pirates64.app is signed with a Developer ID and notarized by Apple."
-    folder="your Pirates! folder (the one you chose when the game first asked for it, the one that holds Pirates!.exe and Assets)"
+    folder="your Pirates! folder (the one you chose when the game first asked for it)"
+    folder_note=""
     ;;
   linux)
     signed="This AppImage is not code-signed."
-    folder="your Pirates! folder, next to Assets (the one the AppImage finds or that you chose: on every start the AppImage links this folder into the game's own folder, ~/.local/share/pirates64/Sid Meier's Pirates!/, where the game looks for it; a real folder of that name already there is never replaced)"
+    folder="your Pirates! folder, next to Assets"
+    folder_note="       On every start the AppImage links that folder into the game's own folder,
+       ~/.local/share/pirates64/Sid Meier's Pirates!/, where the game looks for it. A real folder of that name
+       already there is never replaced."
     ;;
   windows)
     signed="pirates64.exe and the DLLs are not code-signed, so Windows SmartScreen may warn when you start it."
     folder="your Pirates! folder, next to pirates64.exe"
+    folder_note=""
     ;;
   *) die "unknown platform '$platform'";;
 esac
@@ -41,11 +46,14 @@ notice() {
 Pirates64 $TAG: the extras build (unofficial)
 $(printf '=%.0s' $(seq 1 $((${#TAG} + 36))))
 
-This is not an upstream release. It is built from the "extras" branch of $fork_url: the source of the
-upstream project's release $VER ($up_url) plus additions that upstream does not have. The release page
+This is not an upstream release. It is built from the "extras" branch of $fork_url,
+which is the upstream project's current development source ($up_url)
+plus additions that upstream does not have. That source can be newer than upstream's latest release, $VER;
+$VER is only the number this download is filed under. The release page
 $fork_url/releases/tag/$TAG
-lists what it contains. The main menu's version line (bottom right) ends in ($TAG). A problem with the extras goes to
-$fork_url/issues; a problem that also happens in the official build can go to upstream.
+lists what it contains. The main menu's version line (bottom right) ends in ($TAG).
+A problem with the extras goes to $fork_url/issues;
+a problem that also happens in the official build can go to upstream.
 
 $signed
 
@@ -61,7 +69,8 @@ What it adds
        textures (optional)" of
        $fork_url/blob/extras/README.md
        and the details and limits are in docs/features/high_res_assets.md there.
-    2. Put "High Res Assets" in $folder.
+    2. Put "High Res Assets" in $folder.${folder_note:+
+$folder_note}
     3. Start the game: Options, Video Settings, "High Res Textures" is now in the list. It takes effect after a
        restart. The same switch is HighResAssets = 1 under [Modern] in Config.ini, or /HIGHRES on the command line for
        one run. The full set is about 3.2 GB on disk and needs roughly 200 to 400 MB more memory.

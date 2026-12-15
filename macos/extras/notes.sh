@@ -89,7 +89,7 @@ echo "Who it is for: players who want these extras. Everyone else should use the
 echo
 echo "Support: problems with the extras go to [this fork's issues]($fork_url/issues), not upstream's. A problem that also happens on the plain build can be reported upstream."
 echo
-echo "The macOS file is a .7z, which Finder cannot open: unpack it with Keka or The Unarchiver, or with \`7zz x\` (the \`sevenzip\` Homebrew package). It holds \`Pirates64.app\` and a \`README.txt\`."
+echo "The macOS file is a .7z. On recent macOS, double-clicking it unpacks it; if that does not work, Keka, The Unarchiver or \`7zz x\` (the \`sevenzip\` Homebrew package) will. It holds \`Pirates64.app\` and a \`README.txt\`."
 echo
 if [ "$others" = true ]; then
   echo "Version: the main menu's version line (bottom right) ends in ($EXTRAS_TAG) on every system; before it come the game version and the build's date and commit, as in \`1, 0, 2, 0, (<date>-<commit>)\`. On macOS the app also reports $VER, like the plain build, and the \`PiratesBuild\` key of its Info.plist says this is the extras build and what it contains:"
