@@ -101,12 +101,12 @@ echo
 echo "## Technical details"
 echo
 echo "- Contents: $EXTRAS_TAG ($label)"
-echo "- Built from the fork's \`extras\` branch at [\`${EXTRAS_SHA:0:7}\`]($fork_url/commit/$EXTRAS_SHA): upstream \`main\` and the branches above, merged by the maintainer"
+echo "- Built from the fork's \`extras\` branch at [\`${EXTRAS_SHA:0:7}\`]($fork_url/commit/$EXTRAS_SHA): upstream \`main\` and the branches above, merged"
 if [ "$others" = true ]; then echo "- Signing (macOS file): $SIGN_LINE"; else echo "- Signing: $SIGN_LINE"; fi
 echo "- $ZIP_NAME, SHA-256 \`$ZIP_SHA\`"
 if [ -n "$LINUX_NAME" ]; then echo "- $LINUX_NAME, SHA-256 \`$LINUX_SHA\`"; fi
 if [ -n "$WINDOWS_NAME" ]; then echo "- $WINDOWS_NAME, SHA-256 \`$WINDOWS_SHA\`"; fi
-echo "- Source: tag \`$EXTRAS_TAG\` on this fork, the \`extras\` branch's commit \`$EXTRAS_SHA\` (GPG-signed by the maintainer; GitHub shows it as Verified). Built in [this run](${WORKFLOW_URL:-https://github.com/$FORK/actions})."
+echo "- Source: tag \`$EXTRAS_TAG\` on this fork, the \`extras\` branch's commit \`$EXTRAS_SHA\` (a signed commit, which GitHub shows as Verified). Built in [this run](${WORKFLOW_URL:-https://github.com/$FORK/actions})."
 if [ "$others" = true ]; then
   echo "- Apart from the code signing, the \`README.txt\` text written by this workflow and the macOS \`PiratesBuild\` key, they are builds of exactly that source."
 else

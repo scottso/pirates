@@ -1,6 +1,6 @@
 #!/bin/bash
 # The plan and report of an "extras" build. Nothing is merged: the build is the fork's `extras` branch at one commit, which the
-# maintainer made (upstream `main` merged in, then each extra's branch, every merge GPG-signed). This script only works out and
+# maintainer or the update job made (upstream `main` merged in, then each extra's branch; the maintainer's merges are GPG-signed, the update job's are signed by GitHub). This script only works out and
 # checks what that commit is, for the build label and the release notes.
 #
 #   plan.sh <workdir> <extras commit> <version> <report dir>

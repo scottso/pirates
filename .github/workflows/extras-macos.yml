@@ -1,7 +1,7 @@
 name: extras
 
 # Builds an "extras" release of this fork: the fork's `extras` branch, as it stands, built directly for macOS, Linux and Windows.
-# `extras` is upstream's `main` plus the extras' branches, merged by the maintainer (every merge GPG-signed) and pushed. The macOS
+# `extras` is upstream's `main` plus the extras' branches, merged (by the maintainer, signed, or by the update job, whose merges GitHub signs) and pushed. The macOS
 # build is Developer ID signed and notarized with the same secrets as sign-macos.yml; the Linux AppImage and the Windows package are
 # built the way upstream's release.yml builds them and are not code-signed. Every download is a .zip with the program and a
 # README.txt that says this is the extras build (macos/extras/readme.sh). All are published on this fork in one release,
@@ -555,7 +555,7 @@ jobs:
 
       # The build's .7z (package.py) holds the readme as pirates64_readme.txt, a Windows readme already. The extras notice goes in front
       # of its text: the archive is extracted, the readme replaced, and the same tree packed as a .zip (files at the top level, as in the
-      # .7z; 7-Zip writes "/" in entry names). The .zip is then extracted again and compared with the tree, file for file, and checked
+      # .7z; 7-Zip writes "/" in entry names, checked on the raw names: zipfile's namelist() would turn a backslash into a slash). The .zip is then extracted again and compared with the tree, file for file, and checked
       # for the program, its Direct3D DLL, the readme with the notice and the label.
       - name: Make the .zip and check it
         id: pkg
@@ -574,7 +574,7 @@ jobs:
           "$SZ" x -o"$chk" "$RUNNER_TEMP/pkg/$WINDOWS_ASSET" -y >/dev/null
           # nothing lost, nothing added, nothing changed
           diff -r "$stage" "$chk" || { echo "::error::the .zip does not hold the same files as the build's package"; exit 1; }
-          python -c "import sys, zipfile; n = zipfile.ZipFile(sys.argv[1]).namelist(); bad = [x for x in n if '\\\\' in x or x.startswith('/')]; sys.exit('bad entry names: %s' % bad[:5] if bad else 0)" "$RUNNER_TEMP/pkg/$WINDOWS_ASSET"
+          python -c "import sys, zipfile; n = [i.orig_filename for i in zipfile.ZipFile(sys.argv[1]).infolist()]; bad = [x for x in n if '\\\\' in x or x.startswith('/')]; sys.exit('bad entry names: %s' % bad[:5] if bad else 0)" "$RUNNER_TEMP/pkg/$WINDOWS_ASSET"
           for f in pirates64.exe d3d9x64.dll pirates64_readme.txt; do
             [ -f "$chk/$f" ] || { echo "::error::the .zip has no $f"; exit 1; }
           done
@@ -771,8 +771,8 @@ jobs:
           plutil -extract PiratesBuild raw -o - "$app/Contents/Info.plist" | grep -q "^$EXTRAS_TAG (" || { echo "::error::PiratesBuild is gone from the signed app"; exit 1; }
           rm -rf "$chk"
 
-      # The tag points at the maintainer's own commit, which is already on the fork: creating the tag adds no objects. The commit
-      # must be GitHub-verified (signed by the maintainer's key); the tag is made first (the release is made on it) and removed
+      # The tag points at the extras commit, which is already on the fork: creating the tag adds no objects. The commit
+      # must be GitHub-verified (signed by the maintainer's key, or by GitHub for an update job merge); the tag is made first (the release is made on it) and removed
       # again, with the release, if the release cannot be made. A run cancelled between the two leaves a tag without a release:
       # the next tick reports it as an issue (README) and does not touch it.
       - name: Verify the commit, tag it and publish the release
