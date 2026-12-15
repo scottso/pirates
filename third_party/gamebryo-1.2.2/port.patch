@@ -2325,17 +2325,17 @@
  //---------------------------------------------------------------------------
 +// Pirates! port: Firaxis's 1.1.2 multiplies by the float reciprocals
 +// (NiUnitRandom 0x1A8990: rand() * 3.051851e-05f; the symmetric form inlined
-+// as rand() * 6.103702e-05f - 1.0f), not divides.
++// as rand() * 6.103702e-05f - 1.0f), not divides; RAND_MAX is 0x7fff on MSVC.
  inline float NiUnitRandom ()
  {
 -    return float(NiRand())/float(RAND_MAX);
-+    return float(NiRand()) * (1.0f / 32767.0f);
++    return float(NiRand()) * (1.0f / float(RAND_MAX));
  }
  //---------------------------------------------------------------------------
  inline float NiSymmetricRandom ()
  {
 -    return -1.0f + 2.0f*float(NiRand())/float(RAND_MAX);
-+    return float(NiRand()) * (2.0f / 32767.0f) - 1.0f;
++    return float(NiRand()) * (2.0f / float(RAND_MAX)) - 1.0f;
  }
  //---------------------------------------------------------------------------
  inline unsigned int NiFastLog (unsigned int uiNum)
