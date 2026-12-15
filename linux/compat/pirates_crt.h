@@ -96,6 +96,15 @@ int PiratesSnprintfMs(char* buffer, size_t size, const char* format, ...);
 #define _vsnprintf PiratesVsnprintfMs
 #define _snprintf PiratesSnprintfMs
 
+// rand as Microsoft's: 15 bits (RAND_MAX 0x7fff), a state a thread starting at 1 (linux/winshim/kernel.cpp). Only the game's
+// and the engine's calls are redirected: the C library keeps its own, with its own RAND_MAX, for the libraries.
+int PiratesRand(void);
+void PiratesSrand(unsigned seed);
+#define rand PiratesRand
+#define srand PiratesSrand
+#undef RAND_MAX
+#define RAND_MAX 0x7fff
+
 // Files by Windows path: backslashes, any letter case, drive-relative to the game's folder.
 // -> the path as it is on disk (in a static per-thread buffer), or the lower-cased guess when nothing matches.
 const char* PiratesUnixPath(const char* windowsPath);

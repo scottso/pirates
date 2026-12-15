@@ -113,6 +113,11 @@ target_link_libraries(ffkeycheck PRIVATE win_compat winshim ${SDL3_LIBRARY})
 target_compile_options(ffkeycheck PRIVATE -fno-rtti -fexceptions)
 set_target_properties(ffkeycheck PROPERTIES CXX_STANDARD 20 CXX_EXTENSIONS ON BUILD_RPATH "${SDL3_PREFIX}/lib")
 
+# The game's MSVC rand and srand (linux/compat/pirates_crt.h, linux/winshim/kernel.cpp): build with --target randcheck and run.
+add_executable(randcheck EXCLUDE_FROM_ALL ${LINUX}/tests/randcheck.cpp)
+target_link_libraries(randcheck PRIVATE win_compat winshim ${SDL3_LIBRARY})
+set_target_properties(randcheck PROPERTIES BUILD_RPATH "${SDL3_PREFIX}/lib")
+
 # The SDL key table (src/platform/SdlKeys.h): the number pad is the Num-Lock-off keys. Build with --target keycheck.
 add_executable(keycheck EXCLUDE_FROM_ALL tests/keycheck.cpp)
 target_include_directories(keycheck PRIVATE ${ROOT}/src)

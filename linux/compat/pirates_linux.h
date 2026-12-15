@@ -23,6 +23,10 @@
 #include <cwchar>
 #include <cwctype>
 #include <string>
+// These two use std::rand (libstdc++'s <stdlib.h> wrapper says `using std::rand;`, <algorithm>'s shuffle calls it): they
+// must come before pirates_crt.h's rand macros, or those expand to std::PiratesRand.
+#include <stdlib.h>
+#include <algorithm>
 #else
 #include <stddef.h>
 #include <stdint.h>

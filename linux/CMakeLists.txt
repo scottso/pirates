@@ -48,6 +48,11 @@ set(PIRATES_PLATFORM_LABEL Linux)
 include(${CMAKE_CURRENT_SOURCE_DIR}/common.cmake)
 pirates_add_libraries()
 
+# The game's MSVC rand and srand (compat/pirates_crt.h, winshim/kernel.cpp): build with --target randcheck and run.
+add_executable(randcheck EXCLUDE_FROM_ALL tests/randcheck.cpp)
+target_link_libraries(randcheck PRIVATE win_compat winshim -L${DEPS}/lib -lSDL3 -lpthread -ldl)
+set_target_properties(randcheck PROPERTIES BUILD_RPATH "${DEPS}/lib")
+
 target_link_libraries(pirates64 PRIVATE win_compat
   -Wl,--start-group ${ENGINE_LIBS} winshim d3dx miles bink -Wl,--end-group
   -L${DEPS}/lib -lSDL3 -ldxvk_d3d9 -lpthread -ldl -lm

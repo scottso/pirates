@@ -5,9 +5,6 @@
 #include <SDL3/SDL.h>
 
 #include <ctype.h>
-#ifdef __APPLE__
-#include <dlfcn.h>
-#endif
 #include <fcntl.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -751,7 +748,6 @@ static SDL_AtomicInt s_simScriptBusy;  // 1 while the script's thread runs; 0 as
 static SDL_AtomicInt s_simScriptWake;  // in ms of the simulated clock
 static bool s_simScript;
 static unsigned s_simSeed;
-static unsigned s_simRandState;  // the game's thread's rand stream (below)
 
 static long long SimNow() {
     return __atomic_load_n(&s_simNanoseconds, __ATOMIC_ACQUIRE);
@@ -762,45 +758,7 @@ void SimClockStart(unsigned seed) {
     s_simThread = SDL_GetCurrentThreadID();
     s_simBase = (long long)seed * 1000000LL;
     s_simSeed = seed;
-    srand(seed);
-    s_simRandState = seed;
-}
-
-// glibc declares srand and rand with __THROW (noexcept in C++); a redeclaration must agree.
-#if defined(__GLIBC__) && defined(__THROW)
-#define SIM_LIBC_THROW __THROW
-#else
-#define SIM_LIBC_THROW
-#endif
-
-// A simulated run's srand takes the run's seed and not the game's, which is a clock reading (Application.cpp seeds from
-// GetTickCount, the sailing's city shuffle from the elapsed time): how many steps the clock had made by then depends on
-// how many times the game's thread slept waiting for its window.
-extern "C" void srand(unsigned seed) SIM_LIBC_THROW {
-    static void (*const s_librarySrand)(unsigned) = (void (*)(unsigned))dlsym(RTLD_NEXT, "srand");
-    bool game = s_simClock && SDL_GetCurrentThreadID() == s_simThread;
-    if (game) {
-        s_simRandState = s_simSeed;
-    }
-    s_librarySrand(game ? s_simSeed : seed);
-}
-
-// The C runtime's rand of a simulated run. Windows' keeps one state a thread (each starting at 1), the C library's here
-// keeps one for the program: the game's loading threads (particle systems made while a scene's models load) and its own
-// thread then take turns from the same stream in whatever order the threads run, and the scene's random picks (dance
-// costumes, sneak town, battle map) differ every run. So in a simulated run the game's thread keeps the library's stream
-// (srand's seed) and any other thread has a stream of its own. Outside one it is the library's rand.
-extern "C" int rand(void) SIM_LIBC_THROW {
-    static int (*const s_libraryRand)(void) = (int (*)(void))dlsym(RTLD_NEXT, "rand");
-    if (!s_simClock || SDL_GetCurrentThreadID() == s_simThread) {
-        // The library's stream is the program's, and a library or a thread that is not the game's can draw from it
-        // between two of the game's draws (a run's first draw went to something else, in one run in four). The
-        // game's has a state of its own; rand_r is the same generator as rand on macOS; glibc's differs, but is as fixed.
-        return s_simClock ? rand_r(&s_simRandState) : s_libraryRand();
-    }
-    static thread_local unsigned t_state = 0x1234abcdu;
-    t_state = t_state * 214013u + 2531011u;
-    return (int)((t_state >> 16) & 0x7fff);
+    PiratesSrand(seed);
 }
 
 bool SimClockEnabled() {
@@ -882,6 +840,30 @@ void SimClockScriptSleep(unsigned milliseconds) {
 }
 
 #endif  // __APPLE__
+
+// The Microsoft C runtime's rand and srand (pirates_crt.h redirects the game's and the engine's calls here; the C library's
+// are left alone for the libraries in the process). A state a thread, each starting at 1, 15 bits a draw (RAND_MAX is
+// 0x7fff there too), so the draws of one thread do not depend on what another draws, as on Windows: the particle
+// systems made on loading threads and the scene's random picks on the game's thread used to take turns from one stream.
+static thread_local unsigned t_randState = 1;
+
+extern "C" void PiratesSrand(unsigned seed) {
+#ifdef __APPLE__
+    // A simulated run's srand takes the run's seed and not the game's, which is a clock reading (Application.cpp seeds from
+    // GetTickCount, the sailing's city shuffle from the elapsed time): how many steps the clock had made by then depends
+    // on how many times the game's thread slept waiting for its window. (That includes srand(cityIndex): a simulated
+    // run's towns all take the run's seed.)
+    if (s_simClock && SDL_GetCurrentThreadID() == s_simThread) {
+        seed = s_simSeed;
+    }
+#endif
+    t_randState = seed;
+}
+
+extern "C" int PiratesRand(void) {
+    t_randState = t_randState * 214013u + 2531011u;
+    return (int)((t_randState >> 16) & 0x7fff);
+}
 
 // Nanoseconds since the first call, which never go back. Not SDL_GetTicksNS: that starts again at SDL_Quit, and
 // the game's global objects are destroyed after it.
