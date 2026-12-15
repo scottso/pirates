@@ -430,12 +430,22 @@ int g_nFoodTenthTonsExtra;
 int g_bRealShipBattle;
 int g_sneakHints;
 int g_sneakVariant;
+#ifdef PIRATES_MODERN
+// The sea life is on for a Config.ini that has none of these keys (a saved one, 0 included, still wins).
+int g_maxDolphins = 3;
+int g_dolphinFreq = 600;
+int g_dolphinsStartAt = 3;
+int g_maxGulls = 3;
+int g_gullFreq = 300;
+int g_gullsEndAt = 2;
+#else
 int g_maxDolphins;
 int g_dolphinFreq;
 int g_dolphinsStartAt;
 int g_maxGulls;
 int g_gullFreq;
 int g_gullsEndAt;
+#endif
 int g_inputLogTimeStampIndex;
 char g_bSkipMovie;
 char g_bCanadian;

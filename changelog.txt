@@ -1,5 +1,13 @@
 Sid Meier's Pirates! rebuild: everything that differs from the original game (newest first).
 
+== 2026-12-14 ==
+
+Gameplay fixes (on by default; each has a Config.ini key to turn it off)
+- Gulls (the game's parrot model) now follow your ship near land and dolphins swim alongside it out at sea, up to three of each, now and then; vanilla had both switched off, though the game has their code and models. They are drawn bigger, the gulls three times the original's size and every dolphin, the map's included, about two thirds, because at the original's size you could hardly see them. Options, Gameplay Fixes, "Gulls and dolphins at sea" turns it all off. (game, gameplay fix: `SeaLife`)
+
+Fixes (always on)
+- Fixed the corner pieces of forts in the sailing view all facing the same way. (game)
+
 == 2026-12-13 ==
 
 Features

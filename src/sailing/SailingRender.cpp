@@ -16,6 +16,7 @@
 #include "battle/BattleShipMotion.h"
 #include "core/Angles.h"
 #include "core/FrameTime.h"
+#include "core/MathUtil.h"
 #include "core/Remarks.h"
 #include "core/TextFormat.h"
 #include "game/CrewAllocation.h"
@@ -833,8 +834,8 @@ void SailingRender(int x, int y, void (*placeCamera)(), bool updateSounds)
             int fromBottom = g_hudHeight * 5 / 6 - g_cursorY;
             int fromCentre = g_cursorX - g_hudWidth / 2;
             lookHeading = g_landingParty.heading[0]
-                          - (int)(atan2((double)fromCentre, (double)fromBottom) * 57.29577951308232
-                                  * -RENDER_HEADING_PER_DEGREE);
+                          - X87Ftol(atan2((double)fromCentre, (double)fromBottom) * 57.29577951308232
+                                    * -RENDER_HEADING_PER_DEGREE);
             int distance = GetRoughDistanceFromComponents(lookX - fromX, lookY - fromY);
             int farPlane;
             if (g_player.specialItems[IT_Telescope] == 1) {

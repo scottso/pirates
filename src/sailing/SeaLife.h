@@ -19,6 +19,8 @@ typedef int SeaLifeMs;
 // be (MaxDolphinz / MaxGullz), how often a new one comes (one frame in DolphinzFreq / GullzFreq) and where:
 // dolphins further from land than DolphinzStartAt, gulls within GullzEndAt of it (g_distFromLandMap). Each kind
 // shares one model, loaded with the first of its kind and deleted with the last.
+// The modern build sets them to 3 / 600 / 3 (dolphins) and 3 / 300 / 2 (gulls) unless Config.ini says otherwise, and
+// FIX_SeaLife (Options, Gameplay Fixes) switches both kinds off: nothing new appears, dolphins dive and gulls go home.
 // Positions are in world units (hi units / 1000).
 
 // SeaCreature::m_kind.

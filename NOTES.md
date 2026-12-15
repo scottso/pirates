@@ -3485,6 +3485,8 @@ None of the four items was a render fault; no game, engine or port.patch change 
   under precise, along 0 / finite under fast) and the same values as before on the following points.
 - Wider: every `(int)` of a float in the game code is x64's 32-bit conversion, not __ftol2's; they differ for NaN and
   |x| >= 2^31 (the original wraps modulo 2^32 up to 2^63). Not audited.
+- Audited since (2026-12-14): the degrees-to-binary-angle conversions (`X87Ftol` / `DegreesToHeading`; ranges per site in
+  the commit that added them). Still not audited: every other float-to-int conversion.
 
 ## 2026-11-13: user decisions on fixes (after the bug-fix audit; docs/features/DECISIONS.md has his words)
 
@@ -4959,3 +4961,33 @@ default 3, no benchmark timing verdict, a saved `IsSlowMachine` 1 dropped and th
 (DXVK compiles its pipelines on first use like Metal, so the cold-cache argument holds on Windows too); the
 `WriteConfigFile` group fix is `PIRATES_BUGFIX` (an original bug: a Config.ini without `[User Settings]` saves
 nothing). The shim's folder-picker change stays macOS-only, where the picker is.
+
+## 2026-12-14: sea life on by default (modern build)
+
+Gulls and dolphins (SeaLife.cpp) are not new content: the original has the code (checks/claims/SeaLife.tsv) and the
+models (parrot.kfm in Pak5, dolphin.kfm in Pak4, fx_dolphin_splash.nif in Pak6) and ships them off, the ini limits
+defaulting to 0. They are on in the modern build: `MaxGullz` 3, `GullzFreq` 300, `GullzEndAt` 2, `MaxDolphinz` 3,
+`DolphinzFreq` 600, `DolphinzStartAt` 3 (the original's are 0, so neither ever appears), and a switch `FIX_SeaLife`
+(`[Fixes] SeaLife`, Options, Gameplay Fixes, "Gulls and dolphins at sea"), on by default; off, nothing spawns,
+dolphins dive and gulls fly home at once. It is class 3 because the spawn odds and the creatures' updates draw from
+`rand()`. The keys are not written by the game, so a Config.ini holds them only when hand-edited; `IniFile::GetInt`
+leaves the global as it is when a key is missing, so the default stands and a hand-set value (0 included) wins.
+Headless sailing near St. Eustatius, 400 s of game time: a dolphin out at sea 44% of the time (at most 3), a gull
+near land 33% (at most 2); the models load in under 1 ms. Sizes (the user picked them from screenshots at the default
+camera, 1280 x 720): a gull is drawn at 450% (it is a speck at 150%: 4 px wide, against 8 at 300% and 12 at 450%,
+where it reads as a parrot and covers neither mast nor sails), and every dolphin at 250% (`DOLPHIN_MODERN_SIZE`,
+Dolphins.h): the escorts (SeaLife.cpp, fixed) and the map's (Dolphins.cpp, with the fix on; with it off they are
+drawn at the original's 150 with the splash at 250). A dolphin is about 9 to 14 px long at 150% and 18 to 29 at 300%,
+by distance, and 23 to 24 px at 250%. The map's splash scales with the body (250 x 250 / 150 = 417); the escorts'
+splash follows their size. 150 and 225 were judged too small and 600 too big (the map pair overlaps, an escort
+touches the rigging). `PIRATES_BUGFIX`, `SeaDolphin::Start`: m_position was uninitialised until the creature's first
+Update, and the dolphins listed before it read it in the same frame (the separation force), and the creature's own
+first Update (SDS_Surface steers from it) reads it too; it is set to where Update puts it. With the fix on, the spawn
+rolls and the creatures' updates draw from the `rand()` the rest of sailing uses, so seeded runs at sea differ from
+older baselines unless `[Fixes] SeaLife = 0`. Left alone: two creatures of one kind at exactly one spot would make a
+NaN separation force (`Unitize` returns 0, 100 / 0 times a zero vector); it did not happen with `GullzFreq = 0` and
+`DolphinzFreq = 0` (6 creatures, 70 s, no NaN: a gull moves between frames' spawns, and the dolphins' offsets are
+random), so no guard; the gull's start (`xPosLo * 1000.0f`) and its home (`MED_PER_LO`) are the same 1000; the model
+pointer is deleted with the last creature and not cleared, but the constructor sets it when the count is 0;
+ReleaseSeaLife runs only at exit, so leaving and re-entering sailing keeps the creatures (they resume, a dolphin past
+its lifetime dives).

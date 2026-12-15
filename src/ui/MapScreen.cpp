@@ -14,6 +14,7 @@
 #include "battle/BattleShipMotion.h"
 #include "core/Angles.h"
 #include "core/AssetIndex.h"
+#include "core/MathUtil.h"
 #include "core/String.h"
 #include "core/TextFormat.h"
 #include "core/TextWrap.h"
@@ -1492,9 +1493,9 @@ void ShowMap(int xPosLo, int yPosLo, int zoom, int mode, MapOverlayFn overlay, b
                         int iconSize = icons.size[level][city] / 3;
                         int angle = icons.angle[level][city];
                         // The filters' icons are lined up from (iconX, iconY) along the label's angle.
-                        int stepX = SafeGetAxisAlignedDistance(0x40000000 - (int)(angle * -MAP_HEADING_PER_DEGREE),
+                        int stepX = SafeGetAxisAlignedDistance(0x40000000 - X87Ftol(angle * -MAP_HEADING_PER_DEGREE),
                                                                iconSize);
-                        int heading = (int)(angle * MAP_HEADING_PER_DEGREE);
+                        int heading = X87Ftol(angle * MAP_HEADING_PER_DEGREE);
                         int stepY = SafeGetAxisAlignedDistance(heading, iconSize);
                         int count = 0;
                         if (((stats.flags & (CF_DetailsKnown | CF_LocationKnown)) != 0 || (g_gameFlags & GF_DebugMode) != 0)
@@ -1578,8 +1579,8 @@ void ShowMap(int xPosLo, int yPosLo, int zoom, int mode, MapOverlayFn overlay, b
                             int width = (int)MeasureHudText(font, g_strBuffer, size);
                             // The nation's flag after the name, along the name's angle.
                             if (s_mapLabels[1].font == 0) {
-                                int heading = (int)(angle * MAP_HEADING_PER_DEGREE);
-                                int across = 0x40000000 - (int)(angle * -MAP_HEADING_PER_DEGREE);
+                                int heading = X87Ftol(angle * MAP_HEADING_PER_DEGREE);
+                                int across = 0x40000000 - X87Ftol(angle * -MAP_HEADING_PER_DEGREE);
                                 int back = -space * 2;
                                 int along = space * 3 / 2 + width;
                                 DrawHudModel(&g_nationFlagIcons[stats.nation],

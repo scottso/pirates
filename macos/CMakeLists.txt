@@ -76,6 +76,7 @@ target_compile_definitions(win_compat INTERFACE
 target_compile_options(win_compat INTERFACE
   -include ${CMAKE_CURRENT_SOURCE_DIR}/compat/pirates_macos.h
   -fdeclspec -fshort-wchar -fno-strict-aliasing -fwrapv
+  -fno-delete-null-pointer-checks  # as the Linux build: also keeps a null check that follows a dereference of the same pointer
   -ffp-contract=off -fno-math-errno
   -ffile-prefix-map=${ROOT}=.)
 

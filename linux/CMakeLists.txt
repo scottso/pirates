@@ -41,6 +41,7 @@ target_compile_definitions(win_compat INTERFACE
 target_compile_options(win_compat INTERFACE
   -include ${CMAKE_CURRENT_SOURCE_DIR}/compat/pirates_linux.h
   -fdeclspec -fshort-wchar -fno-strict-aliasing -fwrapv
+  -fno-delete-null-pointer-checks  # `if (this == NULL)` as in the original (clang drops it)
   -mavx2 -mfma -ffast-math -fno-finite-math-only)
 
 set(PIRATES_PLATFORM_ID linux)

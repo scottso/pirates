@@ -32,6 +32,15 @@ static const int s_dolphinLeapOdds = 8000;
 static const int s_dolphinSplashRepeatMs = 1500;
 static const int s_dolphinSplashHeight = 20;
 static const int s_dolphinSplashSize = 250;
+#ifdef PIRATES_MODERN
+// With FIX_SeaLife off, the original's sizes; on, the body at DOLPHIN_MODERN_SIZE and the splash in proportion.
+static int GetDolphinSize() {
+    return IsFixEnabled(FIX_SeaLife) ? DOLPHIN_MODERN_SIZE : s_dolphinSize;
+}
+static int GetDolphinSplashSize() {
+    return IsFixEnabled(FIX_SeaLife) ? s_dolphinSplashSize * DOLPHIN_MODERN_SIZE / s_dolphinSize : s_dolphinSplashSize;
+}
+#endif
 // Distances in hi units: the dolphins steer for a point behind the flagship and turn away from one ahead of it.
 static const int s_dolphinAheadPoint = 333333;
 static const int s_dolphinBehindPoint = 500000;
@@ -146,7 +155,12 @@ void UpdateDolphins()
                 if (d.splashMs != 0) {
                     DrawModelAt(&g_landmarkModels[LANDMARK_MODEL_DOLPHIN_SPLASH], d.splashX / HI_PER_MED,
                                 d.splashY / HI_PER_MED, s_dolphinSplashHeight, DirectionToHeading(i), 0, 0, -1,
-                                d.splashMs, s_dolphinSplashSize);
+                                d.splashMs,
+#ifdef PIRATES_MODERN
+                                GetDolphinSplashSize());
+#else
+                                s_dolphinSplashSize);
+#endif
 #ifdef PIRATES_MODERN
                     d.splashMs += frameMs / 2;
 #else
@@ -190,7 +204,12 @@ void UpdateDolphins()
         }
         g_dolphinModel
             .Draw(d.x / HI_PER_MED, d.y / HI_PER_MED, s_dolphinFirstDepth - i * s_dolphinDepthStep,
-                  MakeEulerRotation(HeadingToRadians(d.heading - ANGLE_HALF_TURN), 0.0f, 0.0f), s_dolphinSize,
+                  MakeEulerRotation(HeadingToRadians(d.heading - ANGLE_HALF_TURN), 0.0f, 0.0f),
+#ifdef PIRATES_MODERN
+                  GetDolphinSize(),
+#else
+                  s_dolphinSize,
+#endif
                   d.animation, d.animationMs)
             ->SetOpacity((d.animation == DA_Leap || d.animation == DA_LeapSlow) ? s_dolphinLeapOpacity
                                                                                  : s_dolphinOpacity,
