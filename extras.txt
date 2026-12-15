@@ -17,3 +17,4 @@ includes: high-res-assets        optional higher-resolution textures, off by def
 includes: macos-headphone-audio  #19 spatial audio for headphones on macOS
 includes: linux-headphone-audio  #29 spatial audio for headphones, Linux side (contains #19)
 includes: macos-zip-readme       #30 README.txt beside Pirates64.app in the macOS zip
+includes: fix-particle-random-range #33 particle random numbers scale by the platform RAND_MAX, not a hard-coded 32767 (fixes #32)
