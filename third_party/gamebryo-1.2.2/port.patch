@@ -1219,7 +1219,21 @@
  void NiAVObject::UpdateSelected(float fTime)
  {
      UpdateSelectedDownwardPass(fTime);
-@@ -659,11 +666,11 @@
+@@ -623,12 +630,10 @@
+         kStream.ReadMultipleLinkIDs();  // m_kPropertyList
+ 
+         // NiBoundingVolume has been moved from the NiMain library.
+-        void* pkBV;
+         NiBool bABV;
+         if (kStream.GetFileVersion() < NiStream::GetVersion(4, 1, 0, 0))
+         {
+-            NiStreamLoadBinary(kStream, pkBV);
+-            bABV = (pkBV != NULL);
++            bABV = NiStreamLoadPointerFlag(kStream);
+         }
+         else
+         {
+@@ -659,11 +664,11 @@
              {
                  m_spCollisionObject = (NiCollisionObject*)pkObj;
  
@@ -1284,6 +1298,59 @@
      virtual void UpdateSelectedDownwardPass(float fTime);
      virtual void UpdateRigidDownwardPass(float fTime);
      virtual void UpdateWorldBound();
+--- a/CoreLibs/NiMain/NiDynamicEffect.cpp
++++ b/CoreLibs/NiMain/NiDynamicEffect.cpp
+@@ -153,8 +153,7 @@
+         NiStreamLoadBinary(kStream,iListSize);
+         for (int i = 0; i < iListSize; i++)
+         {
+-            NiNode* pkNode;
+-            NiStreamLoadBinary(kStream,pkNode);
++            NiStreamLoadPointerFlag(kStream);
+         }
+     }
+     if (kStream.GetFileVersion() >= NiStream::GetVersion(10, 0, 1, 14))
+--- a/CoreLibs/NiMain/NiGeometryData.cpp
++++ b/CoreLibs/NiMain/NiGeometryData.cpp
+@@ -539,8 +539,7 @@
+     NiBool bHasVertex;
+     if (kStream.GetFileVersion() < NiStream::GetVersion(4, 1, 0, 0))
+     {
+-        NiStreamLoadBinary(kStream, m_pkVertex);
+-        bHasVertex = (m_pkVertex != NULL);
++        bHasVertex = NiStreamLoadPointerFlag(kStream);
+     }
+     else
+     {
+@@ -583,8 +582,7 @@
+     NiBool bHasNormal;
+     if (kStream.GetFileVersion() < NiStream::GetVersion(4, 1, 0, 0))
+     {
+-        NiStreamLoadBinary(kStream, m_pkNormal);
+-        bHasNormal = (m_pkNormal != NULL);
++        bHasNormal = NiStreamLoadPointerFlag(kStream);
+     }
+     else
+     {
+@@ -621,8 +619,7 @@
+     NiBool bHasColor;
+     if (kStream.GetFileVersion() < NiStream::GetVersion(4, 1, 0, 0))
+     {
+-        NiStreamLoadBinary(kStream, m_pkColor);
+-        bHasColor = (m_pkColor != NULL);
++        bHasColor = NiStreamLoadPointerFlag(kStream);
+     }
+     else
+     {
+@@ -665,7 +662,7 @@
+     if (kStream.GetFileVersion() < NiStream::GetVersion(4, 1, 0, 0))
+     {
+         // flag to indicate existence of texture coordinates
+-        NiStreamLoadBinary(kStream, m_pkTexture);
++        NiStreamLoadPointerFlag(kStream);
+     }
+ 
+     if (GetTextureSets() > 0)
 --- a/CoreLibs/NiMain/NiMainSDM.cpp
 +++ b/CoreLibs/NiMain/NiMainSDM.cpp
 @@ -301,6 +301,6 @@
@@ -1466,6 +1533,28 @@
      virtual void UpdateSelectedDownwardPass(float fTime);
      virtual void UpdateRigidDownwardPass(float fTime);
      virtual void UpdateWorldData();
+--- a/CoreLibs/NiMain/NiParticlesData.cpp
++++ b/CoreLibs/NiMain/NiParticlesData.cpp
+@@ -193,8 +193,7 @@
+     NiBool bSize;
+     if (kStream.GetFileVersion() < NiStream::GetVersion(4, 1, 0, 7))
+     {
+-        NiStreamLoadBinary(kStream, m_pfSizes);
+-        bSize = (m_pfSizes != NULL);
++        bSize = NiStreamLoadPointerFlag(kStream);
+     }
+     else
+     {
+@@ -219,8 +218,7 @@
+         NiBool bHasRotation;
+         if (kStream.GetFileVersion() < NiStream::GetVersion(4, 1, 0, 0))
+         {
+-            NiStreamLoadBinary(kStream, m_pkRotations);
+-            bHasRotation = (m_pkRotations != NULL);
++            bHasRotation = NiStreamLoadPointerFlag(kStream);
+         }
+         else
+         {
 --- a/CoreLibs/NiMain/NiRTTI.h
 +++ b/CoreLibs/NiMain/NiRTTI.h
 @@ -76,7 +76,7 @@
@@ -1530,6 +1619,28 @@
  
      NiRenderedTexture* pkThis = new NiRenderedTexture;
  
+--- a/CoreLibs/NiMain/NiScreenPolygon.cpp
++++ b/CoreLibs/NiMain/NiScreenPolygon.cpp
+@@ -147,8 +147,7 @@
+     NiBool bHasTexture;
+     if (stream.GetFileVersion() < NiStream::GetVersion(4, 1, 0, 0))
+     {
+-        NiStreamLoadBinary(stream, m_pkTexture);
+-        bHasTexture = (m_pkTexture != NULL);
++        bHasTexture = NiStreamLoadPointerFlag(stream);
+     }
+     else
+     {
+@@ -169,8 +168,7 @@
+     NiBool bHasColor;
+     if (stream.GetFileVersion() < NiStream::GetVersion(4, 1, 0, 0))
+     {
+-        NiStreamLoadBinary(stream, m_pkColor);
+-        bHasColor = (m_pkColor != NULL);
++        bHasColor = NiStreamLoadPointerFlag(stream);
+     }
+     else
+     {
 --- a/CoreLibs/NiMain/NiStream.cpp
 +++ b/CoreLibs/NiMain/NiStream.cpp
 @@ -639,7 +639,8 @@
@@ -1542,6 +1653,43 @@
      NiStandardizeFilePath(m_acFileName);
      m_pkSearchPath->SetReferencePath(m_acFileName);
  
+@@ -1145,9 +1146,15 @@
+ 
+     assert(m_pkIstr);
+ 
+-    unsigned int uiLength;
++    unsigned int uiLength = 0;
+     NiStreamLoadBinary(*this, uiLength);
+-    assert(uiLength > 0 && uiLength < MAX_RTTI_LEN);
++    // Pirates port: 1.2.2 only asserts. A damaged file gives an empty name,
++    // which has no loader, so the load fails instead of overrunning pcString.
++    if (uiLength == 0 || uiLength >= MAX_RTTI_LEN)
++    {
++        pcString[0] = 0;
++        return;
++    }
+     m_pkIstr->Read(pcString, uiLength);
+     pcString[uiLength] = 0;
+ }
+--- a/CoreLibs/NiMain/NiStream.inl
++++ b/CoreLibs/NiMain/NiStream.inl
+@@ -26,6 +26,16 @@
+     NiBinaryStreamLoad(kStream.Istr(), pValue, uiNumEls);
+ }
+ //---------------------------------------------------------------------------
++// Pirates port: NIFs before 4.1 hold the writer's 32-bit pointer where later
++// ones hold a NiBool; only whether it was NULL means anything. 1.2.2 reads it
++// into a pointer, which takes 8 bytes of the file in an x64 build.
++inline bool NiStreamLoadPointerFlag(NiStream& kStream)
++{
++    unsigned int uiPointer;
++    NiBinaryStreamLoad(kStream.Istr(), &uiPointer, 1);
++    return uiPointer != 0;
++}
++//---------------------------------------------------------------------------
+ template <class T>
+ void NiStreamLoadEnum(NiStream& kStream, T& value)
+ {
 --- a/CoreLibs/NiMain/NiSwitchNode.cpp
 +++ b/CoreLibs/NiMain/NiSwitchNode.cpp
 @@ -143,6 +143,49 @@
@@ -2231,7 +2379,17 @@
  //---------------------------------------------------------------------------
 --- a/CoreLibs/NiMain/NiTexturingProperty.cpp
 +++ b/CoreLibs/NiMain/NiTexturingProperty.cpp
-@@ -688,6 +688,10 @@
+@@ -263,8 +263,7 @@
+         NiBool bHasMap;
+         if (kStream.GetFileVersion() < NiStream::GetVersion(4, 1, 0, 0))
+         {
+-            NiStreamLoadBinary(kStream, pkTemp);
+-            bHasMap = (pkTemp != NULL);
++            bHasMap = NiStreamLoadPointerFlag(kStream);
+         }
+         else
+         {
+@@ -688,6 +687,10 @@
      case FILTER_BILERP_MIPNEAREST:
          sprintf(pcString,"%s = FILTER_BILERP_MIPNEAREST",pcPrefix);
          break;
@@ -2242,7 +2400,7 @@
      }
  
      return pcString;
-@@ -741,7 +745,10 @@
+@@ -741,7 +744,10 @@
  NiTexturingProperty::Map::Map()
  {
      m_eClamp = NiTexturingProperty::WRAP_S_WRAP_T;
@@ -2775,6 +2933,26 @@
  
  #elif defined(_XBOX)
      enum FileMethod
+--- a/CoreLibs/NiSystem/Win32/NiBinaryLoadSave.h
++++ b/CoreLibs/NiSystem/Win32/NiBinaryLoadSave.h
+@@ -17,6 +17,7 @@
+ #include "NiRTLib.h"
+ #include "NiBinaryStream.h"
+ #include "NiSystemLibType.h"
++#include <type_traits>
+ 
+ //---------------------------------------------------------------------------
+ // Inline load/save routines for native data.
+@@ -25,6 +26,9 @@
+ void NiBinaryStreamLoad (NiBinaryStream& is, T* pValue, 
+     unsigned int uiNumEls = 1)
+ {
++    // Pirates port: a pointer is 4 bytes in the file and 8 in an x64 build.
++    // NiStreamLoadPointerFlag reads the ones old NIFs hold.
++    static_assert(!std::is_pointer<T>::value, "pointer read from a stream");
+     if (uiNumEls == 0)
+     {
+         
 --- a/ToolLibs/D3DShaderLibs/NiD3DXEffectShaderLib/NiD3DXEffectFactory.cpp
 +++ b/ToolLibs/D3DShaderLibs/NiD3DXEffectShaderLib/NiD3DXEffectFactory.cpp
 @@ -256,6 +256,10 @@

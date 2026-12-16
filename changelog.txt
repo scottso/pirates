@@ -1,5 +1,11 @@
 Sid Meier's Pirates! rebuild: everything that differs from the original game (newest first).
 
+== 2026-12-16 ==
+
+Fixes (always on)
+- Fixed a crash when a mod brings models in the old NetImmerse format (NIF 4.0 and earlier). (game)
+- Fixed a crash when a model file is damaged. It now just fails to load. (game)
+
 == 2026-12-14 ==
 
 Gameplay fixes (on by default; each has a Config.ini key to turn it off)
