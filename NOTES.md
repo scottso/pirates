@@ -4991,3 +4991,19 @@ random), so no guard; the gull's start (`xPosLo * 1000.0f`) and its home (`MED_P
 pointer is deleted with the last creature and not cleared, but the constructor sets it when the count is 0;
 ReleaseSeaLife runs only at exit, so leaving and re-entering sailing keeps the creatures (they resume, a dolphin past
 its lifetime dives).
+
+## 2026-12-16: a mod's old NIF crashed the modern build (pre-4.1 pointer flags read as 8 bytes)
+
+Report: the Linux build segfaults loading a mod that ships its own FPK; `NiStream::LoadObject` -> `ReadEntry` ->
+`FileStream::Read` -> memcpy. LoadObject (a type name before every block) runs only for NIF versions below 5.0.0.1.
+- **NIFs before 4.1.0.0 store the writer's 32-bit pointer where later ones store a NiBool** (particle sizes: before
+  4.1.0.7), and 1.2.2 reads it into a pointer member: 8 bytes on x64, 4 in the file. The stream is then out of step, and
+  LoadRTTIString reads a garbage length into a fixed stack buffer with only an assert for a check. Every x64
+  build had it, not only Linux; x86 and the original do not.
+- Fixed in port.patch: `NiStreamLoadPointerFlag` (NiStream.inl) at the 11 sites (NiAVObject, NiDynamicEffect,
+  NiGeometryData, NiParticlesData, NiScreenPolygon, NiTexturingProperty). `NiBinaryStreamLoad` now has a static_assert
+  against pointer types, so there are no others in the ten libraries.
+- The shipped assets never reach it: their oldest NIF is 4.2.1.0. Test: the 1.1.2 SDK's floor.nif (3.3.0.13), and the
+  same file stamped 4.0.0.2, failed at block 2 before and parse to the end now; all 11,039 shipped files still load.
+- Not verified with the mod itself (we do not have the file). LoadRTTIString now checks the length (port.patch): a
+  damaged NIF fails to load ("cannot find create function") instead of overrunning the stack buffer.
