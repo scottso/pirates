@@ -568,6 +568,14 @@ void ShowSnapPicture() {
 #endif
         RenderFrame(false, 0.0f, NULL);
         Sleep(5);
+#ifdef PIRATES_BUGFIX
+        // Losing the focus pauses the game, which stops the clock this waits on. The original reads no messages here,
+        // so it never hears that the focus is back and fades for good.
+        GetRawInput(NULL);
+        if (g_bQuitting) {
+            break;
+        }
+#endif
     }
 }
 

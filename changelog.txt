@@ -1,5 +1,27 @@
 Sid Meier's Pirates! rebuild: everything that differs from the original game (newest first).
 
+== 1.3.1 (2026-12-17) ==
+
+Fixes (always on)
+- Controller: fixed the spyglass not moving. The right stick moves it, at sea and on land. (game)
+- The cheat console takes names with spaces, so `garrison Santa Catalina 80` works. (game)
+
+Gameplay fixes (on by default; each has a Config.ini key to turn it off)
+- You can land on Barbados and march on the town. Vanilla put your landing party in the sea every time. (game, gameplay fix: `BarbadosLanding`)
+- Santa Catalina, St. Eustatius and Cartagena now ask whether to sail into port or land a party, so you can march on them too. Vanilla always sailed you into port. (game, gameplay fix: `SmallIslandLanding`)
+
+== 1.3 (2026-12-17) ==
+
+Features
+- Added antialiasing: MSAA 2x, 4x or 8x, on at 4x by default. Options, Video Settings, "Antialiasing", or `Antialiasing = 0/2/4/8` in `Config.ini`'s `[Modern]` group. (game, feature)
+- Windows 64-bit and Linux: added supersampling 2x, 4x and 8x in the same list, sharper and smoother still but heavy on the graphics card. Applies at the next start, or `Supersampling = 1` in `Config.ini`'s `[Modern]` group. (game, feature)
+
+Fixes (always on)
+- Fixed the whole ballroom glitching on the beat every few seconds while dancing. (game)
+- Fixed the dancers flashing into the wrong pose for a frame now and then. (game)
+- Fixed the camera jerking along in tavern duels when someone gets hit. (game)
+- Fixed the game hanging when you alt-tab just as a tavern duel starts. (game)
+
 == 2026-12-16 ==
 
 Fixes (always on)
@@ -13,6 +35,7 @@ Gameplay fixes (on by default; each has a Config.ini key to turn it off)
 
 Fixes (always on)
 - Fixed the corner pieces of forts in the sailing view all facing the same way. (game)
+- Linux: fixed cannon smoke, fire and splinters flying out in a huge ball around the ship. (linux)
 
 == 2026-12-13 ==
 
@@ -46,7 +69,7 @@ Gameplay fixes (on by default; each has a Config.ini key to turn it off)
 Features
 - Added optional High Res Assets: sharper world textures (terrain, ocean, ships, props, crew) from a `High Res Assets` folder next to the game (built from your own install by `tools/highres/build_highres.py`), switched on with `HighResAssets = 1` in `[Modern]` or `/HIGHRES` for one run. Off by default. Menus, fonts and the HUD are unchanged. (game, feature)
 - Added a High Res Textures check box to Options, Video Settings (shown when a `High Res Assets` folder with textures is present; applies at the next start). (game, feature)
-- macOS: the game now draws with Metal directly, no more DXVK or MoltenVK in between. Steadier and lighter on the GPU. (game, feature)
+- macOS: the game runs natively on Apple Silicon Macs, drawn with Metal. Needs your own copy of Pirates!. (game, feature)
 
 Fixes (always on)
 - Fixed the abbot at a Jesuit mission sometimes ending your visit without saying a word. He now tells you nothing much has happened. (game)

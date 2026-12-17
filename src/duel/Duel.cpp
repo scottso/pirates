@@ -3708,8 +3708,14 @@ DuelOutcome* Duel(int stage, DuelOutcome* pOutcome, int playerCrew, int playerLe
 #endif
                 }
                 const DuelStagePlacement& place = g_duelStagePlacements[placement];
+#ifdef PIRATES_MODERN
+                // With the fraction: whole steps are 20 ms of the camera's path, which showed as jerks above 32 fps.
+                double poseMs = (cameraTime + cameraTimeCarry) * 20.0;
+#else
+                int poseMs = cameraTime * 20;
+#endif
                 PoseSceneCameraAt(cameraModel, placement == 1 ? DCAM_TavernUpperFloor : DCAM_TavernGroundFloor,
-                                  cameraTime * 20, place.x, place.y, place.z + g_duelWaterLevel,
+                                  poseMs, place.x, place.y, place.z + g_duelWaterLevel,
                                   ANGLE_DEGREES(place.heading), 0, 0);
             }
         } else if (g_duelLocation == DST_GardenPool) {

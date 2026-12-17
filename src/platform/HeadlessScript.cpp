@@ -103,7 +103,7 @@ int HeadlessVirtualKey(const char* name) {
         {"enter", VK_RETURN}, {"return", VK_RETURN}, {"escape", VK_ESCAPE}, {"space", VK_SPACE}, {"up", VK_UP}, {"down", VK_DOWN},
         {"left", VK_LEFT}, {"right", VK_RIGHT}, {"tab", VK_TAB}, {"shift", VK_SHIFT}, {"control", VK_CONTROL},
         {"pageup", VK_PRIOR}, {"pagedown", VK_NEXT}, {"home", VK_HOME}, {"end", VK_END},
-        {"clear", VK_CLEAR}, {"console", VK_OEM_3},
+        {"clear", VK_CLEAR}, {"console", VK_OEM_3}, {"printscreen", VK_SNAPSHOT},
     };
     for (const auto& entry : s_names) {
         if (_stricmp(entry.name, name) == 0) {
@@ -675,6 +675,24 @@ void HeadlessCaptureFrame() {
         return;
     }
     back->GetDesc(&desc);
+    if (desc.MultiSampleType != D3DMULTISAMPLE_NONE) {
+        // GetRenderTargetData does not take a multisampled surface: resolved into a plain one first.
+        IDirect3DSurface9* resolved = NULL;
+        HRESULT made = device->CreateRenderTarget(desc.Width, desc.Height, desc.Format, D3DMULTISAMPLE_NONE, 0, FALSE,
+                                                  &resolved, NULL);
+        if (SUCCEEDED(made)) {
+            made = device->StretchRect(back, NULL, resolved, NULL, D3DTEXF_NONE);
+        }
+        back->Release();
+        back = resolved;
+        if (FAILED(made)) {
+            HeadlessLog("headless: shot %s: resolve failed %08x", path, (unsigned)made);
+            if (back != NULL) {
+                back->Release();
+            }
+            return;
+        }
+    }
     HRESULT hr = device->CreateOffscreenPlainSurface(desc.Width, desc.Height, desc.Format, D3DPOOL_SYSTEMMEM, &copy,
                                                      NULL);
     if (SUCCEEDED(hr)) {

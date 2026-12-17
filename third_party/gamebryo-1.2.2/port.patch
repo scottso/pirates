@@ -1010,7 +1010,7 @@
      ms_pfnD3DCreate9 = 0;
      ms_kDisplayFormats.RemoveAll();
  }
-@@ -1064,6 +1044,35 @@
+@@ -1064,6 +1044,65 @@
      return RECREATESTATUS_OK;
  }
  //---------------------------------------------------------------------------
@@ -1043,10 +1043,40 @@
 +    return RECREATESTATUS_OK;
 +}
 +//---------------------------------------------------------------------------
++NiDX9Renderer::RecreateStatus NiDX9Renderer::SetMultisampling(
++    unsigned int uiSamples)
++{
++    D3DPRESENT_PARAMETERS& kPrimaryPresent =
++        m_pkCurrOnscreenRenderTarget->GetPresentParams();
++    D3DPRESENT_PARAMETERS kTempBackup;
++    memcpy(&kTempBackup, &kPrimaryPresent, sizeof(kTempBackup));
++
++    kPrimaryPresent.MultiSampleType = (D3DMULTISAMPLE_TYPE)uiSamples;
++    kPrimaryPresent.MultiSampleQuality = 0;
++    if (uiSamples != 0)
++        kPrimaryPresent.Flags &= ~D3DPRESENTFLAG_LOCKABLE_BACKBUFFER;
++    else
++        kPrimaryPresent.Flags |= D3DPRESENTFLAG_LOCKABLE_BACKBUFFER;
++
++    if (!Recreate())
++    {
++        memcpy(&kPrimaryPresent, &kTempBackup, sizeof(kTempBackup));
++        if (!Recreate())
++        {
++            Error("NiDX9Renderer::SetMultisampling> Could not "
++                "recover original presentation parameters\n");
++            return RECREATESTATUS_FAILED;
++        }
++        return RECREATESTATUS_RESTORED;
++    }
++
++    return RECREATESTATUS_OK;
++}
++//---------------------------------------------------------------------------
  void NiDX9Renderer::GetCreationParameters(unsigned int& uiWidth, 
      unsigned int& uiHeight, FlagType& eFlags, NiWindowRef& kWndDevice, 
      NiWindowRef& kWndFocus, unsigned int& uiAdapter, DeviceDesc& eDesc, 
-@@ -1358,9 +1367,17 @@
+@@ -1358,9 +1397,17 @@
  
      ////////////////////////////
      // Present Interval Validate
@@ -1065,7 +1095,7 @@
      }
      else if (!(kD3DPresentParams.PresentationInterval &
          kD3dCaps9.PresentationIntervals))
-@@ -1462,8 +1479,15 @@
+@@ -1462,8 +1509,15 @@
          return false;
      }
  
@@ -1082,7 +1112,7 @@
  
      if (kPresentParams.EnableAutoDepthStencil)
      {
-@@ -1599,8 +1623,19 @@
+@@ -1599,8 +1653,19 @@
          NiTexturingProperty::FILTER_BILERP_MIPNEAREST].m_eMin = 
          D3DTEXF_LINEAR;
      ms_akD3DFilterMapping[
@@ -1103,7 +1133,53 @@
  
      //  Projected
      if (m_kD3DCaps9.TextureCaps & D3DPTEXTURECAPS_PROJECTED)
-@@ -5808,6 +5843,13 @@
+@@ -1987,12 +2052,36 @@
+     D3DSURFACE_DESC kDesc;
+     pkShotSurf->GetDesc(&kDesc);
+ 
++    // Pirates port: a multisampled back buffer cannot be locked, so it is
++    // resolved into a plain surface first.
++    LPDIRECT3DSURFACE9 pkResolved = NULL;
++    if (kDesc.MultiSampleType != D3DMULTISAMPLE_NONE)
++    {
++        if (FAILED(m_pkD3DDevice9->CreateRenderTarget(kDesc.Width,
++            kDesc.Height, kDesc.Format, D3DMULTISAMPLE_NONE, 0, TRUE,
++            &pkResolved, NULL)))
++        {
++            return NULL;
++        }
++        if (FAILED(m_pkD3DDevice9->StretchRect(pkShotSurf, NULL, pkResolved,
++            NULL, D3DTEXF_NONE)))
++        {
++            pkResolved->Release();
++            return NULL;
++        }
++        pkShotSurf = pkResolved;
++    }
++
+     // Lock the surface
+     D3DLOCKED_RECT kLock;
+     RECT kRect = { uiXOrigin, uiYOrigin, uiWidth, uiHeight };
+ 
+     if (pkShotSurf->LockRect(&kLock, &kRect, D3DLOCK_READONLY) != 0)
++    {
++        if (pkResolved)
++            pkResolved->Release();
+         return NULL;
++    }
+ 
+     // Create an NiPixelData object that matches the backbuffer in format and
+     // size
+@@ -2020,6 +2109,8 @@
+ 
+     // Cleanup and return
+     pkShotSurf->UnlockRect();
++    if (pkResolved)
++        pkResolved->Release();
+ 
+     return pkPixelData;
+ }
+@@ -5808,6 +5899,13 @@
      return ms_akD3DFilterMapping[eFilter];
  }
  //---------------------------------------------------------------------------
@@ -1119,7 +1195,7 @@
      return ms_uiProjectedTextureFlags;
 --- a/CoreLibs/NiDX9Renderer/NiDX9Renderer.h
 +++ b/CoreLibs/NiDX9Renderer/NiDX9Renderer.h
-@@ -270,6 +270,12 @@
+@@ -270,6 +270,16 @@
  
      RecreateStatus Recreate(unsigned int uiWidth, unsigned int uiHeight);
  
@@ -1128,11 +1204,15 @@
 +    // Recreate(uiWidth, uiHeight) does with another size.
 +    RecreateStatus SetPresentationInterval(
 +        PresentationInterval ePresentationInterval);
++    // Pirates port (not in the image): resets the device with another count
++    // of samples a pixel in the back buffer (0 none; the modern build's
++    // Antialiasing setting). With none it can be locked, as created.
++    RecreateStatus SetMultisampling(unsigned int uiSamples);
 +
      bool Recreate();
  
      typedef bool (*RESETNOTIFYFUNC)(bool bBeforeReset, void* pvData);
-@@ -661,6 +667,10 @@
+@@ -661,6 +671,10 @@
          NiTexturingProperty::ClampMode eClamp);
      static FilterSettings GetD3DFilterMode(
          NiTexturingProperty::FilterMode eFilter);

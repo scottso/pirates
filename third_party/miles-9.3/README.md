@@ -15,3 +15,6 @@ every one of those imports is in its `mss32.lib` / `mss64.lib`, and 9.3b's `mss.
 
 The matching build never ships a Miles DLL: the original 9.3y files stay in the game directory. There is no own
 Win32 build of the SDK source yet; the SDK's redistributables stand in for it.
+
+Our x64 build has one fix of ours since 2026-12-17: a stream's position no longer jumps ahead by the whole buffer ring
+when a chunk is refilled (`loadedbufstart` in `mss.h`).

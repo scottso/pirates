@@ -182,6 +182,36 @@ unsigned int GetDeviceMaxAnisotropy();
 // BeginWorldTextureFiltering). Needs the renderer: the engine's InitializeDeviceCaps fills the filter table when the
 // renderer is made, over what LoadConfigFile set.
 void SetTextureFiltering(eTextureFiltering setting);
+// The Antialiasing setting (Config.ini's [Modern] Antialiasing and Supersampling, the Video Settings' selector): the
+// back buffer's samples a pixel, 0 (off), 2, 4 or 8, and whether every sample is shaded (supersampling) or only the
+// edges gain (multisampling). Supersampling is DXVK's d3d9.forceSampleRateShading, so only where the game draws
+// through DXVK, and from the next start: DXVK reads it when Direct3D is made.
+#if defined(PIRATES_LINUX) || (defined(_WIN64) && !defined(PIRATES_MACOS))
+#define PIRATES_SUPERSAMPLING 1
+#endif
+struct AntialiasingChoice {
+    int samples;
+    bool supersampling;
+    const char* name;
+};
+#ifdef PIRATES_SUPERSAMPLING
+const int ANTIALIASING_CHOICES = 7;
+#else
+const int ANTIALIASING_CHOICES = 4;
+#endif
+extern const AntialiasingChoice g_antialiasingChoices[ANTIALIASING_CHOICES];
+extern int g_antialiasing;
+extern bool g_bSupersampling;
+// One of the choices for an ini value; anything else is 4.
+int ToAntialiasing(int value);
+// The setting's name as the options page shows it.
+const char* GetAntialiasingName();
+// Whether the device has this many samples a pixel for the back buffer and its depth buffer.
+bool IsAntialiasingSupported(int samples);
+// The sample count at once (a device reset), supersampling from the next start; true if the choice needs that start.
+bool SetAntialiasing(const AntialiasingChoice& choice);
+// Tells DXVK about g_bSupersampling, before the first Direct3DCreate9.
+void ApplySupersampling();
 // Around the world part of a frame (render/FrameRender's DrawScene): the anisotropy is applied to the world's
 // textures only, not to the HUD, text, backdrops or the render-target passes outside it.
 void BeginWorldTextureFiltering();

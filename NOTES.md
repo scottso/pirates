@@ -5007,3 +5007,67 @@ Report: the Linux build segfaults loading a mod that ships its own FPK; `NiStrea
   same file stamped 4.0.0.2, failed at block 2 before and parse to the end now; all 11,039 shipped files still load.
 - Not verified with the mod itself (we do not have the file). LoadRTTIString now checks the length (port.patch): a
   damaged NIF fails to load ("cannot find create function") instead of overrunning the stack buffer.
+
+## 2026-12-17: the dance's glitch on the beat (Miles 9.3's stream position), the tavern duel's camera, the snap's hang
+
+- **Dance, the scene jumping on the beat (user, 1.2.4): reproduced and fixed.** Miles 9.3's `AIL_stream_position` is
+  `buf[tail].pos + bufstart[tail]` over a ring of 8 chunks (`mssstrm.cpp`). `start_IOs_if_we_can` refills a chunk as
+  soon as its pos == len, and `doread` sets its `bufstart` to the new data's place, one ring on; the mixer moves `tail`
+  off it only at the next mix. A read in between is one ring ahead: 8 x 12288 bytes at 88200 a second = 1.115 s
+  (measured: 1.110 to 1.122), for one read of the audio thread (~30 ms), when a chunk ends where a mix does. 6.6 has two
+  buffers, holds its streaming off for the read (`noback`), keeps the start of what was handed to the mixer
+  (`loadedbufstart`) and goes to the other buffer when one is used up. The dance ran 2-3 beats ahead, then held every
+  dancer at the step's start until the music caught up. Read from the source and matched by the numbers, not traced in
+  a debugger. Fix (PIRATES_MODERN): `CheckReportedPosition` (audio/Sound.cpp) does
+  not believe a streamed position over 200 ms ahead of the clock until the reads have said so for 250 ms.
+- **A second one, one frame long**: GetReportedPositionNowMs's estimate between reads steps back a few ms at the next
+  read; over a beat just started that made `musicMs < beatMs`, time 0 for every dancer for a frame. Dance now holds
+  the position instead of following a step back of under 100 ms.
+- Measured headless (/mode=dance, `dance auto`, 1280x720, uncapped, every frame's back buffer recorded at 160x90;
+  build/hang_20261217/probe_patch.py, dance_run.ps1, spikes.py, probe_scan.py): before, 50 jumps over 500 ms in 71 s
+  and 7 one-frame zero poses; after both, 0 and 0 in 84 s (a different track). Other readers of a stream's position
+  (MusicPlayer's keepPosition, AudioDriver::GetPosition) can still get the wrong read.
+- **Tavern duel camera**: posed at `cameraTime * 20` with a whole cameraTime, so in 20 ms steps of its path; now with
+  EaseDuelCameraTime's fraction. Not measured.
+- **Hang (dump: build/hang_20261217)**: ShowSnapPicture waits on the game clock; losing the focus sets GF_Paused, which
+  stops it, and the loop read no messages. Now it calls GetRawInput and leaves when quitting (PIRATES_BUGFIX; the
+  original has the same loop). Not reproduced in a run.
+- **Miles fixed too (user, same day; the guard in Sound.cpp stays)**: `loadedbufstart` is back in our x64 build of 9.3
+  (`D:\vault\milesss-v9.3b`, mssstrm.cpp and mss.h; at the end of the struct), set when a chunk is handed to the sample,
+  and read by the position and by the seek's search. Same track through both DLLs for 70 s, read every ms
+  (build/hang_20261217/miles_pos.py): 14 jumps before, 0 after. The Win32 build's DLL is RAD's and still has it.
+
+## 2026-12-17: antialiasing (pirates64 #3)
+
+- **MSAA**: the engine's own `FBMODE_MULTISAMPLES_n` at creation and a new `NiDX9Renderer::SetMultisampling` (port.patch)
+  for the options row. Only the back buffer and its depth; render targets stay single-sample. A multisampled back buffer
+  is not lockable, so `TakeScreenShot` (the screenshot key, "SHOT") and the headless shots resolve it first.
+- **Supersampling**: DXVK's `d3d9.forceSampleRateShading` through DXVK_CONFIG, set before Direct3D is made, so from the
+  next start; `d3d9.samplerLodBias` -0.5 / -1 / -1.5 with it, since derivatives stay per pixel. Chosen over a bigger
+  render target: staggered samples, the HUD needs nothing. Not on the Mac (no DXVK) nor Win32.
+- **Tried and dropped**: alpha to coverage (ATOC) for alpha-tested unblended draws: no difference seen on foliage or
+  rigging.
+- The Mac's `PIRATES_D3D9METAL_MSAA=4` at start-up is gone (linux/winshim/main.cpp), so the setting rules there too.
+- Looked at on Windows at 1280x720: ship battle (4x, 8x, supersampling 4x), land battle, ship duel, dance, intro movies,
+  the options row switching live, the screenshot key. Not checked: 2x, full screen, resolution change, frame rate, Linux,
+  macOS.
+
+## 2026-12-17: landing near towns, Barbados (FIX_BarbadosLanding)
+
+- `CheckIfOffTheMap` (60f50), original's bug: on land the eastern limit is x 437300 (0x6ac34, the sea's south-eastern
+  notch), at sea 451200. Barbados is at x 442000, so a party landed there was clamped into the water west of the island,
+  with "You have strayed too far", again and again. The fix uses the sea's edge on land too, the notch kept. Run
+  headless: landed on the east point, walked to the town, got the approach menu.
+- A shore within 2000 med (two map cells) of a visible town always enters its port (`MoveShip`, GetClosestCityMed 2000),
+  so there is no landing party there. Measured over the loaded terrain (shore samples every 100 med, only those over 2000
+  from any town): **none at St. Eustatius and Cartagena, one sample of 72 at Santa Catalina** (town-relative
+  -1700, -600), 11 of 65 at Nevis, 18 at St. Martin, 22 at Tortuga, 28 at Montserrat, 35 at Curacao; Barbados 47 of
+  98, the east coast and the north tip (y grows north). By sea such a town gives the attack choice only when hostile:
+  nation favour + town favour < difficulty - 4, or the town's anger >= (town favour + rank - difficulty + 5) * 50.
+  Bombarding adds 5 anger a shot and takes a town favour one time in three; 18 shots did it at Santa Catalina at no
+  rank. Attack is greyed below 7 men for every 20 soldiers.
+- FIX_SmallIslandLanding: at those three (Santa Catalina, St. Eustatius, Cartagena) the shore asks "Sail into port / Form a
+  landing party / Sail away" (user: "just always ask"). The party lands ahead of the flagship, or, where the port is
+  reached over open water, on the first land towards the town. Within 1000 med of the town it walks straight in
+  (MapCells), which brings up the approach menu with the attack. Run headless: landing at all three, the walk back
+  aboard and an attack at Santa Catalina up to the troop placement.

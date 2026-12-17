@@ -88,6 +88,7 @@
 ?ClearValue@?$NiTStringTemplateMap@V?$NiTMap@PBDH@@H@@MAEXPAV?$NiTMapItem@PBDH@@@Z		unclaimed						
 ?DecRefCount@NiD3DPass@@QAEXXZ		unclaimed						
 ?DecRefCount@NiRefObject@@QAEXXZ		unclaimed						
+?DegreesToHeading@@YAHN@Z		unclaimed						
 ?DeleteItem@?$NiTMap@PBDH@@UAEXPAV?$NiTMapItem@PBDH@@@Z		unclaimed						
 ?DrawDebugStats@@YAXXZ	2e4f0	match	0.729	171/169		~-0xc ~+0xb		
 ?DrawDebugTextF@@YAXHHPBDZZ	2e4a0	match	0.917	24/24				
@@ -106,13 +107,13 @@
 ?GetDuelGamepadKey@@YAHXZ	2d120	inlined	0.746	88/113	+FirstPressedChannel +TriggerChordPressed	~-0x80 ~-0x10 ~-0x14	~-g_gamepads+4 ~-g_gamepads+10 ~-g_gamepads+44 ~-g_gamepads+84 ~-g_gamepads+94 ~-g_gamepads+a4 ~-g_gamepads+e0 ~-g_gamepads+e4 ~-g_gamepads+f0 ~-g_gamepads+f4 ~-g_gamepads+110	
 ?GetElapsedTimeMs@@YAIXZ	2c4b0	identical	1.000	13/13				
 ?GetFightGamepadKey@@YAHXZ	2cf90	inlined	0.778	105/129	+FirstPressedChannel +TriggerChordPressed	~-0x80 ~-0x10 ~-0x14 ~-0x44	~-g_gamepads+4 ~-g_gamepads+44 ~-g_gamepads+84 ~-g_gamepads+a4 ~-g_gamepads+b4 ~-g_gamepads+e0 ~-g_gamepads+e4 ~-g_gamepads+f0 ~-g_gamepads+f4 ~-g_gamepads+100 ~-g_gamepads+110 ~+g_gamepads	
-?GetGamepadKey@@YAHPBD@Z	2d320	inlined	0.453	91/112	+FirstPressedChannel	~-0x10 ~-0x14 ~+0x0	~-g_gamepads+4 ~+g_gamepads	
+?GetGamepadKey@@YAHPBD@Z	2d320	open	0.125	16/112	-FUN_0042c750 -FUN_0042c770 -FUN_0042c880 -FUN_0042ca40 -FUN_0042cb80 -FUN_0042cc60 -FUN_0042ceb0 -FUN_0042cf90 -FUN_0042d120 -FUN_0042d270 -stricmp +MapGamepadKey	~-0x10 ~-0x14 ~-0x6 ~+0x0	-g_gamepads	
 ?GetInput@@YAHPBD@Z	2e440	match	0.586	29/29				
 ?GetInputAxis@@YAMHPBD@Z	2d500	inlined	0.462	277/269	+UnkGetGamepadInput		~-g_gamepads+e0 ~-g_gamepads+f0	
 ?GetLength@FileStream@@UAEKXZ		unclaimed						
 ?GetMapGamepadKey@@YAHXZ	2ca40	inlined	0.481	99/113	+FirstPressedChannel	~-0x80 ~-0x14 ~+0x0	~-g_gamepads+4 ~-g_gamepads+44 ~-g_gamepads+84 ~-g_gamepads+94 ~-g_gamepads+100 ~-g_gamepads+110 ~+g_gamepads	
 ?GetMenuGamepadKey@@YAHXZ	2c880	inlined	0.527	132/149	+FirstPressedChannel	~-0x80 ~-0x14 ~+0x0	~-g_gamepads+4 ~-g_gamepads+44 ~-g_gamepads+84 ~-g_gamepads+94 ~-g_gamepads+100 ~-g_gamepads+110 ~-g_gamepads+130 ~+g_gamepads	
-?GetRawInput@@YAHPBD@Z	2e1d0	open	0.537	199/188		-0x100 ~+0x0		
+?GetRawInput@@YAHPBD@Z	2e1d0	open	0.534	209/188	-FUN_0042d320 +FUN_004aca20 +MapGamepadKey	-0x100 ~+0x0	+INT_008c84b8 +DUEL_DEV_8CA4DC +DAT_008ed59c	unexplained: -0x100 +MapGamepadKey
 ?GetRotate@NiAVObject@@QBEABVNiMatrix3@@XZ		unclaimed						
 ?GetSailGamepadKey@@YAHXZ	2cc60	inlined	0.807	169/193	+FirstPressedChannel +TriggerChordPressed	~-0x80 ~-0x10 ~-0x14	~-g_gamepads+4 ~-g_gamepads+14 ~-g_gamepads+44 ~-g_gamepads+74 ~-g_gamepads+84 ~-g_gamepads+94 ~-g_gamepads+a4 ~-g_gamepads+b4 ~-g_gamepads+c4 ~-g_gamepads+d4 ~-g_gamepads+e0 ~-g_gamepads+e4 ~-g_gamepads+f0 ~-g_gamepads+f4 ~-g_gamepads+120 ~-g_gamepads+130 ~+g_gamepads	
 ?GetShellGamepadKey@@YAHXZ	2c770	inlined	0.489	81/95	+FirstPressedChannel	~-0x80 ~-0x14 ~+0x0	~-g_gamepads+4 ~-g_gamepads+44 ~-g_gamepads+84 ~-g_gamepads+94 ~-g_gamepads+100 ~-g_gamepads+110 ~+g_gamepads	
@@ -147,5 +148,6 @@
 ?UpdateFreeCamera@@YAXXZ	2d9a0	identical	1.000	168/168			+?ANGLE_UNITS_PER_DEGREE +?FREE_CAMERA_STEP	
 ?WaitForKey@@YAHI@Z	2c4e0	match	0.595	63/58				
 ?WasPressed@@YA_NABUGamepadChannel@@@Z		unclaimed						
+?X87Ftol@@YAHN@Z		unclaimed						
 ?fabs@@YAMM@Z		unclaimed						
 _fabsf		unclaimed						

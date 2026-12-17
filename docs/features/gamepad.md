@@ -535,6 +535,11 @@ The settings of the two sections above, on the options page and in Config.ini's 
   `DuelLeniency` 0..2, `SteamKeyboard` 0 / 1 (Linux only); a missing key gets its default and the file is written
   back. The chord time's choices on the page are Off (0, the original's), 35, 70 (the default), 120 and 200 ms;
   `DuelChordTime` up to 250 is kept from Config.ini.
+- D84. **The right stick moves the spyglass** while it is up, at sea and on land (2026-12-17; D71 had taken the cursor,
+  and the spyglass with it, from the stick). It is then no zoom; the triggers are. R3 brings the spyglass up in the
+  middle of the screen on land and a third from the top at sea (the flagship is in the middle). The speed is per
+  second, the stick read analog. HUD icons and keypad keys do not light under it, and a resting mouse's messages do not
+  take it from the stick (IsPadSpyglassUp).
 
 ## State at the end of the night (2026-11-16)
 

@@ -48,6 +48,7 @@
 #include "ui/MessageBox.h"
 #ifdef PIRATES_MODERN
 #include "ui/NamePicker.h"
+#include "ui/PadGlyphs.h"
 #endif
 #include "menu/PauseMenu.h"
 #if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
@@ -272,6 +273,10 @@ bool FilterInputMessage(UINT msg, WPARAM wParam, LPARAM lParam) {
         break;
     case WM_MOUSEMOVE:
 #ifdef PIRATES_MODERN
+        // A resting mouse's messages do not take the spyglass from the pad's stick; a real move does.
+        if (IsPadSpyglassUp()) {
+            break;
+        }
         g_cursorX = mouseX;
         g_cursorY = mouseY;
 #else
@@ -933,11 +938,66 @@ static int GetDanceGamepadKey() {
     return FirstPressedChannel(pad);
 }
 
+#ifdef PIRATES_MODERN
+// The spyglass on the pad. It is drawn at the cursor and looks at what is under it (sailing/SailingRender.cpp), so
+// while it is up the right stick moves the cursor: HUD units a second with the stick all the way over, the same at
+// every frame rate. The longest step is for the first read after a pause.
+static const double s_padSpyglassSpeed = 320.0;
+static const double s_padSpyglassMaxStepMs = 100.0;
+static double s_padSpyglassX;
+static double s_padSpyglassY;
+
+// Where the pad brings it up: ahead of the party on land; at sea above the flagship, which is in the middle.
+static void PlacePadSpyglass() {
+    int left;
+    int top;
+    int width;
+    int height;
+    GetHudScreenRect(&left, &top, &width, &height);
+    g_cursorX = left + width / 2;
+    g_cursorY = top + ((g_gameFlags & GF_InLandingParty) ? height / 2 : height / 3);
+}
+
+static void MovePadSpyglass() {
+    static double s_lastMs;
+    double nowMs = GetElapsedTimeMs();
+    double stepMs = nowMs - s_lastMs;
+    s_lastMs = nowMs;
+    float stickX = GetGamepadAnalogThumb(g_activeGamepadPort, GPAD_RIGHT_X);
+    float stickY = GetGamepadAnalogThumb(g_activeGamepadPort, GPAD_RIGHT_Y);
+    if (stickX == 0.0f && stickY == 0.0f) {
+        return;
+    }
+    if (stepMs > s_padSpyglassMaxStepMs) {
+        stepMs = s_padSpyglassMaxStepMs;
+    }
+    // The fractions are kept between reads, unless the cursor was moved by something else.
+    if ((int)floor(s_padSpyglassX) != g_cursorX || (int)floor(s_padSpyglassY) != g_cursorY) {
+        s_padSpyglassX = g_cursorX;
+        s_padSpyglassY = g_cursorY;
+    }
+    int left;
+    int top;
+    int width;
+    int height;
+    GetHudScreenRect(&left, &top, &width, &height);
+    double step = s_padSpyglassSpeed * stepMs / 1000.0;
+    s_padSpyglassX = min(max(s_padSpyglassX + stickX * step, (double)left), (double)(left + width));
+    s_padSpyglassY = min(max(s_padSpyglassY - stickY * step, (double)top), (double)(top + height));
+    g_cursorX = (int)floor(s_padSpyglassX);
+    g_cursorY = (int)floor(s_padSpyglassY);
+}
+#endif
+
 // Also moves the cursor with the right stick and zooms with the triggers.
 static int GetSailGamepadKey() {
     const GamepadInput& pad = g_gamepads.pads[g_activeGamepadPort];
 #ifdef PIRATES_MODERN
-    // The right stick does not move the cursor: the pad has no pointer (the mouse's is hidden while the pad is in
+    bool spyglassUp = (g_gameFlags & GF_Spyglass) != 0;
+    if (spyglassUp) {
+        MovePadSpyglass();
+    }
+    // Otherwise the right stick does not move the cursor: the pad has no pointer (the mouse's is hidden while the pad is in
     // use), so it moved a hover nobody saw, which lit the HUD's icons and the keypad's keys under it. It zooms, as on
     // the map.
 #else
@@ -960,7 +1020,7 @@ static int GetSailGamepadKey() {
     // The triggers (and the right stick) zoom a level a sailing tick (IsPadZoomStepDue). Not past where the camera
     // stops (CanStepSeaZoom): the levels beyond changed nothing on screen, and zooming back took as long to come
     // through them (up to a second, with the pad's deeper range).
-    int zoomStep = GetPadZoomStep(pad, true);
+    int zoomStep = GetPadZoomStep(pad, !spyglassUp);
     if (IsPadZoomStepDue(zoomStep) && CanStepSeaZoom(zoomStep)) {
         g_zoomLevel += zoomStep;
         g_zoomLevel = g_zoomLevel < ZOOM_LEVEL_MIN_GAMEPAD ? ZOOM_LEVEL_MIN_GAMEPAD
@@ -986,6 +1046,12 @@ static int GetSailGamepadKey() {
     }
     bool trigger = pad.channels[GPAD_LEFT_TRIGGER].value != 0.0f || pad.channels[GPAD_RIGHT_TRIGGER].value != 0.0f;
     if (WasPressed(pad.channels[GPAD_A])) {
+#ifdef PIRATES_MODERN
+        // On land the view's key is the spyglass too.
+        if (trigger && (g_gameFlags & GF_InLandingParty) && !spyglassUp) {
+            PlacePadSpyglass();
+        }
+#endif
         return trigger ? 'v' : ' ';
     }
     if (WasPressed(pad.channels[GPAD_B])) {
@@ -1062,6 +1128,11 @@ static int GetSailGamepadKey() {
     }
 #endif
     if (WasPressed(pad.channels[GPAD_RIGHT_THUMB])) {
+#ifdef PIRATES_MODERN
+        if (!spyglassUp) {
+            PlacePadSpyglass();
+        }
+#endif
         return 's';
     }
 #ifdef PIRATES_MODERN

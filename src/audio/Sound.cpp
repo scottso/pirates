@@ -37,6 +37,34 @@ static unsigned int ReportedPositionClock() {
     return (unsigned int)(now.QuadPart / s_frequency.QuadPart * 100000 +
                           now.QuadPart % s_frequency.QuadPart * 100000 / s_frequency.QuadPart);
 }
+
+// Miles 9.x streams through a ring of 8 chunks and gives the position as the offset in the chunk playing plus that
+// chunk's start in the file. A chunk played to its end is refilled at once, its start with it, but stays the one
+// playing until the next mix: a read in between is a whole ring (about a second) ahead, and the next is right again.
+// A read this far ahead of where the sound should be is not believed until the reads have said so for a while (a real
+// move ahead).
+static const double POSITION_JUMP_MS = 200.0;
+static const double POSITION_JUMP_BELIEVED_MS = 250.0;
+static const double POSITION_READ_GAP_MS = 100.0;  // no reads for longer (paused, another sound): nothing to expect
+
+// The position to report for one just read. The audio thread's only.
+static int CheckReportedPosition(int position, unsigned int clock) {
+    static double s_expectedMs;
+    static unsigned int s_readClock;
+    static double s_jumpedMs;
+    double elapsedMs = (unsigned int)(clock - s_readClock) / REPORTED_POSITION_CLOCK_STEPS_PER_MS;
+    s_readClock = clock;
+    s_expectedMs += elapsedMs;
+    if (elapsedMs < POSITION_READ_GAP_MS && position > s_expectedMs + POSITION_JUMP_MS) {
+        s_jumpedMs += elapsedMs;
+        if (s_jumpedMs < POSITION_JUMP_BELIEVED_MS) {
+            return (int)s_expectedMs;
+        }
+    }
+    s_jumpedMs = 0.0;
+    s_expectedMs = position;
+    return position;
+}
 #endif
 
 bool MusicPlayer::StopAll() {
@@ -570,9 +598,15 @@ void Sound2D::Update(float elapsed) {
         } else {
             AIL_sample_ms_position(g_audioSystem.m_driver->GetSample(m_sample), NULL, &m_params.position);
         }
+#ifdef PIRATES_MODERN
+        unsigned int clock = ReportedPositionClock();
+        if (m_params.streamed) {
+            m_params.position = CheckReportedPosition(m_params.position, clock);
+        }
+#endif
         g_audioSystem.m_startPosition = m_params.position;
 #ifdef PIRATES_MODERN
-        s_reportedPosition.store(((unsigned long long)(unsigned int)m_params.position << 32) | ReportedPositionClock(),
+        s_reportedPosition.store(((unsigned long long)(unsigned int)m_params.position << 32) | clock,
                                  std::memory_order_release);
 #endif
     }

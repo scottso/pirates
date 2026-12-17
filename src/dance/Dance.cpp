@@ -170,6 +170,9 @@ static const int CAMERA_FOV = 0x2aaaaaaa;            // 60 degrees
 static const int CAMERA_TURN_ACCELERATION = 0x3cae75;  // a third of a degree
 static const int CAMERA_TURN_MAX_RATE = ANGLE_DEGREES(5);
 static const int CAMERA_HEIGHT = 600;
+#ifdef PIRATES_MODERN
+static const double MUSIC_STEP_BACK_MS = 100.0;  // a music position this little behind the last frame's is not followed
+#endif
 // DrawHudModel's rotation in degrees: one heading unit.
 static const float DEGREES_PER_HEADING_UNIT = 360.0f / 4294967296.0f;
 static const int HEART_Y = 44;
@@ -530,6 +533,7 @@ int Dance(int beauty, BOOL bNotTrainer, int cityIndex)
     int cameraHeadingRate = 0;
     int zoom = DANCE_ZOOM_START;
 #ifdef PIRATES_MODERN
+    double lastMusicMs = 0.0;  // the last frame's
     // The camera's place, rates and zoom kept whole between frames, so that short frames lose nothing to truncation;
     // the ints above are what is drawn from them. The keypad's blink keeps its fraction too.
     double cameraXExact = 0.0;
@@ -670,6 +674,14 @@ int Dance(int beauty, BOOL bNotTrainer, int cityIndex)
             musicMs -= heardOffsetMs;
 #endif
         }
+#ifdef PIRATES_MODERN
+        // The position run on between reads can be a few ms ahead of the next one read. Stepping back over a beat just
+        // started showed every dancer at the start of the step for a frame, so it waits there instead.
+        if (musicMs < lastMusicMs && lastMusicMs - musicMs < MUSIC_STEP_BACK_MS) {
+            musicMs = lastMusicMs;
+        }
+        lastMusicMs = musicMs;
+#endif
         if (musicMs >= g_audioManager.GetCueTimeMs(0)) {
             danceState |= DANCE_MUSIC_STARTED;
         }

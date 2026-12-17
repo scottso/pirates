@@ -278,4 +278,9 @@ bool UsePadPrompts()
     return g_bGamepadEnabled && IsLastInputGamepad();
 }
 
+bool IsPadSpyglassUp()
+{
+    return (g_gameFlags & GF_Spyglass) && UsePadPrompts();
+}
+
 #endif

@@ -86,6 +86,93 @@ const eTextureFiltering g_textureFilteringChoices[TEXTURE_FILTERING_CHOICES] = {
 };
 eTextureFiltering g_textureFiltering = TEXFILTER_Anisotropic16;
 
+const AntialiasingChoice g_antialiasingChoices[ANTIALIASING_CHOICES] = {
+    {0, false, "Off"},
+    {2, false, "MSAA 2x"},
+    {4, false, "MSAA 4x"},
+    {8, false, "MSAA 8x"},
+#ifdef PIRATES_SUPERSAMPLING
+    {2, true, "Supersampling 2x"},
+    {4, true, "Supersampling 4x"},
+    {8, true, "Supersampling 8x"},
+#endif
+};
+int g_antialiasing = 4;
+bool g_bSupersampling = false;
+static int s_supersamplingStarted = 0;  // the samples supersampled since the start, whose texture detail DXVK keeps
+
+int ToAntialiasing(int value) {
+    return value == 0 || value == 2 || value == 8 ? value : 4;
+}
+
+const char* GetAntialiasingName() {
+    for (int i = 0; i < ANTIALIASING_CHOICES; i++) {
+        const AntialiasingChoice& choice = g_antialiasingChoices[i];
+        if (choice.samples == g_antialiasing && (choice.samples == 0 || choice.supersampling == g_bSupersampling)) {
+            return choice.name;
+        }
+    }
+    return g_antialiasingChoices[0].name;
+}
+
+bool IsAntialiasingSupported(int samples) {
+    LPDIRECT3DDEVICE9 device = GetD3DDevice();
+    IDirect3D9* d3d = NULL;
+    D3DDEVICE_CREATION_PARAMETERS created;
+    if (samples == 0) {
+        return true;
+    }
+    if (device == NULL || FAILED(device->GetCreationParameters(&created)) || FAILED(device->GetDirect3D(&d3d))) {
+        return false;
+    }
+    // The formats CreateRenderer asks for.
+    D3DMULTISAMPLE_TYPE type = (D3DMULTISAMPLE_TYPE)samples;
+    bool supported = SUCCEEDED(d3d->CheckDeviceMultiSampleType(created.AdapterOrdinal, created.DeviceType,
+                                                               D3DFMT_X8R8G8B8, TRUE, type, NULL))
+                     && SUCCEEDED(d3d->CheckDeviceMultiSampleType(created.AdapterOrdinal, created.DeviceType,
+                                                                  D3DFMT_D24S8, TRUE, type, NULL));
+    d3d->Release();
+    return supported;
+}
+
+bool SetAntialiasing(const AntialiasingChoice& choice) {
+    if (choice.samples != g_antialiasing && g_spRenderer != NULL) {
+        g_spRenderer->SetMultisampling(choice.samples);
+    }
+    g_antialiasing = choice.samples;
+    g_bSupersampling = choice.supersampling;
+    return (g_bSupersampling ? g_antialiasing : 0) != s_supersamplingStarted;
+}
+
+void ApplySupersampling() {
+#ifdef PIRATES_SUPERSAMPLING
+    s_supersamplingStarted = g_bSupersampling ? g_antialiasing : 0;
+    if (s_supersamplingStarted == 0) {
+        return;
+    }
+    // The textures' detail goes by the pixel, not the sample: the bias asks for what a screen of that many more pixels
+    // would (half a mipmap level for each doubling).
+    const char* bias = g_antialiasing == 8 ? "-1.5" : g_antialiasing == 4 ? "-1.0" : "-0.5";
+    char s_option[96];
+    sprintf(s_option, "d3d9.forceSampleRateShading = True;d3d9.samplerLodBias = %s", bias);
+    // Added to what the player has set there, if anything.
+    char config[1024];
+#if defined(PIRATES_LINUX)
+    const char* own = getenv("DXVK_CONFIG");
+    snprintf(config, sizeof(config), "%s%s%s", own != NULL ? own : "", own != NULL ? ";" : "", s_option);
+    setenv("DXVK_CONFIG", config, 1);
+#else
+    char own[900];
+    DWORD length = GetEnvironmentVariableA("DXVK_CONFIG", own, sizeof(own));
+    if (length == 0 || length >= sizeof(own)) {
+        own[0] = '\0';
+    }
+    _snprintf_s(config, _TRUNCATE, "%s%s%s", own, own[0] != '\0' ? ";" : "", s_option);
+    SetEnvironmentVariableA("DXVK_CONFIG", config);
+#endif
+#endif
+}
+
 eTextureFiltering ToTextureFiltering(int value) {
     for (int i = 0; i < TEXTURE_FILTERING_CHOICES; i++) {
         if (g_textureFilteringChoices[i] == value) {
@@ -325,7 +412,13 @@ int CreateRenderer(NiDX9Renderer* renderer, int fullscreen, HWND hWnd, int width
             NiDX9Renderer::PRESENT_INTERVAL_ONE,
 #endif
             NiDX9Renderer::SWAPEFFECT_DISCARD,
+#ifdef PIRATES_MODERN
+            // A multisampled back buffer cannot be lockable; FBMODE_MULTISAMPLES_n is n.
+            g_antialiasing != 0 ? (NiDX9Renderer::FramebufferMode)g_antialiasing
+                                : (NiDX9Renderer::FramebufferMode)(lockableBackBuffer != 0), s_backBufferCount,
+#else
             (NiDX9Renderer::FramebufferMode)(lockableBackBuffer != 0), s_backBufferCount,
+#endif
             NiDX9Renderer::REFRESHRATE_DEFAULT);
     }
     if (g_spRenderer == NULL) {

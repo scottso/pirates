@@ -145,7 +145,7 @@
 ?OnAdded@FxWidget@@UAEXXZ		unclaimed						
 ?OnRemoved@FxWidget@@UAEXXZ		unclaimed						
 ?RemoveAll@?$NiTArray@V?$BasicString@D@@@@QAEXXZ		unclaimed						
-?RunOptionsPage@@YAX_N@Z	b4760	open	0.484	1507/1424	-IsKindOf -`vector_destructor_iterator' -string_set -string_delete +string_clear +string_setLength +memmove		-~NiPointer<NiScreenPolygon>	unexplained: -~NiPointer<NiScreenPolygon>
+?RunOptionsPage@@YAX_N@Z	b4760	open	0.496	1482/1424	-IsKindOf -`vector_destructor_iterator' -string_set -string_delete +string_clear +string_setLength +memmove		-~NiPointer<NiScreenPolygon>	unexplained: -~NiPointer<NiScreenPolygon>
 ?RunSailsAndFlagsPage@@YA_N_NHPAV?$NiTArray@V?$BasicString@D@@@@H1@Z	b7c70	open	0.453	1740/1939	-MakeZRotation -BackgroundLoadBegin -BackgroundLoadPoll -BackgroundLoadFinish -GetInputWithMap1 -string_setS -FUN_004bf8c0 -FUN_004bf940 +string_clear +string_setLength +memmove +sprintf	-0xbf490fdb -0xffffffec +0x127 ~-0x8	-INT_008ca4c8 -INT_008ca4cc -INT_008ca4e0	unexplained: -INT_008ca4c8 -INT_008ca4cc -INT_008ca4e0 -0xbf490fdb -0xffffffec +0x127 -BackgroundLoadBegin -BackgroundLoadPoll -BackgroundLoadFinish -FUN_004bf8c0 -FUN_004bf940
 ?SetAppCulled@NiAVObject@@QAEX_N@Z		unclaimed						
 ?SetAt@?$NiTArray@PAVMap@NiTexturingProperty@@@@QAEXIABQAVMap@NiTexturingProperty@@@Z		unclaimed						

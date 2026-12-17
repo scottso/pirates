@@ -18,6 +18,10 @@ void EndLandingParty(bool turnAbout);
 // Lines the landing party up on the shore ahead of the flagship, facing its heading; false when the land ahead is
 // not a place to go ashore (the party's position is then left where the search stopped).
 bool PlaceLandingParty();
+#ifdef PIRATES_MODERN
+// Whether the party, where it stands, is on land it can go ashore on.
+bool IsLandingPartyOnLand();
+#endif
 // The landing party's first member stands on land above the sea, not on a surface it cannot go ashore on.
 bool IsLandingPartyOnLand();
 // Hides (opacity 0) the piece of scenery g_landScenery[row][column] when it stands within the radius of the nearest

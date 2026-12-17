@@ -4342,6 +4342,7 @@ typedef struct _STREAM
   S32 docallback;     // set when it time to poll for a callback
 
   S32 was_popped;     // set to 1 if the stream needs to be freed due to a system push/pop - causes SMP_DONE to be stream_status
+  S32 loadedbufstart[MSS_STREAM_CHUNKS]; // bufstart of the data the sample has been given (our x64 build only; bufstart moves on at the refill)
 } MSTREAM_TYPE;
 
 

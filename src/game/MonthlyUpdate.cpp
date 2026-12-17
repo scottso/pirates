@@ -510,13 +510,22 @@ bool CheckIfOffTheMap(int xPosMed, int yPosMed, bool bForceLandingParty, bool bT
         return true;
     }
 
-    if (yPosMed >= s_landMinMed && xPosMed >= s_landMinMed && yPosMed <= s_landMaxYMed && xPosMed <= s_landMaxXMed) {
+#ifdef PIRATES_MODERN
+    // Gameplay fix: the original's eastern limit on land is the sea's south-eastern notch, west of Barbados (x 442000),
+    // so a party that landed there was put into the water off its west coast, again and again. The fix takes the sea's
+    // own edge, the notch included.
+    int landMaxXMed =
+        IsFixEnabled(FIX_BarbadosLanding) && yPosMed >= s_seaNotchYMed ? s_seaEdgeXMed : s_landMaxXMed;
+#else
+    const int landMaxXMed = s_landMaxXMed;
+#endif
+    if (yPosMed >= s_landMinMed && xPosMed >= s_landMinMed && yPosMed <= s_landMaxYMed && xPosMed <= landMaxXMed) {
         return false;
     }
     if (bTurnAroundAndNotifyUser) {
         for (int i = 0; i < s_landingPartySize; ++i) {
             g_landingParty.xPosHi[i] =
-                ClampInt(g_landingParty.xPosHi[i], s_landMinMed * HI_PER_MED, s_landMaxXMed * HI_PER_MED);
+                ClampInt(g_landingParty.xPosHi[i], s_landMinMed * HI_PER_MED, landMaxXMed * HI_PER_MED);
             g_landingParty.yPosHi[i] =
                 ClampInt(g_landingParty.yPosHi[i], s_landMinMed * HI_PER_MED, s_landMaxYMed * HI_PER_MED);
             g_landingParty.heading[i] += ANGLE_HALF_TURN;
