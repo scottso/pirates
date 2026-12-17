@@ -809,7 +809,7 @@ jobs:
             [ "$HAVE_LINUX" = true ] || echo "- no Linux file: $LINUX_WHY (see the run)"
             [ "$HAVE_WINDOWS" = true ] || echo "- no Windows file: $WINDOWS_WHY (see the run)"
           } >> "$GITHUB_STEP_SUMMARY"
-          # The plain release of the version: the official one (it carries the Developer ID signed .7z, see sign-macos.yml).
+          # The plain release of the version: the official one (it carries the Developer ID signed .zip, or a .7z for releases signed before that, see sign-macos.yml).
           plain_url="https://github.com/$PIRATES64/releases/tag/$VER"
           export PLAIN_URL=$plain_url ZIP_NAME=$OUT_ASSET ZIP_SHA=$zip_sha REPORT="$RUNNER_TEMP/report" PIRATES64 UPSTREAM FORK VER EXTRAS_TAG EXTRAS_SHA
           export SIGN_LINE="Developer ID signed, notarized and stapled by this workflow (spctl reports Notarized Developer ID, the ticket validates, the team id equals the pinned one)."

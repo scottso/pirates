@@ -4,7 +4,8 @@ This branch signs the macOS build and builds the fork's extras release for macOS
 
 - `.github/workflows/sign-macos.yml`: the workflow.
 - `.github/workflows/extras-macos.yml` (display name "extras"; the file keeps its name), `extras.txt`, `macos/extras/plan.sh`, `macos/extras/notes.sh`: the extras release (see "Extras release").
-- `macos/sign/pack7z.sh`: packs the signed zip as the `.7z` and proves the round trip (`--verify` checks an existing `.7z`).
+- `macos/sign/checkzip.sh`: checks the published zip (resign.sh's own `ditto` zip): unpacks it with `ditto` into a fresh folder, requires no `__MACOSX` / `._` entries and only `Pirates64.app` (and `README.txt`) at the top, links and the execute permission intact, `codesign --verify --deep --strict` and, with `--full`, `spctl` (Notarized Developer ID) and `stapler validate`.
+- `macos/sign/p64zip.sh`: the Mac zip of the pirates64 release: `check` (read only: may the zip there be replaced?) and `replace` (the swap, below).
 - `macos/sign/resign.sh`: maintained on this branch (it used to be copied from the `macos-metal` branch of the upstream project, which no longer carries it); it re-signs, notarizes and staples.
 - this file.
 
@@ -19,17 +20,16 @@ Players download releases from `Pannoniae/pirates64`, a downloads-only repositor
 look like `1.2.4` (no `v`). **Upstream (`Pannoniae/pirates`) has no tags.** A release is made by dispatching `release.yml` on `main`; a few
 minutes later the maintainer hand-uploads that run's Windows `Pirates64.7z` and Linux AppImage to a new pirates64 release (the AppImage under a
 different name, but the same bytes). This workflow finds the run by content, makes a Developer ID signed, notarized Mac build of that run's commit
-and publishes it in **two places** (since 2026-12-14): attached to the pirates64 release as `Pirates64-macOS-arm64.7z` (plus
-`Pirates64-macOS-arm64.7z.sha256`), and as a release of this fork with the same tag (`1.2.4`, made on this branch, title "Pirates64 1.2.4 (macOS,
+and publishes it in **two places** (since 2026-12-14): attached to the pirates64 release as `Pirates64-macOS-arm64.zip` (plus
+`Pirates64-macOS-arm64.zip.sha256`), **the name of upstream's own un-notarized Mac zip, which it replaces** (so players see one Mac download), and as a release of this fork with the same tag (`1.2.4`, made on this branch, title "Pirates64 1.2.4 (macOS,
 Developer ID signed)", the same two files byte for byte, notes that link the pirates64 release, the upstream run and its commit, say which input
-path was used and give the SHA-256). The `.7z` holds `Pirates64.app` and `README.txt` (if the input had one) at its top level, like the other
-ports' archives. **Only releases published at or after `SIGN_SINCE` (2026-12-14T00:00:00Z, an `env` value of the workflow) are handled**; earlier ones (1.2.4 and before) are never touched, by decision: detection does not list them and a manual `-f release=<tag>` for one is refused with a clear message.
+path was used and give the SHA-256). The zip is `resign.sh`'s own `ditto` zip: `Pirates64.app` and `README.txt` (if the input had one) at its top level, links, permissions, signature and stapled ticket intact. Releases signed before the switch to `.zip` hold `Pirates64-macOS-arm64.7z` (+ `.7z.sha256`) instead; they count as done (below) and ticks leave them alone. **Only releases published at or after `SIGN_SINCE` (2026-12-14T00:00:00Z, an `env` value of the workflow) are handled**; earlier ones (1.2.4 and before) are never touched, by decision: detection does not list them and a manual `-f release=<tag>` for one is refused with a clear message.
 
 Every 15 minutes the `detect` job (no secrets, read-only) looks at the newest 10 published pirates64 releases (no drafts, no prereleases, published
 at or after `SIGN_SINCE`, tag is a plain version) and skips a release that is done, one whose sign or build job failed or was rejected before for the
 same Windows/Linux assets (the failure memo, below), and everything while another run of this workflow is queued, running or waiting for approval. For the others, **before** the gated job is queued:
 
-1. **Match the upstream run.** Every Windows/Linux asset of the release (`*.7z`, `*.AppImage`, our own Mac `.7z` excluded; their SHA-256 is the
+1. **Match the upstream run.** Every Windows/Linux asset of the release (`*.7z`, `*.AppImage`, our own Mac assets, the `.zip` and the legacy `.7z`, never counted: the memo and the match do not change with them; their SHA-256 is the
    API's asset `digest`) must be byte-identical to a file inside the `windows`/`linux` artifacts of one `release.yml` run of `Pannoniae/pirates`
    (completed, whatever its conclusion: a failed Linux job fails the run while its artifacts and macOS job are fine; event push or workflow_dispatch, head repository upstream), created in the 7 days before the earliest of those uploads, newest
    first, at most 10 runs, at most 8 artifact downloads per tick (the Linux artifact is only fetched when the Windows one matched). Needs at
@@ -51,9 +51,9 @@ same Windows/Linux assets (the failure memo, below), and everything while anothe
    verifies the re-zipped bundle and logs a warning. If the version already equals the tag (including every self-built input), nothing is changed.
    Any other version fails.
 
-**Done** means: pirates64 has `Pirates64-macOS-arm64.7z.sha256` and the SHA-256 it records equals the digest of the release's
-`Pirates64-macOS-arm64.7z`, **and** the fork has a release with the same tag whose `.7z` agrees with its own `.sha256` and equals pirates64's file.
-A `.7z` replaced afterwards disagrees with its checksum and is not ours: on pirates64 such a release is left alone (never overwritten). **One
+**Done** means: pirates64 has `Pirates64-macOS-arm64.zip.sha256` and the SHA-256 it records equals the digest of the release's
+`Pirates64-macOS-arm64.zip`, **and** the fork has a release with the same tag whose zip agrees with its own `.sha256` and equals pirates64's file;
+or the same with the legacy `.7z` pair on both sides (a release signed before the switch: done, left alone; with both pairs present each agreeing is done as the zip scheme). The checksum is uploaded last, so a zip without it, or one that disagrees with it, is **not done**: upstream's unsigned zip is "not done, sign it", not a foreign file. **One
 side only** (an interrupted run, or the fork release deleted): a re-run does not sign again, because two signatures of the same app are different
 bytes and the two places would stop holding the same file. It downloads our signed file from the side that has it, checks its checksum and the same
 round trip as below, and fills in only the missing side (still behind the approval, since it uploads with the token). This needs no upstream artifacts
@@ -64,17 +64,22 @@ If there is an input, the `sign` job starts and **waits for your approval (the p
 14 days of the upstream run, or an upstream artifact is gone; a self-built input lives 3 days)**. Before anything is signed it checks that
 `PIRATES64_TOKEN` is set and can write to pirates64 (a clear error otherwise, so no notarization is wasted). It checks the input's SHA-256, the bundle
 (and sets the version, step 3), imports your certificate into a temporary keychain, runs `resign.sh` (sign, notarize, staple) and checks the result
-(`spctl` says Notarized Developer ID, `stapler validate`, the team id equals the pinned one). Then `macos/sign/pack7z.sh` packs the stapled app (and
-`README.txt`) as `Pirates64-macOS-arm64.7z` (`7zz`, installed with brew when the runner lacks it), extracts it again in a fresh folder and requires that
-the extracted tree is identical to the signed one and that `codesign --verify --deep --strict`, `spctl -a -t exec` and `stapler validate` pass on it.
+(`spctl` says Notarized Developer ID, `stapler validate`, the team id equals the pinned one). The signed zip (`resign.sh`'s output) is published as it is: `macos/sign/checkzip.sh --full` unpacks it with `ditto` into a fresh folder and requires
+no `__MACOSX` / `._` entries, only the app and `README.txt` at the top, intact links and execute permission, and `codesign --verify --deep --strict`, `spctl -a -t exec` and `stapler validate`.
+**Before signing** (right after the token check) the sign job already checks, read only, that the release's Mac zip may be replaced (below), so no notarization is wasted on a release that would refuse it.
 The log and the job summary say which input path was used: "upstream's Mac artifact from run <id>" or "built by this workflow from <sha>" (or "copied").
 
 Only then does anything go out, **pirates64 first**, in the step that alone holds the token: it re-checks that the release exists, is published, that its
 tag still points at the same commit, and that its Windows/Linux assets (id, update time, digest) are unchanged since detect (so the run match still
-holds); it uploads the `.sha256` and then the `.7z` and reads both back. A `Pirates64-macOS-arm64.7z` already there that is not our earlier signed one
-is never replaced, and our own earlier one is replaced only by a manual `-f release=<tag>` run (a scheduled run that finds it there stops with "already done").
-A replacement deletes our old `.7z` first, then uploads the checksum, then the new `.7z` (same on the fork), so an interrupted re-sign reads as "not done"
-and is repaired by the next tick. The release's title, notes, tag, draft and latest flags and its other assets are never touched. **Then the fork**
+holds); then `macos/sign/p64zip.sh replace`. **What may be replaced:** a `Pirates64-macOS-arm64.zip` already on the release is replaced only when its SHA-256 equals
+the input signed here (`source=run`: upstream's own Mac artifact, so it is upstream's unsigned zip), or when it is our own earlier signed zip (the checksum asset records its digest) in a manual
+`-f release=<tag>` run (a scheduled run that finds it says "already done"). Any other zip of that name is never replaced; for `source=build` or `copy` (no upstream hash to compare) any zip present stops the run
+with a clear message. Decided before signing and again right before the swap. **The swap, in this order, by asset id / name:** our old checksum deleted (a re-sign); the old zip deleted;
+our zip uploaded under its final name (retried a few times) and its digest read back; the checksum uploaded **last** (retried) and read back; then our own legacy `.7z` and `.7z.sha256`, if both are there and agree, removed (a
+manual run on a legacy release thus converts it). The fork is replaced the same way (its zip, then checksum). There is a short gap, between the delete and the upload, in which the release has no Mac zip.
+**If the swap is interrupted** the release never reads as done (no checksum, or one that disagrees): after the old zip was deleted and the upload failed, the release has no Mac zip: a manual `-f release=<tag>` run repairs it (nothing there to protect). If our zip was uploaded but its checksum
+failed, our zip has no checksum and matches nothing we know, so the next run stops and prints the exact `gh release delete-asset` command to run first, then `-f release=<tag>` again. The job fails loudly in both cases, and the failure memo stops
+ticks from retrying it: run the manual command. The release's title, notes, tag, draft and latest flags and its other assets are never touched. **Then the fork**
 (`GITHUB_TOKEN`, `contents: write`): `gh release create <tag> --target signing --latest` with the same two files (the plain signed release is published as the fork's
 Latest; Latest is whichever release, plain or extras, was published last), read back and checked; an existing fork release of that tag has its assets and notes replaced. A **draft** fork release of the tag is an error
 (detection refuses it, and the step checks again): nothing is uploaded into a draft.
@@ -199,11 +204,11 @@ Ad hoc identity, no notarization, no environment, no secrets, no release; the re
     gh workflow run sign-macos.yml --repo <you>/pirates --ref signing -f dry_run=true -f release=<ver>
 
 `release` takes the same run matching as detection (an explicit release that finds no match fails instead of warning); with `run_id` too, only that
-run is tried (it must still be a run whose artifacts hold the release's files). A dry run of a self-built input builds it too, then signs ad hoc and packs the `.7z`. With neither input, the newest matching release is used. A dry run with only `run_id=<a release.yml run>` takes that run's `macos`
+run is tried (it must still be a run whose artifacts hold the release's files). A dry run of a self-built input builds it too, then signs ad hoc and checks the zip. With neither input, the newest matching release is used. A dry run with only `run_id=<a release.yml run>` takes that run's `macos`
 artifact directly, with no pirates64 release and no provenance check, and skips the version check.
 
 A real run of a specific release (re-signing included): `-f release=<ver>`; only releases published at or after `SIGN_SINCE` are accepted. It still needs the approval, and unlike detection it does not skip a
-release that is already signed or whose signing failed before. A re-sign signs again and replaces our signed `.7z` and checksum on both pirates64 and the fork release. With `-f run_id=<run>` only that run is tried; it must still match the release's Windows/Linux assets byte for byte.
+release that is already signed or whose signing failed before. A re-sign signs again and replaces our signed zip and checksum on both pirates64 and the fork release (and removes our legacy `.7z` and checksum there). With `-f run_id=<run>` only that run is tried; it must still match the release's Windows/Linux assets byte for byte.
 
 ## Test mode
 
@@ -261,7 +266,7 @@ Every test-mode piece in the workflow sits between `TEST MODE` and `END TEST MOD
 - Signing runs are serialised per tag (concurrency group on the sign job), so ticks and manual runs for different tags do not cancel each other;
   detection also skips while any other run of this workflow is queued, running or waiting for approval (a dry run counts too, as it cannot be told apart). A manual run with explicit inputs does not skip.
 - `PIRATES64_TOKEN` (classic PAT, `public_repo` only) can write to every repository its account can; it is an environment secret, so only a
-  sign job approved on the `signing` branch sees it, and only the two steps named above reference it. Rotate it if the account's access changes.
-- A release that is done (see above) is skipped by ticks; a manual `-f release=<tag>` signs it again and replaces our `.7z` and checksum in both places.
+  sign job approved on the `signing` branch sees it, and only the steps named above reference it (the token check and the attach step). Rotate it if the account's access changes.
+- A release that is done (see above) is skipped by ticks; a manual `-f release=<tag>` signs it again and replaces our zip and checksum in both places.
   If the pirates64 release cannot be read this tick, it is skipped for the tick. A release for which no upstream run matches is left alone with a warning.
 - Do not push tags like `1.2.4` to this fork yourself: the fork release is made by the workflow (`--target signing`).
