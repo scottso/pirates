@@ -886,8 +886,8 @@ jobs:
 
       # The normal path: put the signed zip and its checksum on the pirates64 release (macos/sign/p64zip.sh replace). Only the Mac zip
       # (upstream's unsigned one, when it is the very input signed here, or our own earlier signed one) and our checksum are replaced;
-      # nothing else of the release is touched (not its title, notes, tag, draft or latest flags, nor any other asset, except our own
-      # legacy .7z and its checksum, removed after the zip is in place). Order, all by asset id and name: re-read and decide again; our old
+      # nothing else of the release is touched (not its title, tag, draft or latest flags, nor any other asset, except our own
+      # legacy .7z and its checksum, removed after the zip is in place; its notes are changed only by the next step). Order, all by asset id and name: re-read and decide again; our old
       # checksum deleted; the old zip deleted; our zip uploaded under its final name (retried) and its digest read back; the checksum
       # uploaded LAST (retried) and read back. A failure after the old zip is gone fails the job with the command that repairs it.
       - name: Attach to the pirates64 release
@@ -916,6 +916,17 @@ jobs:
           FILE="$RUNNER_TEMP/pub/$PUB_ASSET" macos/sign/p64zip.sh replace
           out_sha=$(shasum -a 256 "$RUNNER_TEMP/pub/$PUB_ASSET" | cut -d' ' -f1)
           echo "Attached \`$PUB_ASSET\` (sha256 \`$out_sha\`) to https://github.com/$PIRATES64/releases/tag/$TAG ($SOURCE input, run $RUN_ID)." >> "$GITHUB_STEP_SUMMARY"
+
+      # The notes of the pirates64 release say the Mac app is not notarized; now it is. macos/sign/p64notes.sh replaces that one line (only when
+      # exactly one line says so; everything else of the notes is kept byte for byte; only the body is sent) after the zip is on the release,
+      # also when a manual run finds our signed zip already there (copy from pirates64, nothing attached). Best effort: a problem is a warning
+      # and never fails the job or stops the fork release below. Never in test mode, and a dry run is another job.
+      - name: Correct the Mac line of the pirates64 release notes
+        if: needs.detect.outputs.test != 'true' && (needs.detect.outputs.do_p64 == 'true' || needs.detect.outputs.copy_from == 'p64')
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ secrets.PIRATES64_TOKEN }}
+        run: macos/sign/p64notes.sh
 
       # Second destination, after pirates64: the same two files as a release of this fork (tag <version>, made on this branch), with
       # GITHUB_TOKEN. A release that is already there (a re-sign, or a repair) has its two assets and notes replaced.

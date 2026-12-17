@@ -6,6 +6,7 @@ This branch signs the macOS build and builds the fork's extras release for macOS
 - `.github/workflows/extras-macos.yml` (display name "extras"; the file keeps its name), `extras.txt`, `macos/extras/plan.sh`, `macos/extras/notes.sh`: the extras release (see "Extras release").
 - `macos/sign/checkzip.sh`: checks the published zip (resign.sh's own `ditto` zip): unpacks it with `ditto` into a fresh folder, requires no `__MACOSX` / `._` entries and only `Pirates64.app` (and `README.txt`) at the top, links and the execute permission intact, `codesign --verify --deep --strict` and, with `--full`, `spctl` (Notarized Developer ID) and `stapler validate`.
 - `macos/sign/p64zip.sh`: the Mac zip of the pirates64 release: `check` (read only: may the zip there be replaced?) and `replace` (the swap, below).
+- `macos/sign/p64notes.sh`: after the zip is on the pirates64 release, corrects the Mac line of its notes (below, "The Mac line of the notes").
 - `macos/sign/resign.sh`: maintained on this branch (it used to be copied from the `macos-metal` branch of the upstream project, which no longer carries it); it re-signs, notarizes and staples.
 - this file.
 
@@ -79,10 +80,13 @@ our zip uploaded under its final name (retried a few times) and its digest read 
 manual run on a legacy release thus converts it). The fork is replaced the same way (its zip, then checksum). There is a short gap, between the delete and the upload, in which the release has no Mac zip.
 **If the swap is interrupted** the release never reads as done (no checksum, or one that disagrees): after the old zip was deleted and the upload failed, the release has no Mac zip: a manual `-f release=<tag>` run repairs it (nothing there to protect). If our zip was uploaded but its checksum
 failed, our zip has no checksum and matches nothing we know, so the next run stops and prints the exact `gh release delete-asset` command to run first, then `-f release=<tag>` again. The job fails loudly in both cases, and the failure memo stops
-ticks from retrying it: run the manual command. The release's title, notes, tag, draft and latest flags and its other assets are never touched. **Then the fork**
+ticks from retrying it: run the manual command. The release's title, tag, draft and latest flags and its other assets are never touched, and its notes only as described next. **Then the fork**
 (`GITHUB_TOKEN`, `contents: write`): `gh release create <tag> --target signing --latest` with the same two files (the plain signed release is published as the fork's
 Latest; Latest is whichever release, plain or extras, was published last), read back and checked; an existing fork release of that tag has its assets and notes replaced. A **draft** fork release of the tag is an error
 (detection refuses it, and the step checks again): nothing is uploaded into a draft.
+
+**The Mac line of the notes.** Upstream's notes say the Mac app "isn't notarized" and how to open it anyway. Right after the attach step (and also in a manual run that finds our signed zip already on pirates64), `macos/sign/p64notes.sh` (same token, never in test or dry-run mode) replaces that one line with
+`**Mac:** download \`Pirates64-macOS-arm64.zip\`. It is signed and notarized, so macOS opens it normally.` It acts only when the release holds our zip and checksum and **exactly one** line starts with `**Mac` (any case, so `**macOS`) and says it is not notarized / not signed (isn't, is not, not, un-; `'` or `’`); changelog bullets never match. The line already being right: it says so and does nothing. Zero or several matches, an unreadable or empty body, a body that changed between the read and the write, or a failed write: a `::warning::`, nothing written. Everything else of the body is kept byte for byte (CRLF, trailing newline); only the `body` field is sent (PATCH by release id), and it is read back. Best effort: it never fails the job or stops the fork release.
 
 Two limits to know. Upstream run artifacts expire after 14 days, so approve within that time. And a build of an old commit may simply not compile
 on the current runner image: the job fails and the release stays unsigned until someone looks (the failure is the log to read).
@@ -191,7 +195,7 @@ makes for the bundle; the nested libraries keep their signatures) and `resign.sh
 
        gh secret set PIRATES64_TOKEN --env signing -R <you>/pirates
 
-   It is referenced only by the sign job's "Check the upload token" and "Attach to the pirates64 release" steps. If it is missing, expired or has no
+   It is referenced only by the sign job's "Check the upload token", "Attach to the pirates64 release" and "Correct the Mac line" steps. If it is missing, expired or has no
    write access, the sign job fails right after approval, before signing and notarization, saying so.
 6. Turn on GitHub mobile notifications so the approval request reaches you.
 7. The `xcode-27` runner label (as in upstream's `release.yml`) must be available to the fork.
