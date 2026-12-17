@@ -192,6 +192,25 @@ if(NOT PIRATES_VERSION)
 endif()
 configure_file(${CMAKE_CURRENT_SOURCE_DIR}/Info.plist.in ${CMAKE_BINARY_DIR}/Info.plist @ONLY)
 
+# The player's readme (package/README.txt, the one source): the build's date and commit, and the keyboard controls, which are
+# the same on every platform and are taken from dist/README.txt, from its "Keyboard controls" heading up to "If the game
+# crashes". It goes into the bundle and, beside the app, into the zip. Nothing else of the Windows readme applies here.
+set(PIRATES_README ${CMAKE_BINARY_DIR}/README.txt)
+file(READ ${ROOT}/dist/README.txt WINDOWS_README)
+string(FIND "${WINDOWS_README}" "Keyboard controls\n-----" KEYS_BEGIN)
+string(FIND "${WINDOWS_README}" "If the game crashes\n-----" KEYS_END)
+if(KEYS_BEGIN LESS 0 OR KEYS_END LESS KEYS_BEGIN)
+  message(FATAL_ERROR "dist/README.txt: the sections 'Keyboard controls' and 'If the game crashes' are not found (macos/CMakeLists.txt takes the keys from between them)")
+endif()
+math(EXPR KEYS_LENGTH "${KEYS_END} - ${KEYS_BEGIN}")
+string(SUBSTRING "${WINDOWS_README}" ${KEYS_BEGIN} ${KEYS_LENGTH} KEYBOARD_CONTROLS)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${ROOT}/dist/README.txt)
+configure_file(${CMAKE_CURRENT_SOURCE_DIR}/package/README.txt ${PIRATES_README} @ONLY NEWLINE_STYLE UNIX)
+file(READ ${PIRATES_README} README_CHECK)
+if(README_CHECK MATCHES "[{][A-Z_]+[}]|@[A-Za-z_]+@")
+  message(FATAL_ERROR "the macOS readme has an unfilled placeholder (${CMAKE_MATCH_0})")
+endif()
+
 set_target_properties(pirates64 PROPERTIES INSTALL_RPATH "@executable_path/../Frameworks")
 install(TARGETS pirates64 RUNTIME DESTINATION Pirates64.app/Contents/MacOS COMPONENT app)
 install(FILES ${CMAKE_BINARY_DIR}/Info.plist DESTINATION Pirates64.app/Contents COMPONENT app)
@@ -214,7 +233,7 @@ foreach(lib IN LISTS PIRATES_BUNDLE_LIBS)
 endforeach()
 install(FILES ${CMAKE_CURRENT_BINARY_DIR}/d3d9metal/d3d9metal.metallib ${ROOT}/dist/KeyMap_WASD.ini
         ${CMAKE_CURRENT_SOURCE_DIR}/package/Pirates64.icns
-        ${CMAKE_CURRENT_SOURCE_DIR}/package/README.txt ${CMAKE_CURRENT_SOURCE_DIR}/package/THIRD_PARTY_MACOS.txt
+        ${PIRATES_README} ${CMAKE_CURRENT_SOURCE_DIR}/package/THIRD_PARTY_MACOS.txt
         DESTINATION Pirates64.app/Contents/Resources COMPONENT app)
 install(DIRECTORY ${ROOT}/dist/pirates64_assets DESTINATION Pirates64.app/Contents/Resources COMPONENT app)
 # The licence texts: SDL3 (zlib), the LGPL 2.1 (FFmpeg, Wine, vkd3d), d3d9metal's DXVK and dxbc-spirv notices, the MIT notices of the vendored bcdec, stb_dxt and dr_libs, and the Apache 2.0 text of the SADIE II HRIRs.
@@ -241,14 +260,14 @@ add_custom_target(app
   DEPENDS pirates64 d3d9metal
   COMMENT "Pirates64.app" VERBATIM)
 # ditto keeps the code signature and the bundle's structure (zip(1) would store symlinks and attributes differently).
-# The zip holds Pirates64.app and dist/README.txt (the player's readme) side by side; the bundle is copied into a staging
+# The zip holds Pirates64.app and README.txt (the player's readme, the same file as in the bundle) side by side; the bundle is copied into a staging
 # folder with ditto (a byte-for-byte copy, the signature stays valid) and the folder's contents are zipped.
 add_custom_target(app-zip
   COMMAND ${CMAKE_COMMAND} -E rm -f ${APP_ZIP}
   COMMAND ${CMAKE_COMMAND} -E rm -rf ${CMAKE_BINARY_DIR}/zipstage
   COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_BINARY_DIR}/zipstage
   COMMAND ditto --norsrc --noextattr ${APP} ${CMAKE_BINARY_DIR}/zipstage/Pirates64.app
-  COMMAND ${CMAKE_COMMAND} -E copy ${CMAKE_CURRENT_SOURCE_DIR}/../dist/README.txt ${CMAKE_BINARY_DIR}/zipstage/README.txt
+  COMMAND ${CMAKE_COMMAND} -E copy ${PIRATES_README} ${CMAKE_BINARY_DIR}/zipstage/README.txt
   COMMAND ditto -c -k --norsrc --noextattr ${CMAKE_BINARY_DIR}/zipstage ${APP_ZIP}
   COMMAND ${CMAKE_COMMAND} -E rm -rf ${CMAKE_BINARY_DIR}/zipstage
   DEPENDS app

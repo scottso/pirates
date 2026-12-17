@@ -223,8 +223,10 @@ Requirements: `timeout` (not in stock macOS; `brew install coreutils`), and the 
 
 `python3 build.py --mac --app` (after the dependencies and tools above) builds the game and then makes
 `build/macos/app/Pirates64.app` and `build/macos/Pirates64-macOS-arm64.zip` (made with `ditto -c -k`, which keeps
-the signature). The zip holds `Pirates64.app` and, next to it, `dist/README.txt` (settings, controls, saves; the bundle
-is not touched for it). The same from an existing build: `cmake --build build/macos --target app` (the bundle) or
+the signature). The zip holds `Pirates64.app` and, next to it, `README.txt`, the same file as the bundle's: `macos/package/README.txt`,
+with the build's date and commit filled in and the keyboard controls taken from `dist/README.txt` (the section between
+"Keyboard controls" and "If the game crashes"; configuring fails if either heading is gone, or if a `{PLACEHOLDER}` or
+`@NAME@` is left in the result). The same from an existing build: `cmake --build build/macos --target app` (the bundle) or
 `--target app-zip` (bundle and zip). It is an arm64 bundle for macOS 12 or later (`LSMinimumSystemVersion`).
 
 Contents (`Info.plist.in`, `bundle.cmake`, `package/`):
