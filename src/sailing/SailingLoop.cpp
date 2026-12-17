@@ -1392,6 +1392,9 @@ static const char* const s_keypadPadHints[] = {
 };
 static_assert(sizeof(s_keypadPadHints) / sizeof(s_keypadPadHints[0]) == KPM_LandBattleTurn + 1,
               "a pad hint for every keypad mode");
+// At sea and on land while the spyglass is up.
+static const char* const s_spyglassPadHints =
+    "<RS> Move the spyglass   <R3> Put it away   <LT> <RT> Zoom   <START> Menu";
 static const int s_keypadPadHintSize = 50;
 static const int s_keypadPadHintGap = 8;
 static const unsigned int s_keypadPadHintColour = 0xffffffff;
@@ -1544,8 +1547,9 @@ unsigned int DrawKeypad(unsigned int highlight, unsigned int expanded, unsigned 
         }
 #ifdef PIRATES_MODERN
         // HUD anchoring: the key is drawn moved by the scope's shift; the cursor is compared in the layout's units.
-        if (GetRoughDistanceFromComponents(g_cursorX - g_hudDrawShiftX - half - x,
-                                           g_cursorY - g_hudDrawShiftY - half - y) <= 10) {
+        if (!IsPadSpyglassUp()
+            && GetRoughDistanceFromComponents(g_cursorX - g_hudDrawShiftX - half - x,
+                                              g_cursorY - g_hudDrawShiftY - half - y) <= 10) {
             g_hudHoverId = i + KEYPAD_HOVER_KEY;
         }
 #else
@@ -1561,7 +1565,8 @@ unsigned int DrawKeypad(unsigned int highlight, unsigned int expanded, unsigned 
         g_hudTextSize = s_keypadPadHintSize;
         int hintHeight = (int)GetHudTextHeight(NULL, NULL);
         g_hudTextSize = s_keypadPadHintSize;
-        DrawHudText(NULL, s_keypadPadHints[mode], left - 16 - s_keypadPadHintGap, top - 16 + key * 3 - hintHeight,
+        const char* hints = (g_gameFlags & GF_Spyglass) && mode <= KPM_OnLand ? s_spyglassPadHints : s_keypadPadHints[mode];
+        DrawHudText(NULL, hints, left - 16 - s_keypadPadHintGap, top - 16 + key * 3 - hintHeight,
                     s_keypadPadHintSize, s_keypadPadHintColour, HUD_ALIGN_RIGHT, -1, 0);
     }
 #endif

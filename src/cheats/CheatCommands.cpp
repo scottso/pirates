@@ -36,7 +36,7 @@ static int s_cheatDuelDepth;
 static bool s_bCheatDuelWin;
 
 enum {
-    CHEAT_ARGS_MAX = 8,
+    CHEAT_WORDS_MAX = 16,
     CHEAT_NAME_CAPACITY = 64,
     CHEAT_LINE_CAPACITY = 512,
     CHEAT_CANDIDATES_SHOWN = 12,  // an ambiguous name lists this many of its matches
@@ -1282,7 +1282,7 @@ static bool CmdHelp(int argc, char** argv, CheatOutput& out) {
             length = 0;
         }
     }
-    out.Print("Names: any unique start, spaces left out or as _. Tab completes. help <command> for its arguments.");
+    out.Print("Names: any unique start, with or without their spaces. Tab completes. help <command> for its arguments.");
     return true;
 }
 
@@ -1290,9 +1290,73 @@ static bool CmdHelp(int argc, char** argv, CheatOutput& out) {
 static int SplitWords(char* line, char** words) {
     int count = 0;
     char* next = strtok(line, " \t");
-    while (next != NULL && count < CHEAT_ARGS_MAX) {
+    while (next != NULL && count < CHEAT_WORDS_MAX) {
         words[count++] = next;
         next = strtok(NULL, " \t");
+    }
+    return count;
+}
+
+class SilentCheatOutput : public CheatOutput {
+public:
+    virtual void Line(const char*) {}
+};
+
+// The names a command's argument takes, the arguments before it given.
+static eCheatNameList GetArgumentList(int command, int position, char** words) {
+    if (position < 1 || position > 3) {
+        return CNL_None;
+    }
+    // teleport toppirate <name>
+    SilentCheatOutput silent;
+    if (s_cheatCommands[command].handler == CmdTeleport && position == 2 &&
+        MatchName(CNL_Teleport, words[1], "place", silent) != 0) {
+        return CNL_None;
+    }
+    return s_cheatCommands[command].lists[position - 1];
+}
+
+// Puts the words of a name typed with its spaces ("garrison Santa Catalina 80") back together in the line they were
+// split from: the most words that start one name of the argument's list. Returns the new count of words.
+static int JoinNameWords(char** words, int count) {
+    SilentCheatOutput silent;
+    int command = count > 1 ? MatchName(CNL_Command, words[0], "command", silent) : -1;
+    if (command < 0) {
+        return count;
+    }
+    for (int position = 1; position <= 3 && position + 1 < count; position++) {
+        eCheatNameList list = GetArgumentList(command, position, words);
+        if (list == CNL_None) {
+            continue;
+        }
+        int nameCount = GetNameCount(list);
+        for (int last = count - 1; last > position; last--) {
+            char typed[CHEAT_LINE_CAPACITY] = "";
+            for (int i = position; i <= last; i++) {
+                strcat(typed, words[i]);
+            }
+            char key[CHEAT_NAME_CAPACITY];
+            NormalizeName(typed, key);
+            bool found = false;
+            for (int i = 0; i < nameCount && key[0] != '\0' && !found; i++) {
+                char name[CHEAT_NAME_CAPACITY];
+                GetName(list, i, name);
+                found = NameStartsWith(name, key, strlen(key), true);
+            }
+            if (!found) {
+                continue;
+            }
+            for (int i = position; i < last; i++) {
+                for (char* gap = words[i] + strlen(words[i]); gap < words[i + 1]; gap++) {
+                    *gap = ' ';
+                }
+            }
+            for (int i = last + 1; i < count; i++) {
+                words[position + i - last] = words[i];
+            }
+            count -= last - position;
+            break;
+        }
     }
     return count;
 }
@@ -1328,8 +1392,8 @@ bool RunCheatCommand(const char* line, CheatOutput& out) {
     char copy[CHEAT_LINE_CAPACITY];
     strncpy(copy, line, sizeof(copy) - 1);
     copy[sizeof(copy) - 1] = '\0';
-    char* words[CHEAT_ARGS_MAX];
-    int count = SplitWords(copy, words);
+    char* words[CHEAT_WORDS_MAX];
+    int count = JoinNameWords(words, SplitWords(copy, words));
     if (count == 0) {
         return false;
     }
@@ -1367,8 +1431,8 @@ void CompleteCheatCommand(char* line, size_t capacity, CheatOutput& out) {
     char copy[CHEAT_LINE_CAPACITY];
     strncpy(copy, line, sizeof(copy) - 1);
     copy[sizeof(copy) - 1] = '\0';
-    char* words[CHEAT_ARGS_MAX];
-    int count = SplitWords(copy, words);
+    char* words[CHEAT_WORDS_MAX];
+    int count = JoinNameWords(words, SplitWords(copy, words));
     bool newWord = lineLength == 0 || line[lineLength - 1] == ' ';
     int position = newWord ? count : count - 1;
     const char* partial = newWord ? "" : words[count - 1];
@@ -1376,18 +1440,10 @@ void CompleteCheatCommand(char* line, size_t capacity, CheatOutput& out) {
     if (position == 0) {
         list = CNL_Command;
     } else {
-        class SilentOutput : public CheatOutput {
-        public:
-            virtual void Line(const char*) {}
-        } silent;
+        SilentCheatOutput silent;
         int command = MatchName(CNL_Command, words[0], "command", silent);
-        if (command >= 0 && position <= 3) {
-            list = s_cheatCommands[command].lists[position - 1];
-            // teleport toppirate <name>
-            if (s_cheatCommands[command].handler == CmdTeleport && position == 2 &&
-                MatchName(CNL_Teleport, words[1], "place", silent) != 0) {
-                list = CNL_None;
-            }
+        if (command >= 0) {
+            list = GetArgumentList(command, position, words);
         }
     }
     if (list == CNL_None) {

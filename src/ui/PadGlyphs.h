@@ -85,6 +85,8 @@ NiTexture* LoadPadArt(const char* name);
 
 // Whether the prompts name the pad's buttons: the controller is on and was the device used last.
 bool UsePadPrompts();
+// Whether the spyglass is up and the pad moves it: the cursor is the spyglass's place then, and points at no HUD icon.
+bool IsPadSpyglassUp();
 // The prompt for the device in use: pad (with button tags) or keyboard.
 inline const char* ChoosePrompt(const char* keyboard, const char* pad)
 {

@@ -15,6 +15,7 @@
 #include "render/SceneModel.h"
 #include "render/Sky.h"
 #include "render/Widescreen.h"
+#include "ui/PadGlyphs.h"
 #include "sailing/SailingLoop.h"
 #include "ui/CareerScreen.h"
 
@@ -42,6 +43,9 @@ static const int s_hudNorthUpRoseHeading = 1;
 static __forceinline bool IsHudIconHovered(int x)
 {
 #ifdef PIRATES_MODERN
+    if (IsPadSpyglassUp()) {
+        return false;
+    }
     // HUD anchoring: the icon is drawn moved by the scope's shift; the cursor is compared in the layout's units.
     return GetRoughDistanceFromComponents(g_cursorX - g_hudDrawShiftX - x + 1, g_cursorY - g_hudDrawShiftY - 19) <=
            s_hudIconHoverRange;

@@ -474,6 +474,9 @@ void SetOptionLabel(int row)
     case OPT_TextureFiltering:
         g_textFormatter.SetText("Texture Filtering");
         break;
+    case OPT_Antialiasing:
+        g_textFormatter.SetText("Antialiasing");
+        break;
     case OPT_VSync:
         g_textFormatter.SetText("Vertical Sync");
         break;
@@ -759,6 +762,10 @@ void DrawOptionValue(int row, NiPointer<FxWidget>* widgets, int x, int y)
         DrawHudText(NULL, text.m_chars, x, y, 100, 0xffffffff, HUD_ALIGN_LEFT, -1, 0);
     } else if (row == OPT_TextureFiltering) {
         g_textFormatter.SetText(GetTextureFilteringName(g_textureFiltering));
+        g_hudTextSize = 100;
+        DrawHudText(NULL, g_strBuffer, x, y, 100, 0xffffffff, HUD_ALIGN_LEFT, -1, 0);
+    } else if (row == OPT_Antialiasing) {
+        g_textFormatter.SetText(GetAntialiasingName());
         g_hudTextSize = 100;
         DrawHudText(NULL, g_strBuffer, x, y, 100, 0xffffffff, HUD_ALIGN_LEFT, -1, 0);
     } else if (row == OPT_FrameRateLimit) {
@@ -1827,6 +1834,37 @@ void RunOptionsPage(bool filesEnabled)
             ClipCursorToWindow(g_app.m_hWnd, true);
             QueuePlaySound2D(S2D_Generic_IFCheckBoxClick, -1, -1, -1, NULL, -1.0f, -1);
             break;
+        case INPUT_KEY_REGION + OPT_Antialiasing: {
+            // The choices the device has, one per line; the samples apply at once (a device reset), supersampling from
+            // the next start. Written to Config.ini when the page closes.
+            PlayMenuSound(MNS_Select2);
+            g_textFormatter.SetText("Select the Antialiasing\n");
+            const AntialiasingChoice* offered[ANTIALIASING_CHOICES];
+            int offeredCount = 0;
+            for (int i = 0; i < ANTIALIASING_CHOICES; i++) {
+                if (!IsAntialiasingSupported(g_antialiasingChoices[i].samples)) {
+                    continue;
+                }
+                offered[offeredCount++] = &g_antialiasingChoices[i];
+                strcat(g_strBuffer, " ");
+                strcat(g_strBuffer, g_antialiasingChoices[i].name);
+                strcat(g_strBuffer, "\n");
+            }
+            SetPauseMenuWidgetsHidden(g_pPauseMenu, true);
+            g_hudTextSize = 100;
+            g_clickRegionCount = 0;
+            int choice = ShowMessageBox(g_hudWidth / 4, g_hudHeight / 8 + 1, "pauseMenuBG.dds", 0,
+                                        MESSAGE_BOX_NO_TIMEOUT, NULL, NULL, -1, 0, 0);
+            if (choice >= 0 && choice < offeredCount && SetAntialiasing(*offered[choice])) {
+                g_textFormatter.SetText("You must restart the game for this\nsetting to take full effect.\n");
+                WordWrap(48, 0);
+                g_clickRegionCount = 0;
+                ShowMessageBox(g_hudWidth / 4 + 16, g_hudHeight / 4 + 1, "pauseMenuBG.dds", 0, MESSAGE_BOX_NO_TIMEOUT,
+                               NULL, NULL, -1, 0, 0);
+            }
+            SetPauseMenuWidgetsHidden(g_pPauseMenu, false);
+            break;
+        }
         case INPUT_KEY_REGION + OPT_VSync:
             // A device reset, at once; written to Config.ini when the page closes.
             SetVsync(!g_bVsync);

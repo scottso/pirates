@@ -102,6 +102,80 @@ void EnterPortFromSea(int cityIndex)
 {
     EnterPortFromSeaInline(cityIndex);
 }
+
+// Gameplay fix (FIX_SmallIslandLanding): a shore within two map cells of a town enters its port, which is the whole
+// coast of these islands, so no party could land there to march on the town. They ask instead.
+static bool IsSmallIslandTown(int cityIndex)
+{
+    return cityIndex == C_Cartagen || cityIndex == C_SantaCatalina || cityIndex == C_StEustatius;
+}
+
+enum eIslandChoice {
+    ISLAND_EnterPort = 0,
+    ISLAND_Land = 1,
+    ISLAND_SailAway = 2,
+};
+
+// The first land from the flagship towards the town, in med units, for when there is none right ahead (the port is
+// entered from open water too).
+static const int s_islandSearchStep = 20;
+static bool FindIslandLanding(int cityIndex)
+{
+    const CityLocation& town = g_cityLocations[cityIndex];
+    int x = g_ships[0].xPosHi / HI_PER_MED;
+    int y = g_ships[0].yPosHi / HI_PER_MED;
+    int heading = GetHeadingFromVector(town.xPosMed - x, town.yPosMed - y);
+    int distance = GetRoughDistanceFromComponents(town.xPosMed - x, town.yPosMed - y);
+    for (int ahead = 0; ahead <= distance; ahead += s_islandSearchStep) {
+        g_landingParty.xPosHi[0] = (x + SafeGetAxisAlignedDistance(heading, ahead)) * HI_PER_MED;
+        g_landingParty.yPosHi[0] = (y + SafeGetAxisAlignedDistance(heading + ANGLE_QUARTER_TURN, ahead)) * HI_PER_MED;
+        if (IsLandingPartyOnLand()) {
+            g_landingParty.heading[0] = heading;
+            return true;
+        }
+    }
+    return false;
+}
+
+static void ArriveAtSmallIsland(int cityIndex)
+{
+    bool landAhead = PlaceLandingParty();
+    if (!landAhead && !FindIslandLanding(cityIndex)) {
+        EnterPortFromSeaInline(cityIndex);
+        return;
+    }
+    int landingX = g_landingParty.xPosHi[0];
+    int landingY = g_landingParty.yPosHi[0];
+    int landingHeading = g_landingParty.heading[0];
+    g_textFormatter.SetText("You have reached @CITYNAME. Do you...\n Sail into port.\n Form a landing party.\n Sail away.\n",
+                            g_cityNames[cityIndex]);
+    WordWrap(s_snapToTextLines, 0);
+    int answer = ShowMessageBox(g_hudWidth / 4, g_hudHeight / 8 + 1, "snap",
+                                g_player.crew < s_minLandingCrew ? 1 << ISLAND_Land : 0, -1, NULL, NULL, -1, 0, 0);
+    if (g_bQuitting) {
+        return;
+    }
+    if (answer == ISLAND_EnterPort) {
+        EnterPortFromSeaInline(cityIndex);
+    } else if (answer == ISLAND_Land) {
+        StartLandingParty(true);
+        if (!landAhead) {
+            g_landingParty.xPosHi[0] = landingX;
+            g_landingParty.yPosHi[0] = landingY;
+            g_landingParty.heading[0] = landingHeading;
+        }
+        g_ships[0].turnRate = 0;
+        // Back aboard, the flagship gets clear before the island asks again.
+        g_shoreCooldown = s_leftPortCooldown;
+    } else {
+        for (int i = 0; i < SHIP_COUNT; i++) {
+            if (i < FLEET_SIZE || (g_ships[i].flags & SF_FollowingPlayer)) {
+                g_ships[i].heading += ANGLE_HALF_TURN;
+            }
+        }
+        g_shoreCooldown = s_declinedLandingCooldown;
+    }
+}
 #endif
 
 static __forceinline void SetShipFlags(Ship& s, eShipFlags flags)
@@ -778,6 +852,10 @@ void MoveShip(int shipIndex)
                         g_ships[0].heading += ((g_ships[0].xPosHi & 0x32) ? -1 : 1) * s_coastTurn;
 #endif
                     }
+#ifdef PIRATES_MODERN
+                } else if (IsSmallIslandTown(city) && IsFixEnabled(FIX_SmallIslandLanding)) {
+                    ArriveAtSmallIsland(city);
+#endif
                 } else {
                     EnterPortFromSeaInline(city);
                 }

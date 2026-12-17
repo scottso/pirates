@@ -33,8 +33,10 @@
 #include "render/SceneModel.h"
 #include "render/Widescreen.h"
 #include "ui/FFont.h"
-#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
+#ifdef PIRATES_MODERN
 #include "platform/HeadlessScript.h"
+#endif
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
 #include "platform/SdlHost.h"
 #endif
 
@@ -355,7 +357,7 @@ bool BinkMovie::ShowFrame() {
         ClearHudNodes(false);
     }
 #endif
-#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
+#ifdef PIRATES_MODERN
     // The movie never goes through RenderFrame, so a headless `shot` is taken here, before the Present.
     HeadlessCaptureFrame();
 #endif

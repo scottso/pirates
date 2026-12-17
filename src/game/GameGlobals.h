@@ -793,6 +793,8 @@ enum eGameplayFix {
     FIX_AppointedTownAttack,   // a town the player gave a governor can be attacked before the plunder is next divided
     FIX_NationUniforms,        // a land battle's defenders wear the town's nation's uniform, not always the Spanish one
     FIX_SeaLife,               // gulls and dolphins come about the flagship; the map's dolphins are drawn larger
+    FIX_BarbadosLanding,       // a landing party can walk as far east as ships sail, which takes in Barbados
+    FIX_SmallIslandLanding,    // the islands whose whole coast counts as their port ask whether to land or to enter it
     FIX_COUNT
 };
 extern bool g_fixEnabled[FIX_COUNT];

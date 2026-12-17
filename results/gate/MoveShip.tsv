@@ -66,6 +66,6 @@
 ?FindActivePirateHunter@@YAHXZ	75810	match	0.750	16/16			~-g_ships+22e2 ~-g_unkCityTimes+2 ~+g_ships+2302 ~+g_unkCityTimes+22	
 ?GetRoughDistanceBetweenCities@@YAHHH@Z		unclaimed						
 ?GetRoughDistanceFromComponents@@YAHHH@Z		unclaimed						
-?MoveShip@@YAXH@Z	67f90	open	0.440	3892/3796		-0x10000000 +0x4c4b40	-c4b40 +?ANGLE_UNITS_PER_DEGREE ~-g_ships+45c ~-g_ships+2302 ~-g_ships+273c ~-g_unkCityTimes+22 ~-g_cities+28 ~-g_topPirates+12 ~+g_ships+3a ~+g_ships+22e4 ~+g_unkCityTimes+4 ~+g_cities+3c	
+?MoveShip@@YAXH@Z	67f90	open	0.427	3894/3796		-0x10000000 +0x4c4b40	-c4b40 +?ANGLE_UNITS_PER_DEGREE ~-g_ships+45c ~-g_ships+2302 ~-g_ships+273c ~-g_unkCityTimes+22 ~-g_cities+28 ~-g_topPirates+12 ~+g_ships+3a ~+g_ships+22e4 ~+g_unkCityTimes+4 ~+g_cities+3c	
 ?Sign@@YAHH@Z		unclaimed						
 ?rand1@@YAHH@Z		unclaimed						

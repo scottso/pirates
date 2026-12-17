@@ -247,3 +247,7 @@ Scene table as coded (room, amount): Town (the sneak) MediumChamber 0.10; Duel p
 ## 2026-12-15: gulls and dolphins on by default, drawn larger (proposed by the macOS maintainer with this PR)
 
 Gulls and dolphins are on by default in the modern build, with one Gameplay Fixes switch for both. Gulls are drawn at three times the original's size and dolphins at about 1.7 times, because at the original's size they are too small to notice in the sailing view. Sizes picked from side-by-side screenshots. Not new content: the original has the gulls and escort dolphins (the code, SeaLife.cpp, and the parrot and dolphin models from the player's own files) and ships them switched off, because the ini limits default to 0.
+
+## 2026-12-17: antialiasing in Video Settings
+
+User: an option in the video settings, MSAA 4x by default on every platform, supersampling too (DXVK's per-sample shading, where the game draws through DXVK). It replaces the Mac's start-up default of 2026-12-12.

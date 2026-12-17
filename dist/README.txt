@@ -81,6 +81,9 @@ Settings and saves
   8x / 16x and applies at once; or TextureFiltering in the [Modern] group of Config.ini: 0 bilinear, 1 trilinear
   (the original's look), 2, 4, 8 or 16 anisotropic. The menus and text are drawn the same in every setting.
 - The game runs at any frame rate; the original ran at about 32 frames a second. Options, Video Settings,
+  "Antialiasing" (MSAA 4x by default) smooths jagged edges: Off, MSAA 2x / 4x / 8x, applied at once, or
+  Supersampling 2x / 4x / 8x (Windows 64-bit and Linux), which looks better, costs much more and applies at the next
+  start; or Antialiasing = 0, 2, 4 or 8 and Supersampling = 0 or 1 in the [Modern] group of Config.ini.
   "Vertical Sync" (on by default, in full screen and in a window; or VSync = 0 in the [Modern] group of
   Config.ini) and "Frame Rate Limit" (Unlimited, 30, 60, 90, 120, 144, 165 or 240; or FrameRateLimit = N in the
   [Modern] group, 0 for unlimited, 10 to 1000). Ships, fighters and the clock move at the original's speed at any
