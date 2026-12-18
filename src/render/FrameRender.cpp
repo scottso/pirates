@@ -322,6 +322,14 @@ void RenderFrame(bool keepHud, float flashDuration, const NiPoint3* lightCentre)
             HeadlessCaptureFrame();
             LimitFrameRate();
 #endif
+#ifdef PIRATES_BUGFIX
+            // Taken before the present: a DISCARD swap chain leaves its back buffer undefined after one (DXVK has
+            // rotated to an older frame). The redrawn-without-interface kind draws its own frame first (below).
+            if (g_bPrintScreenPressed && g_bAllowScreenshots && !g_pScreenShot->m_bRedrawWithoutInterface) {
+                g_pScreenShot->Take();
+                g_bPrintScreenPressed = 0;
+            }
+#endif
             g_spCamera->SwapBuffers();
 #ifdef PIRATES_MODERN
             NoteFrameForHangWatchdog(g_app.m_hWnd);

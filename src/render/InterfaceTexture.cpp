@@ -417,7 +417,18 @@ NiTexture* LoadInterfaceTexture(const char* name, int x, int y, int* width, int*
             shotHeight = SMALL_SCREENSHOT_SIZE;
         }
         NiPixelDataPtr spShot = g_spRenderer->TakeScreenShot(NULL);
+#ifdef PIRATES_BUGFIX
+        NiTexture* texture;
+        if (spShot == NULL) {
+            int emptyWidth = 0;
+            int emptyHeight = 0;
+            texture = LoadInterfaceTexture("empty.dds", 0, 0, &emptyWidth, &emptyHeight);
+        } else {
+            texture = CreateScreenShotTexture(spShot, shotWidth, shotHeight);
+        }
+#else
         NiTexture* texture = CreateScreenShotTexture(spShot, shotWidth, shotHeight);
+#endif
         if ((*width | *height | x | y) == 0) {
             *width = shotWidth;
             *height = shotHeight;

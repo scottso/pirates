@@ -5,6 +5,9 @@
 #include "platform/SdlKeys.h"
 
 #include <SDL3/SDL.h>
+#if defined(PIRATES_LINUX)
+#include <SDL3/SDL_vulkan.h>
+#endif
 
 #include <stdio.h>
 #include <string.h>
@@ -230,6 +233,12 @@ static WPARAM MouseKeyFlags() {
     if ((buttons & SDL_BUTTON_MMASK) != 0) {
         flags |= MK_MBUTTON;
     }
+    if ((buttons & SDL_BUTTON_X1MASK) != 0) {
+        flags |= MK_XBUTTON1;
+    }
+    if ((buttons & SDL_BUTTON_X2MASK) != 0) {
+        flags |= MK_XBUTTON2;
+    }
     if ((modifiers & SDL_KMOD_SHIFT) != 0) {
         flags |= MK_SHIFT;
     }
@@ -286,6 +295,11 @@ static WPARAM TypedCharacter(const SDL_KeyboardEvent* key) {
     return 0;
 }
 
+// The window's size is still changing (a drag, or the compositor's steps): until it has been steady this long.
+static const Uint64 SIZE_SETTLE_MS = 200;
+static bool s_bSizeSettling;
+static Uint64 s_sizeSettleAt;
+
 // Turns one SDL event into the game's messages (none, one or two), at the end of the queue.
 static void Translate(const SDL_Event* event) {
     switch (event->type) {
@@ -302,6 +316,17 @@ static void Translate(const SDL_Event* event) {
         Post(WM_ACTIVATEAPP, FALSE, 0);
         break;
     case SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED:
+        // A drag of the border sends a size per frame; Windows' size-move messages bracket it, so the game
+        // applies the size once, when it has settled (PumpEvents).
+        if ((SDL_GetWindowFlags(s_window) & (SDL_WINDOW_MINIMIZED | SDL_WINDOW_FULLSCREEN)) == 0) {
+            if (!s_bSizeSettling) {
+                s_bSizeSettling = true;
+                Post(WM_ENTERSIZEMOVE, 0, 0);
+            }
+            s_sizeSettleAt = SDL_GetTicks() + SIZE_SETTLE_MS;
+        }
+        PostSize();
+        break;
     case SDL_EVENT_WINDOW_MINIMIZED:
     case SDL_EVENT_WINDOW_MAXIMIZED:
     case SDL_EVENT_WINDOW_RESTORED:
@@ -393,6 +418,11 @@ static void Translate(const SDL_Event* event) {
             break;
         case SDL_BUTTON_X1:
         case SDL_BUTTON_X2:
+            // Windows' key-state word has the pressed X button set on the down, clear on the up.
+            flags &= ~(WPARAM)(MK_XBUTTON1 | MK_XBUTTON2);
+            if (down) {
+                flags |= event->button.button == SDL_BUTTON_X1 ? MK_XBUTTON1 : MK_XBUTTON2;
+            }
             Post(down ? WM_XBUTTONDOWN : WM_XBUTTONUP,
                  MAKEWPARAM(flags, event->button.button == SDL_BUTTON_X1 ? XBUTTON1 : XBUTTON2), point);
             break;
@@ -402,10 +432,16 @@ static void Translate(const SDL_Event* event) {
         break;
     }
     case SDL_EVENT_MOUSE_WHEEL: {
-        int delta = (int)(event->wheel.y * WHEEL_DELTA);
+        // Whole notches only: touchpads and hi-res wheels send fractions (SDL accumulates them in integer_y), and the
+        // game takes every message as one step.
+        int delta = (int)event->wheel.integer_y * WHEEL_DELTA;
         if (delta != 0) {
+            // Windows gives the wheel's point in screen coordinates (the other mouse messages' are the client's).
+            LPARAM client = MousePoint(event->wheel.mouse_x, event->wheel.mouse_y);
+            POINT point = {(short)LOWORD(client), (short)HIWORD(client)};
+            SdlClientToScreen(&point);
             Post(WM_MOUSEWHEEL, MAKEWPARAM(MouseKeyFlags(), (WORD)(short)delta),
-                 MousePoint(event->wheel.mouse_x, event->wheel.mouse_y));
+                 MAKELPARAM((WORD)(short)point.x, (WORD)(short)point.y));
         }
         break;
     }
@@ -424,6 +460,10 @@ static void PumpEvents() {
         if (s_window != NULL) {
             Translate(&event);
         }
+    }
+    if (s_bSizeSettling && SDL_GetTicks() >= s_sizeSettleAt) {
+        s_bSizeSettling = false;
+        Post(WM_EXITSIZEMOVE, 0, 0);
     }
 }
 
@@ -589,6 +629,55 @@ void SdlSetMinimumSize(int width, int height) {
         SDL_SetWindowMinimumSize(s_window, width, height);
     }
 }
+
+#if defined(PIRATES_LINUX)
+// Whether Vulkan has a loader, makes an instance and shows a physical device: DXVK throws out of Direct3DCreate9 when it
+// has none (and the game has no exception handling), so this asks first. Only what the loader's entry points need is
+// declared here (the Vulkan headers are not a build dependency).
+bool SdlVulkanUsable() {
+    typedef int (*CreateInstanceFn)(const void* info, const void* allocator, void** instance);
+    typedef int (*EnumerateFn)(void* instance, unsigned int* count, void* devices);
+    typedef void (*DestroyInstanceFn)(void* instance, const void* allocator);
+    typedef void* (*GetProcFn)(void* instance, const char* name);
+    struct InstanceInfo {  // VkInstanceCreateInfo
+        int sType;
+        const void* pNext;
+        unsigned int flags;
+        const void* applicationInfo;
+        unsigned int layerCount;
+        const char* const* layers;
+        unsigned int extensionCount;
+        const char* const* extensions;
+    };
+    if (!SDL_Vulkan_LoadLibrary(NULL)) {
+        fprintf(stderr, "pirates64: Vulkan: %s\n", SDL_GetError());
+        return false;
+    }
+    bool usable = false;
+    GetProcFn getProc = (GetProcFn)SDL_Vulkan_GetVkGetInstanceProcAddr();
+    CreateInstanceFn create = getProc != NULL ? (CreateInstanceFn)getProc(NULL, "vkCreateInstance") : NULL;
+    if (create != NULL) {
+        InstanceInfo info = {};
+        info.sType = 1;  // VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO
+        void* instance = NULL;
+        if (create(&info, NULL, &instance) == 0 && instance != NULL) {
+            EnumerateFn enumerate = (EnumerateFn)getProc(instance, "vkEnumeratePhysicalDevices");
+            DestroyInstanceFn destroy = (DestroyInstanceFn)getProc(instance, "vkDestroyInstance");
+            unsigned int count = 0;
+            usable = enumerate != NULL && enumerate(instance, &count, NULL) == 0 && count > 0;
+            if (destroy != NULL) {
+                destroy(instance, NULL);
+            }
+        }
+    }
+    SDL_Vulkan_UnloadLibrary();
+    if (!usable) {
+        fprintf(stderr, "pirates64: Vulkan: no loader, instance or graphics device\n");
+    }
+    return usable;
+}
+
+#endif
 
 HWND SdlCreateWindow(const char* title, const RECT* frame, bool bordered, bool resizable, bool hidden) {
     if (s_window != NULL) {

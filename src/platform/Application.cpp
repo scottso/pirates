@@ -531,6 +531,15 @@ bool CreateGameWindow(GameApp* app, HINSTANCE hInstance, const char* title, int 
             SdlSetMinimumSize(MIN_WINDOW_CLIENT_WIDTH, MIN_WINDOW_CLIENT_HEIGHT);
         }
     }
+#if defined(PIRATES_LINUX)
+    else {
+        // Normally the window without Vulkan support (SDL_WINDOW_VULKAN), or no display at all.
+        SdlMessageBox("Unable to initialize DirectX.\n\nThe game window could not be created.\n\nThis version draws "
+                      "through DXVK (d3d9x64.dll), which needs a graphics card and driver with Vulkan 1.4 support. "
+                      "Update the graphics driver and try again.",
+                      "Initialization Error", MB_OK | MB_ICONERROR);
+    }
+#endif
     return app->m_hWnd != NULL;
 }
 #else

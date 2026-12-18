@@ -14,6 +14,10 @@
 // ---- The window
 // A frame is the window's client area in screen coordinates: the frame around it is the window manager's.
 // A borderless window whose frame is exactly a monitor is that monitor's desktop full screen.
+#if defined(PIRATES_LINUX)
+// Vulkan (DXVK's) has a loader, an instance and a graphics device (SDL's video must be initialised).
+bool SdlVulkanUsable();
+#endif
 HWND SdlCreateWindow(const char* title, const RECT* frame, bool bordered, bool resizable, bool hidden);
 // Takes the window off the screen; it is destroyed by SdlShutdown, after Direct3D (DXVK) has let go of it.
 void SdlDestroyWindow();

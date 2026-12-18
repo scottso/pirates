@@ -51,6 +51,11 @@ static int WriteTgaHeader(FILE* file, const TgaFileHeader* header) {
 static int WriteTgaFile(const char* path, unsigned short width, unsigned short height, unsigned char bitsPerPixel,
                         const void* pixels) {
     FILE* file = fopen(path, "wb");
+#ifdef PIRATES_BUGFIX
+    if (file == NULL) {
+        return s_tgaWriteError;  // a read-only folder
+    }
+#endif
     TgaFileHeader header;
     header.idLength = 0;
     header.colorMapType = 0;

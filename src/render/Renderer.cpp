@@ -733,6 +733,14 @@ NiDX9Renderer::DeviceDesc ChooseDeviceDesc() {
     Direct3DCreate9Function create = (Direct3DCreate9Function)GetProcAddress(d3dLibrary, "Direct3DCreate9");
     IDirect3D9* d3d = create(D3D_SDK_VERSION);
 #endif
+#ifdef PIRATES_BUGFIX
+    if (d3d == NULL) {
+#ifndef PIRATES_MODERN
+        FreeLibrary(d3dLibrary);
+#endif
+        return NiDX9Renderer::DEVDESC_HAL_SWVERTEX;
+    }
+#endif
     if (d3d->GetDeviceCaps(D3DADAPTER_DEFAULT, D3DDEVTYPE_HAL, &caps) != D3D_OK) {
         d3d->Release();
 #ifndef PIRATES_MODERN

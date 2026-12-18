@@ -18,6 +18,9 @@
 extern std::string g_gameFolder;
 void SetCommandLine(int argc, char** argv);
 int WINAPI WinMain(HINSTANCE instance, HINSTANCE previous, LPSTR commandLine, int show);
+#if defined(__linux__) && defined(__x86_64__)
+void CpuCheckAnchor();  // cpucheck.cpp
+#endif
 
 const char* GetBuildId() {
     return PIRATES_BUILD_ID;
@@ -214,6 +217,9 @@ static bool EnterGameFolder() {
 #endif
 
 int main(int argc, char** argv) {
+#if defined(__linux__) && defined(__x86_64__)
+    CpuCheckAnchor();
+#endif
     static const int s_crashSignals[] = {SIGSEGV, SIGBUS, SIGILL, SIGFPE, SIGABRT
 #ifdef __APPLE__
                                          // macOS's allocator reports a corrupted heap with a trap
@@ -266,6 +272,11 @@ int main(int argc, char** argv) {
 #ifndef __APPLE__
     // DXVK is told which of its window systems to use; the HWND it gets is the SDL window.
     setenv("DXVK_WSI_DRIVER", "SDL3", 0);
+#endif
+#ifndef __APPLE__
+    // Wayland with display scaling: sizes in points by default; the game's sizes (Config.ini, the options list, the
+    // desktop mode) are pixels throughout. With this SDL measures windows and display modes in pixels.
+    SDL_SetHint(SDL_HINT_VIDEO_WAYLAND_SCALE_TO_DISPLAY, "1");
 #endif
     // Direct3D draws into the window and the game reads controllers with SDL: one SDL for both.
     SDL_SetAppMetadata("Sid Meier's Pirates!", PIRATES_BUILD_ID, "pirates64");
