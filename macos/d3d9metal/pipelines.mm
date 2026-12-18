@@ -140,7 +140,7 @@ MTLVertexDescriptor* MakeVertexDescriptor(const VertexLayout& layout) {
 
 id<MTLFunction> SpecialisedFunction(Device* d, const char* name, const uint32_t* words, unsigned first, unsigned count,
                                     std::unordered_map<uint64_t, Device::FunctionEntry>& cache) {
-    uint64_t hash = HashBytes(words, count * sizeof(uint32_t));
+    uint64_t hash = HashWords(words, count * sizeof(uint32_t));
     auto found = cache.find(hash);
     if (found != cache.end() && memcmp(found->second.words, words, count * sizeof(uint32_t)) == 0) {
         return found->second.function;
@@ -360,8 +360,14 @@ void Prewarm(Device* d, unsigned samples) {
 id<MTLRenderPipelineState> GetPipeline(Device* d, const DrawCall& draw, Texture* color, Texture* depth) {
     PsoKey key = MakePsoKey(draw, color->hasAlpha, (uint8_t)color->format, depth != nullptr ? (uint8_t)depth->format : 0,
                               PassSamples(color, depth));
+    // The same state as the draw before is common: no hash then (the pipelines are never removed).
+    if (d->lastPso != nil && key == d->lastPsoKey) {
+        return d->lastPso;
+    }
     auto found = d->pipelines.find(key);
     if (found != d->pipelines.end()) {
+        d->lastPsoKey = key;
+        d->lastPso = found->second;
         return found->second;
     }
     id<MTLFunction> vertex = draw.vs != nullptr ? VertexFunction(d, draw.vs)

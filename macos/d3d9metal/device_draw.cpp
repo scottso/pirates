@@ -221,7 +221,9 @@ bool D3D9Device::BuildDraw(mtl::DrawCall* c, D3DPRIMITIVETYPE type, UINT primiti
         mtl::VertexLayout fixed = c->layout;
         unsigned missing = LayoutForShader(elements, fixed, vertexShader->Info().inputs, &c->layout);
         if (missing != 0) {
-            Used("vertex shader input register missing from the vertex format (reads zeros)");
+            if (FeatureCensus()) {
+                Used("vertex shader input register missing from the vertex format (reads zeros)");
+            }
         }
         FinishLayout(&c->layout, strides);
         c->vs = vertexShader->Gpu();
@@ -280,8 +282,11 @@ bool D3D9Device::BuildDraw(mtl::DrawCall* c, D3DPRIMITIVETYPE type, UINT primiti
     }
 
     FFBuild build;
-    BuildFFKey(m_state, flags, bound, &c->key, &build);
-    BuildFFConstants(m_state, flags, &c->constants);
+    // A translated stage reads neither the fixed-function key nor its constants: only what a fixed-function stage uses is built.
+    BuildFFKey(m_state, flags, bound, &c->key, &build, vertexShader == nullptr, pixelShader == nullptr);
+    if (vertexShader == nullptr || pixelShader == nullptr) {
+        BuildFFConstants(m_state, flags, &c->constants);
+    }
     // Stages that do not run need no texture bound (a translated pixel shader samples whichever stages it likes).
     if (pixelShader == nullptr) {
         for (unsigned i = build.activeStages; i < kTextureStages; i++) {

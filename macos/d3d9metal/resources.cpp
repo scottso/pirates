@@ -329,10 +329,13 @@ bool Texture::Matches(REFIID riid) const {
 }
 
 mtl::Texture* Texture::Gpu() {
-    if (m_gpu != nullptr && m_keepShadow) {
+    if (m_anyDirty && m_gpu != nullptr && m_keepShadow) {
+        bool left = false;
         for (size_t i = 0; i < m_levels.size(); i++) {
             UploadLevel(m_link, m_gpu, *m_info, m_levels[i], (unsigned)i, m_freeable);
+            left = left || m_levels[i].dirty;  // (a level that is locked stays dirty)
         }
+        m_anyDirty = left;
     }
     return m_gpu;
 }
@@ -353,6 +356,7 @@ void Texture::UpdateLevelRect(UINT level, const RECT& rect, const uint8_t* sourc
     if (store.shadow != nullptr) {
         CopyRect(*m_info, store, rect, source, sourcePitch, store.shadow);
         store.dirty = true;
+        m_anyDirty = true;
     } else if (m_gpu != nullptr && m_link->metal != nullptr) {
         mtl::TextureUpload(m_link->metal, m_gpu, level, rect.left, rect.top, rect.right - rect.left,
                            rect.bottom - rect.top, source, sourcePitch, m_info->conv);
@@ -410,6 +414,7 @@ HRESULT Texture::UnlockRect(UINT level) {
     store.locked = false;
     if (!(store.lockFlags & D3DLOCK_READONLY)) {
         store.dirty = true;
+        m_anyDirty = true;
     }
     return D3D_OK;
 }
@@ -417,6 +422,7 @@ HRESULT Texture::UnlockRect(UINT level) {
 HRESULT Texture::AddDirtyRect(const RECT*) {
     for (LevelStore& level : m_levels) {
         level.dirty = level.dirty || level.shadow != nullptr;
+        m_anyDirty = m_anyDirty || level.dirty;
     }
     return D3D_OK;
 }
@@ -664,26 +670,38 @@ HRESULT StateBlock::Capture() {
     if (m_lights) {
         // Every light the device defines is copied, the enable state only of the recorded indices (DXVK's Capture).
         std::map<DWORD, LightEntry> device = std::move(m_state.lights);
-        m_state.lights = std::move(held);
-        for (const auto& at : device) {
-            if (at.second.defined) {
-                LightEntry& entry = m_state.lights[at.first];
-                entry.light = at.second.light;
-                entry.defined = true;
+        bool fresh = false;
+        if (held.empty()) {
+            // Nothing recorded before: the device's lights are the block's (the enable states are set below).
+            m_state.lights = std::move(device);
+            device.clear();
+            fresh = true;
+        } else {
+            m_state.lights = std::move(held);
+            for (const auto& at : device) {
+                if (at.second.defined) {
+                    LightEntry& entry = m_state.lights[at.first];
+                    entry.light = at.second.light;
+                    entry.defined = true;
+                }
             }
         }
-        for (size_t index = 0; index < m_lightCeiling; index++) {
-            auto at = device.find((DWORD)index);
-            bool enabled = at != device.end() && at->second.enabled;
-            LightEntry& entry = m_state.lights[(DWORD)index];
-            entry.enabled = enabled;
-            if (enabled) {
-                entry.defined = true;
+        // The recorded indices below the ceiling take the device's enable state (an index with no entry is off, and
+        // no entry is made for it).
+        for (auto& at : m_state.lights) {
+            if (at.first < m_lightCeiling) {
+                if (!fresh) {  // (a block taken whole from the device already has its enable states)
+                    auto found = device.find(at.first);
+                    at.second.enabled = found != device.end() && found->second.enabled;
+                }
+            } else if (fresh) {
+                at.second.enabled = false;
             }
         }
     } else {
         m_state.lights.clear();
     }
+    m_state.enabledLights.clear();
     m_captured = true;
     return D3D_OK;
 }

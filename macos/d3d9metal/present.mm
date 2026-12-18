@@ -36,36 +36,40 @@ void PresentBackBuffer(Device* d) {
             d->layer.drawableSize = CGSizeMake(pixelWidth, pixelHeight);
         }
     }
+    // The frame's own command buffers go to the GPU first: nextDrawable can block until the display has released a drawable,
+    // and the GPU has no reason to idle meanwhile. The pass onto the drawable is a command buffer of its own after them.
+    uint64_t index = d->frames.Index();
+    d->backBuffer->usedFrame = index;
+    d->frames.Commit();
     id<CAMetalDrawable> drawable = [d->layer nextDrawable];
     if (drawable == nil) {
         // allowsNextDrawableTimeout: the frame is dropped, not waited for.
-        Log("no drawable: frame %llu dropped", (unsigned long long)d->frames.Index());
-        d->frames.Commit();
+        Log("no drawable: frame %llu dropped", (unsigned long long)index);
         return;
     }
     MTLRenderPassDescriptor* pass = [MTLRenderPassDescriptor renderPassDescriptor];
     pass.colorAttachments[0].texture = drawable.texture;
     pass.colorAttachments[0].loadAction = MTLLoadActionDontCare;
     pass.colorAttachments[0].storeAction = MTLStoreActionStore;
-    id<MTLCommandBuffer> commands = d->frames.Current();
+    id<MTLCommandBuffer> commands = [d->queue commandBuffer];  // retains what it uses: the back buffer, the drawable
+    commands.label = [NSString stringWithFormat:@"present %llu", (unsigned long long)index];
     id<MTLRenderCommandEncoder> encoder = [commands renderCommandEncoderWithDescriptor:pass];
     encoder.label = @"present";
     bool sameSize = (int)drawable.texture.width == d->width && (int)drawable.texture.height == d->height;
-    d->backBuffer->usedFrame = d->frames.Index();
     [encoder setRenderPipelineState:d->presentPipeline];
     [encoder setFragmentTexture:d->backBuffer->tex atIndex:0];
     [encoder setFragmentSamplerState:sameSize ? d->presentNearest : d->presentLinear atIndex:0];
     [encoder drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:3];
     [encoder endEncoding];
     [commands presentDrawable:drawable];
-    uint64_t index = d->frames.Index();
-    d->frames.Commit();
+    d->frames.CommitPresent(commands, index);
     d->frames.MarkPresent(index);
     d->presented++;
 }
 
 void Present(Device* d) {
     PresentBackBuffer(d);
+    PoolCycle(d);
 }
 
 }  // namespace d3d9metal::mtl

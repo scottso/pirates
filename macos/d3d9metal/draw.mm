@@ -325,7 +325,15 @@ void Draw(Device* d, const DrawCall& c) {
         } else {
             [e setFragmentTexture:d->dummyTexture atIndex:i];
         }
-        [e setFragmentSamplerState:t != nullptr ? GetSampler(d, c.samplers[i]) : d->dummySampler atIndex:i];
+        id<MTLSamplerState> sampler = d->dummySampler;
+        if (t != nullptr) {
+            if (d->lastSampler[i] == nil || memcmp(&d->lastSamplerDesc[i], &c.samplers[i], sizeof(SamplerDesc)) != 0) {
+                d->lastSamplerDesc[i] = c.samplers[i];
+                d->lastSampler[i] = GetSampler(d, c.samplers[i]);
+            }
+            sampler = d->lastSampler[i];
+        }
+        [e setFragmentSamplerState:sampler atIndex:i];
     }
 
     MTLPrimitiveType type = PrimitiveOf(c.primitive);

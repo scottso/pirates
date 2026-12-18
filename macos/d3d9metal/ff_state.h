@@ -21,7 +21,10 @@ struct FFBuild {
 };
 
 // textureBound: which of the stages have a texture set. renderTargetAlpha: whether the colour target has alpha.
-void BuildFFKey(const DeviceState& state, const VertexFlags& vertex, unsigned textureBound, FFKey* key, FFBuild* build);
+// vertexHalf / pixelHalf: which halves of the key are filled (the other stage is a translated shader, which reads no key).
+void BuildFFKey(const DeviceState& state, const VertexFlags& vertex, unsigned textureBound, FFKey* key, FFBuild* build,
+                bool vertexHalf = true, bool pixelHalf = true);
+// The vertex blend matrices are only computed when the state asks for vertex blending.
 void BuildFFConstants(const DeviceState& state, const VertexFlags& vertex, FFConstants* constants);
 
 uint64_t HashKey(const FFKey& key, bool vertexSide);

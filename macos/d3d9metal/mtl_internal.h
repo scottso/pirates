@@ -7,6 +7,8 @@
 
 #include <SDL3/SDL.h>
 
+#include <pthread.h>
+
 #include <atomic>
 #include <memory>
 #include <string>
@@ -81,6 +83,9 @@ public:
     void Retire(id object);
     // Commits the frame's command buffers and hands the retire list to the completion handler.
     void Commit();
+    // The Present's own command buffer (the back buffer onto the drawable), committed after the frame's, once the drawable
+    // is there: commits it, and makes it what WaitIdle waits for. `index` is the frame it presents.
+    void CommitPresent(id<MTLCommandBuffer> commands, uint64_t index);
     // Commits and waits for everything submitted so far.
     void WaitIdle();
     uint64_t Index() const { return m_index; }
@@ -109,7 +114,8 @@ private:
 };
 
 // Bump allocation from per-frame slots of shared buffers: DrawPrimitiveUP data, texture staging. A slot is reset when
-// its frame starts (the frame three before it has finished by then); chunks are kept for the device's life.
+// its frame starts (the frame three before it has finished by then). A slot keeps the chunks its frames use; the ones past
+// those are freed when they have gone unused for kIdleResets resets (one texture-heavy frame does not pin its volume).
 class UploadRing {
 public:
     // A pointer to `size` bytes in *buffer at *offset (aligned), valid until the frame is done with it.
@@ -123,7 +129,9 @@ private:
     struct Slot {
         std::vector<Chunk> chunks;
         size_t chunk = 0, cursor = 0;
+        unsigned idle = 0;  // resets in a row that left chunks beyond the ones used unused
     };
+    static constexpr unsigned kIdleResets = 60;
     Slot m_slots[kFramesInFlight];
     uint64_t m_frame = kNoFrame;
 };
@@ -158,6 +166,11 @@ struct Device {
         id<MTLFunction> function;
     };
     std::unordered_map<uint64_t, FunctionEntry> vertexFunctions, fragmentFunctions;
+    PsoKey lastPsoKey = {};          // GetPipeline's last hit (nil: none)
+    id<MTLRenderPipelineState> lastPso = nil;
+    // The sampler state of each stage as of its last draw (GetSampler's memo).
+    SamplerDesc lastSamplerDesc[8] = {};
+    id<MTLSamplerState> lastSampler[8] = {};
     id<MTLRenderPipelineState> presentPipeline = nil;
     id<MTLSamplerState> presentLinear = nil;
     id<MTLSamplerState> presentNearest = nil;
@@ -175,11 +188,22 @@ struct Device {
     size_t bufferPoolBytes = 0;
     Stats stats = {};
     uint64_t presented = 0;
+    // The autorelease pool of the frame being recorded (objc_autoreleasePoolPush's token) and the thread that pushed it:
+    // nothing else drains a pool on the game thread, so the command buffers, encoders and drawables of every frame
+    // would pile up in the thread's root pool. Cycled by Present; see PoolCycle.
+    void* pool = nullptr;
+    pthread_t poolThread = {};
     bool stripScan = false;
 };
 
 // frame.mm / backend.mm
 void EndEncoder(Device* d);
+// Autorelease pool of the frame (the game thread calls everything between two Presents): PoolCycle drains it and opens the
+// next. The strong ivars (encoder, command buffers, upload ring) keep their objects across the drain. A pool can only be
+// popped on the thread that pushed it: another thread's call leaves it alone.
+void PoolPush(Device* d);
+void PoolCycle(Device* d);
+void PoolPop(Device* d);
 bool CreateBackBuffer(Device* d, int width, int height, unsigned samples);
 
 // draw.mm

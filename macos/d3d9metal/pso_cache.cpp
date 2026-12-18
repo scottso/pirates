@@ -13,14 +13,33 @@ uint64_t HashBytes(const void* data, size_t size) {
     return hash;
 }
 
+uint64_t HashWords(const void* data, size_t size) {
+    uint64_t hash = 0x9e3779b97f4a7c15ull ^ size;
+    const uint8_t* bytes = (const uint8_t*)data;
+    size_t i = 0;
+    for (; i + 8 <= size; i += 8) {
+        uint64_t word;
+        memcpy(&word, bytes + i, 8);
+        hash = (hash ^ word) * 0xff51afd7ed558ccdull;
+        hash ^= hash >> 32;
+    }
+    if (i < size) {
+        uint64_t word = 0;
+        memcpy(&word, bytes + i, size - i);
+        hash = (hash ^ word) * 0xff51afd7ed558ccdull;
+        hash ^= hash >> 32;
+    }
+    return hash * 0xc4ceb9fe1a85ec53ull ^ (hash >> 29);
+}
+
 size_t PsoKeyHash::operator()(const PsoKey& key) const {
-    return (size_t)HashBytes(&key, sizeof(key));
+    return (size_t)HashWords(&key, sizeof(key));
 }
 size_t DepthStencilKeyHash::operator()(const DepthStencilKey& key) const {
-    return (size_t)HashBytes(&key, sizeof(key));
+    return (size_t)HashWords(&key, sizeof(key));
 }
 size_t SamplerKeyHash::operator()(const SamplerKey& key) const {
-    return (size_t)HashBytes(&key, sizeof(key));
+    return (size_t)HashWords(&key, sizeof(key));
 }
 
 bool A2CEnvEnabled() {
@@ -66,7 +85,7 @@ PsoKey MakePsoKey(const DrawCall& draw, bool targetHasAlpha, uint8_t colorFormat
     PsoKey key;
     memset(&key, 0, sizeof(key));
     // A translated stage is its shader's id (high bit set); the fixed-function stage the hash of its key words.
-    key.vsId = draw.vsId != 0 ? (draw.vsId | (1ull << 63)) : HashBytes(draw.key.vs, sizeof(draw.key.vs));
+    key.vsId = draw.vsId != 0 ? (draw.vsId | (1ull << 63)) : HashWords(draw.key.vs, sizeof(draw.key.vs));
     key.a2c = UsesAlphaToCoverage(draw, sampleCount) ? 1 : 0;
     key.ssaa = (uint8_t)SsaaSelector(sampleCount);
     if (draw.psId != 0) {
@@ -75,9 +94,9 @@ PsoKey MakePsoKey(const DrawCall& draw, bool targetHasAlpha, uint8_t colorFormat
         uint32_t words[FF_PS_WORDS];
         memcpy(words, draw.key.ps, sizeof(words));
         words[0] |= kFfA2CBit;
-        key.psId = HashBytes(words, sizeof(words));
+        key.psId = HashWords(words, sizeof(words));
     } else {
-        key.psId = HashBytes(draw.key.ps, sizeof(draw.key.ps));
+        key.psId = HashWords(draw.key.ps, sizeof(draw.key.ps));
     }
     key.pixelSpec = draw.psId != 0 ? (uint16_t)draw.psSpec : 0;
     key.layoutHash = draw.layout.hash;
