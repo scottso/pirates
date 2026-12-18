@@ -27,8 +27,11 @@
 # included; in-upstream (already in BASE, so not an extra any more). A merged PR whose commits are not in BASE yet stays
 # `included` (state merged). A branch listed without a PR number counts as in upstream only when BASE contains its commit.
 # new.tsv (the notes' "New since" list): "unknown" when there is no release commit to count from, else "range <release commit>" and then
-# "pr<TAB><number><TAB><sha><TAB><title>" per upstream PR merged and "commit<TAB><sha><TAB>-<TAB><subject>" per direct commit on upstream
-# main's first-parent history in <release>..BASE (oldest first). From git only, never an error.
+# "pr<TAB><number><TAB><sha><TAB><title><TAB><player note>" per upstream PR merged and "commit<TAB><sha><TAB>-<TAB><subject>" per direct commit on upstream
+# main's first-parent history in <release>..BASE (oldest first). The player note is the text of the first line of the PR's body that
+# starts with "Player note:" (any case; may sit in a list item or bold), or empty. The body is untrusted: it is only read as data here,
+# reduced to one line of plain text of at most 300 characters (control characters, markdown emphasis, code ticks and link targets removed).
+# notes.sh picks the bullet's text: macos/extras/player-notes.txt first, then this note, then the title. Never an error.
 # Every failure, including network errors, is an error (exit 1). With GITHUB_OUTPUT set, "label=" and "base=" go there.
 set -euo pipefail
 
@@ -106,6 +109,15 @@ fi
 
 # What upstream changed since the release: the first-parent history of upstream main in RELC..BASE. A merge commit "Merge pull request #N
 # from ..." has the PR title as the first line of its body; any other commit is listed by its subject. Failures here never fail the plan.
+# player_note <pr>: the "Player note:" line of the PR's body, as one clean line (empty when there is none or the PR cannot be read).
+player_note() {
+  gh api "repos/$UPSTREAM/pulls/$1" --jq '.body // ""' </dev/null 2>/dev/null | tr -d '\r' | awk '
+    { l = tolower($0)
+      if (match(l, /^[ \t>*+-]*([0-9]+[.)])?[ \t]*[*_]*player note[*_]*[ \t]*:[*_]*[ \t]*/)) { print substr($0, RLENGTH + 1); exit } }' |
+    sed -e 's/\[\([^]]*\)\]([^)]*)/\1/g' -e 's/[*`]//g' -e 's/<[^>]*>//g' |
+    tr '\t' ' ' | tr -d '[:cntrl:][]@' | sed -e 's/  */ /g' -e 's/^ //' -e 's/ $//' | cut -c1-300 || true
+}
+
 if [ -z "$RELC" ]; then
   echo unknown > "$REPORT/new.tsv"
 else
@@ -115,7 +127,7 @@ else
       subj=$(git show -s --format=%s "$c" | tr '\t' ' ')
       if [[ "$subj" =~ ^Merge\ pull\ request\ \#([0-9]+)\  ]]; then
         title=$(git show -s --format=%b "$c" | tr '\t' ' ' | sed -e '/^[[:space:]]*$/d' -e 's/^ *//' -e 's/ *$//' | head -1)
-        printf 'pr\t%s\t%s\t%s\n' "${BASH_REMATCH[1]}" "$c" "${title:-$subj}"
+        printf 'pr\t%s\t%s\t%s\t%s\n' "${BASH_REMATCH[1]}" "$c" "${title:-$subj}" "$(player_note "${BASH_REMATCH[1]}")"
       else
         printf 'commit\t%s\t-\t%s\n' "$c" "$subj"
       fi

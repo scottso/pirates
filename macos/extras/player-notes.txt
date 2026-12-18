@@ -1,0 +1,10 @@
+# Player-friendly text for the "New since" bullets of the extras release notes (notes.sh).
+# One line per upstream change: "#<PR number> <text>" or, for a commit pushed without a PR, "<first 7 characters of the sha> <text>".
+# This file wins over a "Player note:" line in the PR body, which wins over the PR title.
+# Wording: say what it does for the player; a fix reads as a fix; start with "macOS: " or "Linux: " when only that system is affected;
+# no internal names (libd3d9metal, D3DX, SDL, engine change N). The workflow warns when a bullet had to use the raw title.
+#37 macOS: the download now comes with the Mac readme (it had the Windows one)
+#38 macOS: new Supersampling 2x/4x choices under Antialiasing in Video Settings, for smoother edges on rigging, sails and flags
+#39 Sharper ocean water in the distance
+#40 macOS: fixes memory use that kept growing the longer you played, plus small graphics fixes
+#41 Linux: fixes the window growing on scaled Wayland desktops; shows a clear message instead of quitting silently when Vulkan or a CPU with AVX2 is missing; fixes problems with Turkish and Azeri language settings. Linux and macOS: the mouse wheel scrolls the right list and touchpads scroll smoothly, the mouse back/forward buttons work in the Pedia, and PrintScreen no longer crashes when it can't save

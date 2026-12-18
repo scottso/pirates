@@ -4,7 +4,7 @@
 # built), REPORT (dir with report.tsv, meta.tsv and label, from plan.sh), PLAIN_URL (the official release of VER), ZIP_NAME, ZIP_SHA, SIGN_LINE (one line on signing and
 # notarization), WORKFLOW_URL.
 # Optional, for the Linux and Windows .zip files when they were built and are attached: LINUX_NAME and LINUX_SHA, WINDOWS_NAME and
-# WINDOWS_SHA (each pair set or both unset). With neither pair the notes are those of a macOS-only release (the same text, without
+# WINDOWS_SHA (each pair set or both unset). PLAYER_NOTES (default: player-notes.txt next to this script): see "player_text" below. With neither pair the notes are those of a macOS-only release (the same text, without
 # the sections that name several files).
 set -euo pipefail
 : "${UPSTREAM:?}" "${PIRATES64:?}" "${FORK:?}" "${VER:?}" "${EXTRAS_TAG:?}" "${EXTRAS_SHA:?}" "${REPORT:?}" "${PLAIN_URL:?}" "${ZIP_NAME:?}" "${ZIP_SHA:?}" "${SIGN_LINE:?}"
@@ -67,15 +67,32 @@ if [ -n "$skipped" ]; then
   done <<<"$skipped"
   echo
 fi
+# player_text <key> <fallback title> <body note>: the words of a "New since" bullet. In order: the maintainer's line in player-notes.txt
+# ("#<PR> <text>" or "<sha7> <text>"; lines starting with "#" and a non-digit are comments), the PR body's "Player note:" (already one
+# clean line, from plan.sh), the raw title. The raw title gets a ::warning:: on stderr (notes go to stdout), so the maintainer can add a line.
+PLAYER_NOTES=${PLAYER_NOTES:-$(dirname "$0")/player-notes.txt}
+player_text() {
+  local t=""
+  if [ -f "$PLAYER_NOTES" ]; then
+    t=$(awk -v k="$1" '{ sub(/\r$/, ""); if ($0 ~ /^[ \t]*#[^0-9]/ || $0 ~ /^[ \t]*#?$/) next
+      if ($1 == k) { sub(/^[ \t]*[^ \t]+[ \t]*/, ""); print; exit } }' "$PLAYER_NOTES" | tr '\t' ' ' | tr -d '[:cntrl:]')
+  fi
+  if [ -z "$t" ]; then t=$(printf '%s' "$3" | tr '\t' ' ' | tr -d '[:cntrl:]'); fi
+  if [ -z "$t" ]; then
+    t=$2
+    echo "::warning::New since $VER: $1 has no player-friendly text (no line in macos/extras/player-notes.txt, no \"Player note:\" in the PR); the release notes use its raw title: $2" >&2
+  fi
+  printf '%s\n' "$t"
+}
 # What upstream changed since the release (new.tsv from plan.sh: one line per upstream PR merged or direct commit between the release and the built main)
 echo "New since $VER (upstream changes in this build):"
 echo
 if [ -s "$REPORT/new.tsv" ] && [ "$(head -1 "$REPORT/new.tsv" | cut -d' ' -f1)" = range ]; then
   nn=0
-  while IFS=$'\t' read -r kind a b title; do
+  while IFS=$'\t' read -r kind a b title pnote; do
     case "$kind" in
-      pr)     echo "- $title ([#$a](https://github.com/$UPSTREAM/pull/$a))"; nn=$((nn + 1));;
-      commit) echo "- $title ([\`${a:0:7}\`](https://github.com/$UPSTREAM/commit/$a))"; nn=$((nn + 1));;
+      pr)     echo "- $(player_text "#$a" "$title" "${pnote:-}") ([#$a](https://github.com/$UPSTREAM/pull/$a))"; nn=$((nn + 1));;
+      commit) echo "- $(player_text "${a:0:7}" "$title" "") ([\`${a:0:7}\`](https://github.com/$UPSTREAM/commit/$a))"; nn=$((nn + 1));;
     esac
   done < "$REPORT/new.tsv"
   if [ "$nn" = 0 ]; then echo "Nothing new upstream since $VER."; fi
