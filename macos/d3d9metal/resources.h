@@ -147,6 +147,7 @@ protected:
     bool Matches(REFIID riid) const override;
 
 private:
+    bool m_anyDirty = false;         // some level may have a shadow to upload (Gpu() skips its loop when not)
     std::vector<LevelStore> m_levels;
     const FormatInfo* m_info = nullptr;
     D3DFORMAT m_format = D3DFMT_UNKNOWN;

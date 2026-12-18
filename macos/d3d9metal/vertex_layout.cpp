@@ -230,22 +230,23 @@ bool UsageOfAttr(unsigned attr, uint8_t* usage, uint8_t* index) {
 
 unsigned LayoutForShader(const D3DVERTEXELEMENT9* elements, const mtl::VertexLayout& fixedLayout,
                          const std::vector<Sm1Input>& inputs, mtl::VertexLayout* out) {
-    std::vector<UsageElement> have;
+    UsageElement have[128];  // (no allocation: this runs for every draw with a translated vertex shader)
+    unsigned haveCount = 0;
     if (elements != nullptr) {
         for (unsigned i = 0; i < 128 && elements[i].Stream != 0xff; i++) {
             VtxFmt format;
             unsigned components;
             if (ConvertType(elements[i].Type, &format, &components)) {
-                have.push_back({elements[i].Usage, elements[i].UsageIndex, (uint8_t)elements[i].Stream,
-                                (uint16_t)elements[i].Offset, format});
+                have[haveCount++] = {elements[i].Usage, elements[i].UsageIndex, (uint8_t)elements[i].Stream,
+                                     (uint16_t)elements[i].Offset, format};
             }
         }
     } else {
-        for (unsigned i = 0; i < fixedLayout.count; i++) {
+        for (unsigned i = 0; i < fixedLayout.count && haveCount < 128; i++) {
             const mtl::VertexElement& e = fixedLayout.elements[i];
             uint8_t usage, index;
             if (UsageOfAttr(e.attr, &usage, &index)) {
-                have.push_back({usage, index, e.stream, e.offset, e.format});
+                have[haveCount++] = {usage, index, e.stream, e.offset, e.format};
             }
         }
     }
@@ -253,7 +254,8 @@ unsigned LayoutForShader(const D3DVERTEXELEMENT9* elements, const mtl::VertexLay
     unsigned missing = 0;
     for (const Sm1Input& input : inputs) {
         const UsageElement* found = nullptr;
-        for (const UsageElement& e : have) {
+        for (unsigned h = 0; h < haveCount; h++) {
+            const UsageElement& e = have[h];
             if (e.usage == input.usage && e.usageIndex == input.usageIndex) {
                 found = &e;
             }

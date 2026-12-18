@@ -165,7 +165,9 @@ void FrameRing::Commit() {
       }
       if (times != nullptr) {
           std::lock_guard<std::mutex> guard(times->lock);
-          times->gpu[index] = {{uploads.GPUStartTime, uploads.GPUEndTime}, {finished.GPUStartTime, finished.GPUEndTime}};
+          auto& spans = times->gpu[index];  // (the Present's command buffer adds its own)
+          spans.push_back({uploads.GPUStartTime, uploads.GPUEndTime});
+          spans.push_back({finished.GPUStartTime, finished.GPUEndTime});
       }
       retired->clear();
       completed->store(index + 1);
@@ -182,6 +184,23 @@ void FrameRing::Commit() {
     }
 }
 
+void FrameRing::CommitPresent(id<MTLCommandBuffer> commands, uint64_t index) {
+    auto times = m_times;
+    if (times != nullptr) {
+        // The present pass is part of its frame's GPU time (the frame's own command buffers have recorded theirs by now:
+        // they complete before this one).
+        [commands addCompletedHandler:^(id<MTLCommandBuffer> finished) {
+          std::lock_guard<std::mutex> guard(times->lock);
+          times->gpu[index].push_back({finished.GPUStartTime, finished.GPUEndTime});
+        }];
+    }
+    [commands commit];
+    m_last = commands;
+    if (m_serial) {
+        [commands waitUntilCompleted];
+    }
+}
+
 void FrameRing::WaitIdle() {
     Commit();
     if (m_last != nil) {
@@ -194,6 +213,19 @@ void* UploadRing::Alloc(Device* d, size_t size, size_t align, id<MTLBuffer>* buf
     if (m_frame != d->frames.Index()) {
         m_frame = d->frames.Index();
         Slot& fresh = m_slots[m_frame % kFramesInFlight];
+        // The frame that last used this slot has completed on the GPU (Current() waited for its semaphore), so a chunk
+        // can be freed here. The first chunk always stays; the later ones go when the last kIdleResets resets did not
+        // reach them.
+        size_t used = std::max<size_t>(1, fresh.chunk + (fresh.cursor > 0 ? 1 : 0));
+        if (fresh.chunks.size() > used) {
+            if (++fresh.idle >= kIdleResets) {
+                Log("upload ring: %zu idle chunk(s) freed from slot %zu", fresh.chunks.size() - used, (size_t)(m_frame % kFramesInFlight));
+                fresh.chunks.resize(used);
+                fresh.idle = 0;
+            }
+        } else {
+            fresh.idle = 0;
+        }
         fresh.chunk = 0;
         fresh.cursor = 0;
     }

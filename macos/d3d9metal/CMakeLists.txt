@@ -27,8 +27,9 @@ set_target_properties(d3d9metal PROPERTIES
   LIBRARY_OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
   BUILD_RPATH "${SDL3_PREFIX}/lib")
 
-# d3d9metal.metallib beside the dylib: one .air per .metal file (no fast-math: the shaders' arithmetic is part of
-# matching Direct3D), then metallib. Debug and RelWithDebInfo keep line tables and the sources for the GPU debugger.
+# d3d9metal.metallib beside the dylib: one .air per .metal file (fast math is the Metal compiler's default and is left
+# on: -fno-fast-math measured 2026-12-18 changes a few hundred pixels per frame by rounding, no visible or frame-time
+# difference), then metallib. Debug and RelWithDebInfo keep line tables and the sources for the GPU debugger.
 set(METAL_SOURCES shaders/clear.metal shaders/present.metal shaders/blit.metal shaders/fixedfunc.metal)
 set(METAL_FLAGS -std=macos-metal2.4 -mmacosx-version-min=12.0)
 if(CMAKE_BUILD_TYPE MATCHES "^(Debug|RelWithDebInfo)$")

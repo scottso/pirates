@@ -59,7 +59,14 @@ struct DeviceState {
     // By Direct3D light index, which is sparse and unbounded: Gamebryo numbers its lights from a counter every light
     // it makes takes the next of, never reused, and it only calls SetLight again when a light changed (a light that is
     // switched off and on keeps its definition). Ordered, so the shader's light order is the same every run.
+    // Only lights that were defined (SetLight) or enabled are in it: LightEnable(FALSE) of an unknown index adds nothing.
     std::map<DWORD, LightEntry> lights;
+    // The indices of the enabled lights, ascending (the order the fixed-function shader gets them in): what a draw walks
+    // instead of every light the game ever defined. Kept by LightEnable and ApplyState; meaningless in a state block.
+    std::vector<DWORD> enabledLights;
+    // One above the highest light index touched since the device was reset (what the map's last key plus one used to be
+    // when LightEnable also added the lights it switched off): the range a state block's Apply switches lights off in.
+    size_t lightCeiling = 0;
     D3DVIEWPORT9 viewport;
     RECT scissor;
     float vertexConstants[kVertexConstants][4];

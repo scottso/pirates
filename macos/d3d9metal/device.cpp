@@ -576,6 +576,7 @@ HRESULT D3D9Device::SetLight(DWORD index, const D3DLIGHT9* light) {
     LightEntry& entry = m_state.lights[index];
     entry.light = *light;
     entry.defined = true;
+    m_state.lightCeiling = std::max<size_t>(m_state.lightCeiling, (size_t)index + 1);
     return D3D_OK;
 }
 
@@ -589,7 +590,15 @@ HRESULT D3D9Device::GetLight(DWORD index, D3DLIGHT9* light) {
 }
 
 HRESULT D3D9Device::LightEnable(DWORD index, BOOL enable) {
-    LightEntry& entry = m_state.lights[index];
+    m_state.lightCeiling = std::max<size_t>(m_state.lightCeiling, (size_t)index + 1);
+    auto found = m_state.lights.find(index);
+    if (found == m_state.lights.end()) {
+        if (enable == FALSE) {
+            return D3D_OK;  // a light that was never set is off already: nothing to record
+        }
+        found = m_state.lights.emplace(index, LightEntry{}).first;
+    }
+    LightEntry& entry = found->second;
     if (entry.enabled == (enable != FALSE)) {
         return D3D_OK;  // as DXVK: a light that is already so is left as it is (an undefined one stays undefined)
     }
@@ -602,6 +611,12 @@ HRESULT D3D9Device::LightEnable(DWORD index, BOOL enable) {
         entry.defined = true;
     }
     entry.enabled = enable != FALSE;
+    auto at = std::lower_bound(m_state.enabledLights.begin(), m_state.enabledLights.end(), index);
+    if (entry.enabled) {
+        m_state.enabledLights.insert(at, index);  // it was not enabled until now, so it is not in the list
+    } else if (at != m_state.enabledLights.end() && *at == index) {
+        m_state.enabledLights.erase(at);
+    }
     return D3D_OK;
 }
 
@@ -666,20 +681,35 @@ void D3D9Device::ApplyState(const DeviceState* from, bool lights, size_t lightCe
     DeviceState next = *from;
     // Lights as DXVK's D3D9StateBlock::Apply: SetLight for each light the block defines, then LightEnable for every
     // index below the block's ceiling (a light defined after the capture below it keeps its definition and is
-    // disabled; one above it is untouched). A PIXELSTATE block leaves the lights alone.
-    next.lights = m_state.lights;
+    // disabled; one above it is untouched). A PIXELSTATE block leaves the lights alone. Only the indices that have a
+    // light on the device or in the block can change, so those are the ones visited, not every index below the ceiling.
+    next.lights = std::move(m_state.lights);
+    next.enabledLights = std::move(m_state.enabledLights);
+    next.lightCeiling = m_state.lightCeiling;
     RetainStateObjects(&next);
     ReleaseStateObjects(&m_state);
-    m_state = next;
+    m_state = std::move(next);
     if (lights) {
         for (const auto& captured : from->lights) {
             if (captured.second.defined) {
                 SetLight(captured.first, &captured.second.light);
             }
         }
-        for (size_t index = 0; index < lightCeiling; index++) {
-            auto found = from->lights.find((DWORD)index);
-            LightEnable((DWORD)index, found != from->lights.end() && found->second.enabled);
+        // Lights the block has off (or does not have) are switched off, the ones it has on are switched on.
+        std::vector<DWORD> off;
+        for (DWORD index : m_state.enabledLights) {
+            auto found = from->lights.find(index);
+            if (index < lightCeiling && (found == from->lights.end() || !found->second.enabled)) {
+                off.push_back(index);
+            }
+        }
+        for (DWORD index : off) {
+            LightEnable(index, FALSE);
+        }
+        for (const auto& captured : from->lights) {
+            if (captured.second.enabled && captured.first < lightCeiling) {
+                LightEnable(captured.first, TRUE);
+            }
         }
     }
 }

@@ -93,6 +93,9 @@ id<MTLTexture> NewTexture(Device* d, const TextureDesc& desc) {
     descriptor.mipmapLevelCount = desc.levels;
     descriptor.storageMode = MTLStorageModePrivate;
     descriptor.usage = MTLTextureUsageShaderRead | (desc.renderTarget ? MTLTextureUsageRenderTarget : 0);
+    if (desc.renderTarget && desc.swizzle != Swizzle::None) {
+        descriptor.usage |= MTLTextureUsagePixelFormatView;  // the swizzled sample view (NewSampleView) needs it
+    }
     // A swizzle cannot be part of a render target's descriptor: those are sampled through a view (SampleView).
     if (desc.swizzle != Swizzle::None && !desc.renderTarget) {
         descriptor.swizzle = SwizzleOf(desc.swizzle);
@@ -104,14 +107,12 @@ id<MTLTexture> NewSampleView(id<MTLTexture> texture, const TextureDesc& desc) {
     if (!desc.renderTarget || desc.swizzle == Swizzle::None) {
         return nil;
     }
-    if (@available(macOS 13.0, *)) {
-        return [texture newTextureViewWithPixelFormat:texture.pixelFormat
-                                          textureType:MTLTextureType2D
-                                               levels:NSMakeRange(0, desc.levels)
-                                               slices:NSMakeRange(0, 1)
-                                              swizzle:SwizzleOf(desc.swizzle)];
-    }
-    return nil;
+    // Since macOS 10.15 (the deployment target is 12.0): no availability check.
+    return [texture newTextureViewWithPixelFormat:texture.pixelFormat
+                                      textureType:MTLTextureType2D
+                                           levels:NSMakeRange(0, desc.levels)
+                                           slices:NSMakeRange(0, 1)
+                                          swizzle:SwizzleOf(desc.swizzle)];
 }
 
 Texture* TextureCreate(Device* d, const TextureDesc& desc) {

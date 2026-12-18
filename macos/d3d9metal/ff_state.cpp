@@ -109,7 +109,7 @@ uint64_t HashKey(const FFKey& key, bool vertexSide) {
 }
 
 void BuildFFKey(const DeviceState& state, const VertexFlags& vertex, unsigned textureBound, FFKey* key,
-                FFBuild* build) {
+                FFBuild* build, bool vertexHalf, bool pixelHalf) {
     memset(key, 0, sizeof(*key));
     memset(build, 0, sizeof(*build));
     const DWORD* rs = state.renderStates;
@@ -136,63 +136,69 @@ void BuildFFKey(const DeviceState& state, const VertexFlags& vertex, unsigned te
     }
     build->activeStages = active;
 
-    // ---- vertex side
     const bool posT = vertex.positionT;
     const bool fogEnable = rs[D3DRS_FOGENABLE] != 0;
     const bool lighting = rs[D3DRS_LIGHTING] != 0 && !posT;
-    uint32_t flags = 0;
-    flags |= posT ? 1u : 0u;
-    flags |= vertex.hasColor0 ? 2u : 0u;
-    flags |= vertex.hasColor1 ? 4u : 0u;
-    if (fogEnable) {
-        flags |= 8u;
-        flags |= (uint32_t)(rs[D3DRS_FOGVERTEXMODE] & 3) << 4;
-        flags |= rs[D3DRS_RANGEFOGENABLE] ? 64u : 0u;
-        flags |= vertex.hasFog ? 128u : 0u;
-    }
-    if (lighting) {
-        // DXVK: with COLORVERTEX off every source is the material; a vertex colour the vertex lacks is the material too.
-        auto source = [&](DWORD chosen) -> uint32_t {
-            if (!rs[D3DRS_COLORVERTEX]) return 0;
-            if (chosen == D3DMCS_COLOR1 && vertex.hasColor0) return 1;
-            if (chosen == D3DMCS_COLOR2 && vertex.hasColor1) return 2;
-            return 0;
-        };
-        flags |= 256u;
-        flags |= rs[D3DRS_NORMALIZENORMALS] ? 512u : 0u;
-        flags |= rs[D3DRS_LOCALVIEWER] ? 1024u : 0u;
-        flags |= rs[D3DRS_SPECULARENABLE] ? 2048u : 0u;
-        flags |= source(rs[D3DRS_DIFFUSEMATERIALSOURCE]) << 12;
-        flags |= source(rs[D3DRS_AMBIENTMATERIALSOURCE]) << 14;
-        flags |= source(rs[D3DRS_SPECULARMATERIALSOURCE]) << 16;
-        flags |= source(rs[D3DRS_EMISSIVEMATERIALSOURCE]) << 18;
-    }
-    if (!posT) {
-        // Vertex blending (DXVK UpdateFixedFunctionVS): weights need a vertex that has them; D3DVBF_0WEIGHTS only works
-        // indexed.
-        DWORD blend = rs[D3DRS_VERTEXBLEND];
-        bool indexed = vertex.hasBlendIndices && rs[D3DRS_INDEXEDVERTEXBLENDENABLE] != 0;
-        if (blend == D3DVBF_TWEENING) {
-            build->tweenUnimplemented = true;
-        } else if (blend >= D3DVBF_1WEIGHTS && blend <= D3DVBF_3WEIGHTS && vertex.hasBlendWeight) {
-            flags |= 1u << 24;
-            flags |= (uint32_t)(blend & 3) << 25;
-            flags |= indexed ? (1u << 27) : 0u;
-        } else if (blend == D3DVBF_0WEIGHTS && indexed) {
-            flags |= 1u << 24;
-            flags |= 1u << 27;
-        }
-    }
-    key->vs[0] = flags;
-    for (unsigned i = 0; i < active; i++) {
-        DWORD index = state.stageStates[i][D3DTSS_TEXCOORDINDEX];
-        DWORD transform = state.stageStates[i][D3DTSS_TEXTURETRANSFORMFLAGS];
-        uint32_t tci = (index >> 16) & 7;
-        key->vs[1 + i] = (index & 7) | (tci << 3) | ((transform & 7) << 6) | ((transform & D3DTTFF_PROJECTED) ? 512u : 0u);
-    }
-    key->vs[9] = vertex.texcoordDeclMask;
 
-    // ---- pixel side
+    // ---- vertex side (left zero when a translated vertex shader takes its place)
+    if (vertexHalf) {
+        uint32_t flags = 0;
+        flags |= posT ? 1u : 0u;
+        flags |= vertex.hasColor0 ? 2u : 0u;
+        flags |= vertex.hasColor1 ? 4u : 0u;
+        if (fogEnable) {
+            flags |= 8u;
+            flags |= (uint32_t)(rs[D3DRS_FOGVERTEXMODE] & 3) << 4;
+            flags |= rs[D3DRS_RANGEFOGENABLE] ? 64u : 0u;
+            flags |= vertex.hasFog ? 128u : 0u;
+        }
+        if (lighting) {
+            // DXVK: with COLORVERTEX off every source is the material; a vertex colour the vertex lacks is the material too.
+            auto source = [&](DWORD chosen) -> uint32_t {
+                if (!rs[D3DRS_COLORVERTEX]) return 0;
+                if (chosen == D3DMCS_COLOR1 && vertex.hasColor0) return 1;
+                if (chosen == D3DMCS_COLOR2 && vertex.hasColor1) return 2;
+                return 0;
+            };
+            flags |= 256u;
+            flags |= rs[D3DRS_NORMALIZENORMALS] ? 512u : 0u;
+            flags |= rs[D3DRS_LOCALVIEWER] ? 1024u : 0u;
+            flags |= rs[D3DRS_SPECULARENABLE] ? 2048u : 0u;
+            flags |= source(rs[D3DRS_DIFFUSEMATERIALSOURCE]) << 12;
+            flags |= source(rs[D3DRS_AMBIENTMATERIALSOURCE]) << 14;
+            flags |= source(rs[D3DRS_SPECULARMATERIALSOURCE]) << 16;
+            flags |= source(rs[D3DRS_EMISSIVEMATERIALSOURCE]) << 18;
+        }
+        if (!posT) {
+            // Vertex blending (DXVK UpdateFixedFunctionVS): weights need a vertex that has them; D3DVBF_0WEIGHTS only works
+            // indexed.
+            DWORD blend = rs[D3DRS_VERTEXBLEND];
+            bool indexed = vertex.hasBlendIndices && rs[D3DRS_INDEXEDVERTEXBLENDENABLE] != 0;
+            if (blend == D3DVBF_TWEENING) {
+                build->tweenUnimplemented = true;
+            } else if (blend >= D3DVBF_1WEIGHTS && blend <= D3DVBF_3WEIGHTS && vertex.hasBlendWeight) {
+                flags |= 1u << 24;
+                flags |= (uint32_t)(blend & 3) << 25;
+                flags |= indexed ? (1u << 27) : 0u;
+            } else if (blend == D3DVBF_0WEIGHTS && indexed) {
+                flags |= 1u << 24;
+                flags |= 1u << 27;
+            }
+        }
+        key->vs[0] = flags;
+        for (unsigned i = 0; i < active; i++) {
+            DWORD index = state.stageStates[i][D3DTSS_TEXCOORDINDEX];
+            DWORD transform = state.stageStates[i][D3DTSS_TEXTURETRANSFORMFLAGS];
+            uint32_t tci = (index >> 16) & 7;
+            key->vs[1 + i] = (index & 7) | (tci << 3) | ((transform & 7) << 6) | ((transform & D3DTTFF_PROJECTED) ? 512u : 0u);
+        }
+        key->vs[9] = vertex.texcoordDeclMask;
+    }
+
+    // ---- pixel side (left zero when a translated pixel shader takes its place)
+    if (!pixelHalf) {
+        return;
+    }
     uint32_t psFlags = 0;
     psFlags |= rs[D3DRS_SPECULARENABLE] ? 1u : 0u;
     if (fogEnable) {
@@ -308,8 +314,12 @@ void BuildFFConstants(const DeviceState& state, const VertexFlags& vertex, FFCon
         c->materialEmissive = {{m.Emissive.r, m.Emissive.g, m.Emissive.b, m.Power}};
         Color(rs[D3DRS_AMBIENT], &c->globalAmbient);
         unsigned slot = 0;
-        for (const auto& lightAt : state.lights) {
-            const LightEntry& entry = lightAt.second;
+        for (DWORD index : state.enabledLights) {
+            auto lightAt = state.lights.find(index);
+            if (lightAt == state.lights.end()) {
+                continue;
+            }
+            const LightEntry& entry = lightAt->second;
             if (!entry.enabled || entry.light.Type < D3DLIGHT_POINT || entry.light.Type > D3DLIGHT_DIRECTIONAL) {
                 continue;
             }
@@ -338,8 +348,11 @@ void BuildFFConstants(const DeviceState& state, const VertexFlags& vertex, FFCon
         }
     }
     // Vertex blending: world matrix i times the view.
-    for (unsigned i = 0; i < FF_BLEND_MATRICES; i++) {
-        CopyMatrix(MultiplyMatrices(state.transforms[TransformSlot(D3DTS_WORLDMATRIX(i))], view), &c->blendWorldView[i]);
+    // (only read by the shader when the key has vertex blending, which needs this state; the rest stays zero)
+    if (!vertex.positionT && rs[D3DRS_VERTEXBLEND] != D3DVBF_DISABLE) {
+        for (unsigned i = 0; i < FF_BLEND_MATRICES; i++) {
+            CopyMatrix(MultiplyMatrices(state.transforms[TransformSlot(D3DTS_WORLDMATRIX(i))], view), &c->blendWorldView[i]);
+        }
     }
 }
 

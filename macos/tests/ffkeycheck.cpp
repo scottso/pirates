@@ -6,6 +6,7 @@
 #include <d3d9.h>
 
 #include <cmath>
+#include <algorithm>
 #include <cstdio>
 #include <cstring>
 #include <set>
@@ -70,6 +71,11 @@ static void Light(DeviceState* s, unsigned index, D3DLIGHTTYPE type, bool enable
     e.light.Phi = 1.0f;
     e.defined = true;
     e.enabled = enabled;
+    // The draw walks the enabled list (the device keeps it sorted).
+    auto at = std::lower_bound(s->enabledLights.begin(), s->enabledLights.end(), (DWORD)index);
+    bool listed = at != s->enabledLights.end() && *at == index;
+    if (enabled && !listed) s->enabledLights.insert(at, (DWORD)index);
+    if (!enabled && listed) s->enabledLights.erase(at);
 }
 
 struct Built {

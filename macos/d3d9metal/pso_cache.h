@@ -75,5 +75,7 @@ PsoKey MakePsoKey(const DrawCall& draw, bool targetHasAlpha, uint8_t colorFormat
 DepthStencilKey MakeDepthStencilKey(const DepthStencilState& state, uint8_t depthFormat);
 
 uint64_t HashBytes(const void* data, size_t size);
+// For the in-memory keys only (never stored: the shader source cache and the like keep HashBytes): eight bytes a step.
+uint64_t HashWords(const void* data, size_t size);
 
 }  // namespace d3d9metal::mtl
