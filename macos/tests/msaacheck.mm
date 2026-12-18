@@ -335,6 +335,87 @@ static void TestAlphaToCoverage(bool hard) {
     g_device->SetRenderState(D3DRS_ALPHATESTENABLE, FALSE);
 }
 
+
+// Texture LOD bias. A 128x128 texture with a distinct colour per mip (0 red, 1 green, 2 blue, ...) drawn on a 64x64 pixel
+// quad at LOD 1 exactly (two texels a pixel), trilinear. Without supersampling the pixel is the green mip. Supersampling
+// biases the LOD by -0.5 at 2x and -1 at 4x (upstream's DXVK samplerLodBias): 50 / 50 red and green at 2x, red at 4x.
+// Drawn once with the fixed-function pipeline and once with a ps_1_1 shader (tex t0; mov r0, t0), whose key bits differ.
+static IDirect3DTexture9* MakeMipTexture() {
+    IDirect3DTexture9* texture = nullptr;
+    if (FAILED(g_device->CreateTexture(128, 128, 0, 0, D3DFMT_A8R8G8B8, D3DPOOL_MANAGED, &texture, nullptr)) || texture == nullptr) {
+        return nullptr;
+    }
+    static const DWORD colors[] = {0xffff0000, 0xff00ff00, 0xff0000ff, 0xffffff00, 0xff00ffff, 0xffff00ff, 0xffffffff, 0xff808080};
+    for (UINT level = 0; level < texture->GetLevelCount() && level < 8; level++) {
+        D3DLOCKED_RECT locked;
+        D3DSURFACE_DESC desc;
+        texture->GetLevelDesc(level, &desc);
+        if (FAILED(texture->LockRect(level, &locked, nullptr, 0))) {
+            texture->Release();
+            return nullptr;
+        }
+        for (UINT y = 0; y < desc.Height; y++) {
+            for (UINT x = 0; x < desc.Width; x++) {
+                ((DWORD*)((BYTE*)locked.pBits + y * locked.Pitch))[x] = colors[level];
+            }
+        }
+        texture->UnlockRect(level);
+    }
+    return texture;
+}
+
+// samples: the pass's sample count (0: no supersampling, expect the green mip).
+static void TestLodBias(int samples) {
+    IDirect3DTexture9* texture = MakeMipTexture();
+    CHECK(texture != nullptr, "LOD bias: the mip texture");
+    if (texture == nullptr) return;
+    static const DWORD psCode[] = {0xFFFF0101, 0x00000042, 0xB00F0000, 0x00000001, 0x800F0000, 0xB0E40000, 0x0000FFFF};
+    IDirect3DPixelShader9* shader = nullptr;
+    HRESULT hr = g_device->CreatePixelShader(psCode, &shader);
+    CHECK(SUCCEEDED(hr) && shader != nullptr, "LOD bias: CreatePixelShader %08x", (unsigned)hr);
+    struct V {
+        float x, y, z, rhw, u, v;
+    };
+    const float e = (float)EDGE;
+    V quad[4] = {{0, 0, 0.5f, 1, 0, 0}, {e, 0, 0.5f, 1, 1, 0}, {0, e, 0.5f, 1, 0, 1}, {e, e, 0.5f, 1, 1, 1}};
+    g_device->SetTexture(0, texture);
+    g_device->SetSamplerState(0, D3DSAMP_MINFILTER, D3DTEXF_LINEAR);
+    g_device->SetSamplerState(0, D3DSAMP_MAGFILTER, D3DTEXF_LINEAR);
+    g_device->SetSamplerState(0, D3DSAMP_MIPFILTER, D3DTEXF_LINEAR);
+    g_device->SetSamplerState(0, D3DSAMP_ADDRESSU, D3DTADDRESS_CLAMP);
+    g_device->SetSamplerState(0, D3DSAMP_ADDRESSV, D3DTADDRESS_CLAMP);
+    g_device->SetRenderState(D3DRS_ALPHATESTENABLE, FALSE);
+    g_device->SetRenderState(D3DRS_ALPHABLENDENABLE, FALSE);
+    g_device->SetRenderState(D3DRS_ZENABLE, FALSE);
+    g_device->SetTextureStageState(0, D3DTSS_COLOROP, D3DTOP_SELECTARG1);
+    g_device->SetTextureStageState(0, D3DTSS_COLORARG1, D3DTA_TEXTURE);
+    g_device->SetTextureStageState(0, D3DTSS_ALPHAOP, D3DTOP_SELECTARG1);
+    g_device->SetTextureStageState(0, D3DTSS_ALPHAARG1, D3DTA_TEXTURE);
+    g_device->SetFVF(D3DFVF_XYZRHW | D3DFVF_TEX1);
+    // The expected red and green channels (0-255).
+    int wantRed = samples == 0 ? 0 : samples == 2 ? 128 : 255;
+    int wantGreen = samples == 0 ? 255 : samples == 2 ? 128 : 0;
+    static DWORD pixels[EDGE * EDGE];
+    for (int pass = 0; pass < 2; pass++) {
+        const char* label = pass == 0 ? "fixed-function" : "ps_1_1";
+        g_device->SetPixelShader(pass == 0 ? nullptr : shader);
+        g_device->BeginScene();
+        Clear(0x000000);
+        g_device->DrawPrimitiveUP(D3DPT_TRIANGLESTRIP, 2, quad, sizeof(V));
+        g_device->EndScene();
+        CHECK(ReadBackBuffer(pixels), "LOD bias %s: read back", label);
+        DWORD p = pixels[40 * EDGE + 20];
+        int red = (p >> 16) & 0xff, green = (p >> 8) & 0xff, blue = p & 0xff;
+        CHECK(std::abs(red - wantRed) <= 24 && std::abs(green - wantGreen) <= 24 && blue <= 24,
+              "LOD bias %s, %s: the sampled mip is r=%d g=%d b=%d (want r=%d g=%d)", label,
+              samples == 0 ? "no supersampling" : samples == 2 ? "2x" : "4x", red, green, blue, wantRed, wantGreen);
+    }
+    g_device->SetPixelShader(nullptr);
+    g_device->SetTexture(0, nullptr);
+    if (shader != nullptr) shader->Release();
+    texture->Release();
+}
+
 int main(int argc, char** argv) {
     if (!SDL_Init(SDL_INIT_VIDEO)) {
         std::printf("SDL_Init: %s\n", SDL_GetError());
@@ -356,7 +437,9 @@ int main(int argc, char** argv) {
     g_pp.EnableAutoDepthStencil = TRUE;
     g_pp.AutoDepthStencilFormat = D3DFMT_D24S8;
     g_pp.PresentationInterval = D3DPRESENT_INTERVAL_IMMEDIATE;
-    g_pp.MultiSampleType = D3DMULTISAMPLE_4_SAMPLES;
+    // --ssaa=2 / --ssaa=4: the supersampling run (the parent starts it with PIRATES_D3D9METAL_SSAA=1), at 2 or 4 samples.
+    int ssaa = argc > 1 && strncmp(argv[1], "--ssaa=", 7) == 0 ? atoi(argv[1] + 7) : 0;
+    g_pp.MultiSampleType = ssaa == 2 ? D3DMULTISAMPLE_2_SAMPLES : D3DMULTISAMPLE_4_SAMPLES;
     HRESULT hr = g_d3d->CreateDevice(0, D3DDEVTYPE_HAL, (HWND)window, D3DCREATE_HARDWARE_VERTEXPROCESSING, &g_pp, &g_device);
     if (FAILED(hr)) {
         std::printf("CreateDevice: %08x\n", (unsigned)hr);
@@ -365,6 +448,16 @@ int main(int argc, char** argv) {
     g_device->CreateOffscreenPlainSurface(EDGE, EDGE, D3DFMT_X8R8G8B8, D3DPOOL_SYSTEMMEM, &g_readback, nullptr);
 
     bool hard = argc > 1 && strcmp(argv[1], "--hard") == 0;
+    if (ssaa != 0) {
+        // Supersampling: no alpha-to-coverage, the alpha test discards per sample, so its cut is antialiased all the same
+        // (the A2C checks' expectation, with the cut staying put); the texture LOD is biased.
+        std::printf("supersampling %dx\n", ssaa);
+        TestAlphaToCoverage(false);
+        TestFlatAlpha();
+        TestLodBias(ssaa);
+        std::printf("%d checks, %d failures\n", g_checks, g_failures);
+        return g_failures == 0 ? 0 : 1;
+    }
     std::printf("caps\n");
     if (!hard) TestCaps();
     std::printf("4x device\n");
@@ -389,11 +482,19 @@ int main(int argc, char** argv) {
     TestMultisampledTarget();
     TestAlphaToCoverage(false);
     TestFlatAlpha();
+    TestLodBias(0);
     {
         std::printf("alpha test with PIRATES_D3D9METAL_A2C=0 (second process)\n");
         std::string command = std::string("PIRATES_D3D9METAL_A2C=0 '") + argv[0] + "' --hard";
         int status = std::system(command.c_str());
         CHECK(status == 0, "the --hard run failed: %d", status);
+    }
+
+    for (int n = 2; n <= 4; n += 2) {
+        std::printf("supersampling %dx (second process)\n", n);
+        std::string command = std::string("PIRATES_D3D9METAL_SSAA=1 '") + argv[0] + "' --ssaa=" + std::to_string(n);
+        int status = std::system(command.c_str());
+        CHECK(status == 0, "the --ssaa=%d run failed: %d", n, status);
     }
 
     std::printf("Reset to 1x\n");

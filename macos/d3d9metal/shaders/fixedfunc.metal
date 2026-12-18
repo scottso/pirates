@@ -466,9 +466,9 @@ static inline float4 stageOp(uint op, float4 dst, StageArgValues a, float4 curre
 
 
 #define STAGE_SAMPLE(i)                                                                                           \
-    case i: return t##i.sample(s##i, coord.xy, bias(c.lodBias[i / 4][i % 4]));
+    case i: return t##i.sample(s##i, coord.xy, bias(c.lodBias[i / 4][i % 4] + ssBias));
 
-static inline float4 sampleStage(int stage, float4 coord, bool projected, constant FFConstants& c,
+static inline float4 sampleStage(int stage, float4 coord, bool projected, constant FFConstants& c, float ssBias,
                                  texture2d<float> t0, sampler s0, texture2d<float> t1, sampler s1,
                                  texture2d<float> t2, sampler s2, texture2d<float> t3, sampler s3,
                                  texture2d<float> t4, sampler s4, texture2d<float> t5, sampler s5,
@@ -484,7 +484,7 @@ static inline float4 sampleStage(int stage, float4 coord, bool projected, consta
         STAGE_SAMPLE(4)
         STAGE_SAMPLE(5)
         STAGE_SAMPLE(6)
-        default: return t7.sample(s7, coord.xy, bias(c.lodBias[1][3]));
+        default: return t7.sample(s7, coord.xy, bias(c.lodBias[1][3] + ssBias));
     }
 }
 
@@ -501,7 +501,7 @@ static inline float4 sampleStage(int stage, float4 coord, bool projected, consta
             float4 prev = storeToTemp ? state.temp : state.current;                                               \
             float4 next = prev;                                                                                   \
             bool projected = bits(PS_FLAGS, 16 + i, 1) != 0;                                                      \
-            float4 textureVal = sampleStage(i, coordVec, projected, c, t0, s0, t1, s1, t2, s2, t3, s3, t4, s4,    \
+            float4 textureVal = sampleStage(i, coordVec, projected, c, ssBias, t0, s0, t1, s1, t2, s2, t3, s3, t4, s4,    \
                                             t5, s5, t6, s6, t7, s7);                                              \
             uint ca0 = bits(args, 0, 5), ca1 = bits(args, 5, 5), ca2 = bits(args, 10, 5);                        \
             uint aa0 = bits(args, 16, 5), aa1 = bits(args, 21, 5), aa2 = bits(args, 26, 5);                       \
@@ -561,14 +561,13 @@ static inline float3 pixelFog(float3 color, float vertexFogFactor, float4 positi
     return mix(c.fogColor.rgb, color, fogFactor);
 }
 
-fragment float4 ffFragment(FragmentIn in [[stage_in]], constant FFConstants& c [[buffer(18)]],
-                           texture2d<float> t0 [[texture(0)]], texture2d<float> t1 [[texture(1)]],
-                           texture2d<float> t2 [[texture(2)]], texture2d<float> t3 [[texture(3)]],
-                           texture2d<float> t4 [[texture(4)]], texture2d<float> t5 [[texture(5)]],
-                           texture2d<float> t6 [[texture(6)]], texture2d<float> t7 [[texture(7)]],
-                           sampler s0 [[sampler(0)]], sampler s1 [[sampler(1)]], sampler s2 [[sampler(2)]],
-                           sampler s3 [[sampler(3)]], sampler s4 [[sampler(4)]], sampler s5 [[sampler(5)]],
-                           sampler s6 [[sampler(6)]], sampler s7 [[sampler(7)]]) {
+// The fragment function's body, for ffFragment and for ffFragmentSS (supersampling, below); ssBias is added to every
+// texture sample's LOD bias (0 when not supersampling).
+static inline float4 ffFragmentBody(FragmentIn in, constant FFConstants& c, float ssBias,
+                                    texture2d<float> t0, texture2d<float> t1, texture2d<float> t2, texture2d<float> t3,
+                                    texture2d<float> t4, texture2d<float> t5, texture2d<float> t6, texture2d<float> t7,
+                                    sampler s0, sampler s1, sampler s2, sampler s3, sampler s4, sampler s5,
+                                    sampler s6, sampler s7) {
     StageState state;
     state.current = in.d0;
     state.temp = float4(0.0);
@@ -617,4 +616,59 @@ fragment float4 ffFragment(FragmentIn in [[stage_in]], constant FFConstants& c [
         }
     }
     return state.current;
+}
+
+fragment float4 ffFragment(FragmentIn in [[stage_in]], constant FFConstants& c [[buffer(18)]],
+                           texture2d<float> t0 [[texture(0)]], texture2d<float> t1 [[texture(1)]],
+                           texture2d<float> t2 [[texture(2)]], texture2d<float> t3 [[texture(3)]],
+                           texture2d<float> t4 [[texture(4)]], texture2d<float> t5 [[texture(5)]],
+                           texture2d<float> t6 [[texture(6)]], texture2d<float> t7 [[texture(7)]],
+                           sampler s0 [[sampler(0)]], sampler s1 [[sampler(1)]], sampler s2 [[sampler(2)]],
+                           sampler s3 [[sampler(3)]], sampler s4 [[sampler(4)]], sampler s5 [[sampler(5)]],
+                           sampler s6 [[sampler(6)]], sampler s7 [[sampler(7)]]) {
+    return ffFragmentBody(in, c, 0.0, t0, t1, t2, t3, t4, t5, t6, t7, s0, s1, s2, s3, s4, s5, s6, s7);
+}
+
+// Supersampling (PIRATES_D3D9METAL_SSAA, a multisampled pass only): the same shader run once per sample.
+// sample_perspective inputs make the fragment function per-sample (they interpolate at the sample, not the pixel centre). PS_FLAGS bits 14-15 select the LOD bias (SsaaBias in pso_cache.h: -0.5, -1, -1.5).
+struct FragmentInSS {
+    float4 position [[position]];
+    float4 d0 [[user(d0), sample_perspective]];
+    float4 d1 [[user(d1), sample_perspective]];
+    float4 t0 [[user(t0), sample_perspective]];
+    float4 t1 [[user(t1), sample_perspective]];
+    float4 t2 [[user(t2), sample_perspective]];
+    float4 t3 [[user(t3), sample_perspective]];
+    float4 t4 [[user(t4), sample_perspective]];
+    float4 t5 [[user(t5), sample_perspective]];
+    float4 t6 [[user(t6), sample_perspective]];
+    float4 t7 [[user(t7), sample_perspective]];
+    float fog [[user(fog), sample_perspective]];
+};
+
+fragment float4 ffFragmentSS(FragmentInSS ssIn [[stage_in]],
+                             constant FFConstants& c [[buffer(18)]],
+                             texture2d<float> t0 [[texture(0)]], texture2d<float> t1 [[texture(1)]],
+                             texture2d<float> t2 [[texture(2)]], texture2d<float> t3 [[texture(3)]],
+                             texture2d<float> t4 [[texture(4)]], texture2d<float> t5 [[texture(5)]],
+                             texture2d<float> t6 [[texture(6)]], texture2d<float> t7 [[texture(7)]],
+                             sampler s0 [[sampler(0)]], sampler s1 [[sampler(1)]], sampler s2 [[sampler(2)]],
+                             sampler s3 [[sampler(3)]], sampler s4 [[sampler(4)]], sampler s5 [[sampler(5)]],
+                             sampler s6 [[sampler(6)]], sampler s7 [[sampler(7)]]) {
+    FragmentIn in;
+    in.position = ssIn.position;
+    in.d0 = ssIn.d0;
+    in.d1 = ssIn.d1;
+    in.t0 = ssIn.t0;
+    in.t1 = ssIn.t1;
+    in.t2 = ssIn.t2;
+    in.t3 = ssIn.t3;
+    in.t4 = ssIn.t4;
+    in.t5 = ssIn.t5;
+    in.t6 = ssIn.t6;
+    in.t7 = ssIn.t7;
+    in.fog = ssIn.fog;
+    uint selector = bits(PS_FLAGS, 14, 2);
+    float ssBias = selector == 1u ? -0.5 : selector == 2u ? -1.0 : -1.5;
+    return ffFragmentBody(in, c, ssBias, t0, t1, t2, t3, t4, t5, t6, t7, s0, s1, s2, s3, s4, s5, s6, s7);
 }

@@ -171,6 +171,14 @@ Device* Create(void* sdlWindow, int width, int height, unsigned samples, unsigne
     d->dummySampler = GetSampler(d.get(), nearest);
     Log("Metal device \"%s\", back buffer %dx%d, %u sample%s", d->device.name.UTF8String, width, height, samples,
         samples == 1 ? "" : "s");
+    if (SsaaEnvEnabled()) {
+        uint32_t selector = SsaaSelector(samples);
+        if (selector != 0) {
+            Log("SSAA (PIRATES_D3D9METAL_SSAA): on, per-sample shading at %ux, texture LOD bias %.1f", samples, SsaaBias(selector));
+        } else {
+            Log("SSAA (PIRATES_D3D9METAL_SSAA): requested, but the back buffer is not multisampled: off");
+        }
+    }
     return d.release();
 }
 

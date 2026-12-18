@@ -17,7 +17,8 @@ struct PsoKey {
     uint16_t pixelSpec;                // Sm1PixelSpec, a translated pixel shader's (0 for fixed function)
     uint8_t sampleCount;               // rasterSampleCount of the pass (1: none)
     uint8_t a2c;                       // alpha-to-coverage: the shader has no alpha-test discard (see UsesAlphaToCoverage)
-    uint8_t pad[8];
+    uint8_t ssaa;                      // SsaaSelector of the pass (0: off): per-sample shading variant of the shaders
+    uint8_t pad[7];
     bool operator==(const PsoKey& other) const { return memcmp(this, &other, sizeof(*this)) == 0; }
 };
 static_assert(sizeof(PsoKey) == 48, "PsoKey: new fields come out of pad");
@@ -55,6 +56,20 @@ inline bool FfAlphaTestIsA2CFunc(uint32_t ps0) {
     return (ps0 & 2048u) != 0 && (compare == 4u || compare == 6u);
 }
 bool UsesAlphaToCoverage(const DrawCall& draw, uint32_t sampleCount);
+// Supersampling (PIRATES_D3D9METAL_SSAA=1): the fragment shaders of a multisampled pass run once per sample
+// (MSL sample_perspective inputs, which make the fragment function per-sample) and sample textures with a LOD bias that matches upstream's DXVK
+// setting (samplerLodBias -0.5 / -1 / -1.5 at 2x / 4x / 8x). The pass's selector: 0 off (variable unset, or a single
+// sample pass), 1 / 2 / 3 at 2x / 4x / 8x. Alpha-to-coverage is not used then: the alpha test discards per sample.
+// Fixed-function pixel key word 0: bit 13 = per-sample variant, bits 14-15 the selector; the translated shaders'
+// pixel spec: bit 17 and bits 18-19.
+constexpr uint32_t kFfSsaaShift = 13;
+constexpr uint32_t kSpecSsaaShift = 17;
+bool SsaaEnvEnabled();
+uint32_t SsaaSelector(uint32_t sampleCount);
+// Both put the per-sample flag at the shift and the selector in the two bits above it.
+inline uint32_t FfSsaaBits(uint32_t selector) { return selector != 0 ? (1u << kFfSsaaShift) | (selector << (kFfSsaaShift + 1)) : 0; }
+inline uint32_t SsaaSpecBits(uint32_t selector) { return selector != 0 ? (1u << kSpecSsaaShift) | (selector << (kSpecSsaaShift + 1)) : 0; }
+inline float SsaaBias(uint32_t selector) { return selector == 1 ? -0.5f : selector == 2 ? -1.0f : -1.5f; }
 PsoKey MakePsoKey(const DrawCall& draw, bool targetHasAlpha, uint8_t colorFormat, uint8_t depthFormat,
                   uint32_t sampleCount);
 DepthStencilKey MakeDepthStencilKey(const DepthStencilState& state, uint8_t depthFormat);

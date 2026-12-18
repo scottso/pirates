@@ -6,6 +6,8 @@
 // rename). The byte code itself is never stored. Metal's own shader cache covers the compile of the same source.
 #import "mtl_internal.h"
 
+#include "pso_cache.h"
+
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
@@ -49,6 +51,7 @@ const std::string& CacheDirectory() {
 uint64_t CacheKey(const uint32_t* tokens, size_t count, const Sm1Options& options) {
     uint64_t hash = HashBytes(tokens, count * sizeof(uint32_t));
     uint32_t extra[16] = {kCacheFormat, kSm1TranslatorVersion, kSm1LayoutVersion, options.clampPsConstants ? 1u : 0u};
+    extra[12] = options.ssaa ? 1u : 0u;
     for (unsigned i = 0; i < kSm1MaxStages; i++) {
         extra[4 + i] = (uint32_t)options.samplerType[i];
     }
@@ -210,6 +213,7 @@ bool WriteCache(uint64_t key, const Sm1Result& r) {
 bool ShaderCreate(Device* d, const uint32_t* tokens, size_t count, Sm1Result* result, Shader** shader,
                   std::string* error) {
     Sm1Options options;   // every sampler 2D: the game binds 2D textures only so far (cube and volume are not implemented; the game does not use them)
+    options.ssaa = SsaaEnvEnabled();   // PIRATES_D3D9METAL_SSAA: pixel shaders also get the per-sample variant (entry_ss)
     double begin = Now();
     uint64_t key = CacheKey(tokens, count, options);
     bool cached = !CacheDirectory().empty() && ReadCache(key, result);
@@ -235,7 +239,7 @@ bool ShaderCreate(Device* d, const uint32_t* tokens, size_t count, Sm1Result* re
         compile.fastMathEnabled = NO;   // the arithmetic is part of matching Direct3D
 #pragma clang diagnostic pop
         if (result->stage == Sm1Stage::Pixel) {
-            compile.preprocessorMacros = @{@"SM1_SPECIALISED" : @1};
+            compile.preprocessorMacros = options.ssaa ? @{@"SM1_SPECIALISED" : @1, @"SM1_SSAA" : @1} : @{@"SM1_SPECIALISED" : @1};
         }
         std::unique_ptr<Shader> made(new Shader());
         made->entry = result->entry;
@@ -294,10 +298,15 @@ id<MTLFunction> PixelFunction(Device* d, Shader* shader, uint32_t spec) {
     if (found != shader->specialised.end()) {
         return found->second;
     }
+    // Bit 17: the per-sample (supersampling) variant, a second entry point of the same library.
+    std::string entry = shader->entry;
+    if ((spec >> kSpecSsaaShift) & 1u) {
+        entry += "_ss";
+    }
     MTLFunctionConstantValues* values = [MTLFunctionConstantValues new];
     [values setConstantValue:&spec type:MTLDataTypeUInt atIndex:0];
     NSError* error = nil;
-    id<MTLFunction> function = [shader->library newFunctionWithName:[NSString stringWithUTF8String:shader->entry.c_str()]
+    id<MTLFunction> function = [shader->library newFunctionWithName:[NSString stringWithUTF8String:entry.c_str()]
                                                      constantValues:values
                                                               error:&error];
     if (function == nil) {

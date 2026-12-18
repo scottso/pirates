@@ -10,6 +10,10 @@
 #include <d3d9.h>
 #include <d3dx9.h>
 
+// The engine's own rules for the world anisotropy on the effect path (Gamebryo port, engine change 18): what the
+// engine runs on its render-state cache is run here on a device.
+#include <NiD3DWorldAnisotropy.h>
+
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -1002,6 +1006,144 @@ static void TestSyntheticEffectOnDevice(IDirect3DDevice9* device, IDirect3DTextu
     printf("  synthetic effect: states, samplers and shader constants arrive on the device\n");
 }
 
+// ---- e2. the ocean's samplers with the world anisotropy ----
+
+// The cache NiD3DWorldAnisotropy works on, on the device itself.
+class DeviceSamplerCache {
+public:
+    explicit DeviceSamplerCache(IDirect3DDevice9* device) : m_device(device) {}
+    unsigned int StageCount() { return 16; }
+    unsigned int Min(unsigned int stage) { return Sampler(stage, D3DSAMP_MINFILTER); }
+    unsigned int Mip(unsigned int stage) { return Sampler(stage, D3DSAMP_MIPFILTER); }
+    DWORD StageState(unsigned int stage, D3DTEXTURESTAGESTATETYPE type) {
+        DWORD value = 0;
+        m_device->GetTextureStageState(stage, type, &value);
+        return value;
+    }
+    IDirect3DBaseTexture9* Texture(unsigned int stage) {
+        IDirect3DBaseTexture9* texture = nullptr;
+        m_device->GetTexture(stage, &texture);
+        if (texture) texture->Release();  // the device still holds it
+        return texture;
+    }
+    void SetAnisotropic(unsigned int stage, unsigned int level) {
+        m_device->SetSamplerState(stage, D3DSAMP_MAXANISOTROPY, level);
+        m_device->SetSamplerState(stage, D3DSAMP_MINFILTER, D3DTEXF_ANISOTROPIC);
+    }
+    void SetLinear(unsigned int stage) { m_device->SetSamplerState(stage, D3DSAMP_MINFILTER, D3DTEXF_LINEAR); }
+    unsigned int Sampler(unsigned int stage, D3DSAMPLERSTATETYPE type) {
+        DWORD value = 0;
+        m_device->GetSamplerState(stage, type, &value);
+        return value;
+    }
+
+private:
+    IDirect3DDevice9* m_device;
+};
+
+// NiD3DXEffectStateManager's part: remembers the samplers the effect set MINFILTER LINEAR on.
+class LinearMinStateManager : public CountingStateManager {
+public:
+    explicit LinearMinStateManager(IDirect3DDevice9* device) : CountingStateManager(device), m_target(device) {}
+    unsigned int linearMin = 0;
+    HRESULT WINAPI SetSamplerState(DWORD sampler, D3DSAMPLERSTATETYPE type, DWORD value) override {
+        if (type == D3DSAMP_MINFILTER && sampler < 32) {
+            if (value == D3DTEXF_LINEAR) linearMin |= 1u << sampler;
+            else linearMin &= ~(1u << sampler);
+        }
+        return m_target->SetSamplerState(sampler, type, value);
+    }
+
+private:
+    IDirect3DDevice9* m_target;
+};
+
+// The ocean effect (stage 0 the wave bump map feeding texbem, 1 the reflection render target, 2 and 3 the water
+// colour map) through the engine's flow: the effect begins its pass, the world scope's level is applied to the
+// stages it set LINEAR on, the draw would follow, the scope ends and the stages go back.
+static void TestOceanAnisotropy(IDirect3DDevice9* device, const fs::path& file) {
+    ID3DXEffect* effect = nullptr;
+    ID3DXBuffer* errors = nullptr;
+    HRESULT hr = D3DXCreateEffectFromFileA(device, WindowsPath(file).c_str(), nullptr, nullptr, 0, nullptr, &effect, &errors);
+    CHECK(SUCCEEDED(hr) && effect, "ocean anisotropy: D3DXCreateEffectFromFileA hr %#x:\n%s", (unsigned)hr, BufferText(errors).c_str());
+    if (errors) errors->Release();
+    if (!effect) return;
+
+    IDirect3DTexture9 *bump = nullptr, *reflection = nullptr, *water = nullptr, *flat = nullptr;
+    CHECK(SUCCEEDED(device->CreateTexture(256, 256, 0, 0, D3DFMT_A8R8G8B8, D3DPOOL_MANAGED, &bump, nullptr)) && bump && bump->GetLevelCount() == 9,
+          "ocean anisotropy: bump map");
+    CHECK(SUCCEEDED(device->CreateTexture(512, 512, 1, D3DUSAGE_RENDERTARGET, D3DFMT_X8R8G8B8, D3DPOOL_DEFAULT, &reflection, nullptr)) && reflection,
+          "ocean anisotropy: reflection target");
+    CHECK(SUCCEEDED(device->CreateTexture(256, 256, 0, 0, D3DFMT_A8R8G8B8, D3DPOOL_MANAGED, &water, nullptr)) && water, "ocean anisotropy: water map");
+    CHECK(SUCCEEDED(device->CreateTexture(64, 64, 1, 0, D3DFMT_A8R8G8B8, D3DPOOL_MANAGED, &flat, nullptr)) && flat, "ocean anisotropy: one-level map");
+    if (bump && reflection && water) {
+        effect->SetTexture("WaveDUDV", bump);
+        effect->SetTexture("ReflectionMap", reflection);
+        effect->SetTexture("Water", water);
+        effect->SetFloat("fBumpOffset", 0.0625f);
+        D3DXMATRIX identity;
+        D3DXMatrixIdentity(&identity);
+        effect->SetMatrix("mtxWorldViewProj", &identity);
+        effect->SetTechnique(effect->GetTechnique(0));
+
+        // Covers the header rules only: the scope gating and the restore in the engine glue are covered by the headless checks.
+        struct Case { const char* name; unsigned int level; unsigned int expectedMin[4]; };
+        const Case cases[] = {
+            {"16x in the scope", 16, {D3DTEXF_LINEAR, D3DTEXF_LINEAR, D3DTEXF_ANISOTROPIC, D3DTEXF_ANISOTROPIC}},
+            {"4x in the scope", 4, {D3DTEXF_LINEAR, D3DTEXF_LINEAR, D3DTEXF_ANISOTROPIC, D3DTEXF_ANISOTROPIC}},
+            {"bilinear / trilinear (level 0)", 0, {D3DTEXF_LINEAR, D3DTEXF_LINEAR, D3DTEXF_LINEAR, D3DTEXF_LINEAR}},
+        };
+        for (const Case& c : cases) {
+            LinearMinStateManager manager(device);
+            DeviceSamplerCache cache(device);
+            effect->SetStateManager(&manager);
+            UINT passes = 0;
+            CHECK(SUCCEEDED(effect->Begin(&passes, 0)) && passes == 1, "ocean anisotropy (%s): Begin", c.name);
+            manager.linearMin = 0;
+            CHECK(SUCCEEDED(effect->BeginPass(0)) && SUCCEEDED(effect->CommitChanges()), "ocean anisotropy (%s): BeginPass", c.name);
+            CHECK(manager.linearMin == 0xf, "ocean anisotropy (%s): the effect set LINEAR on samplers %#x, expected 0xf", c.name, manager.linearMin);
+            unsigned int upgraded = NiD3DWorldAnisotropy::UpgradeEffectStages(cache, c.level, manager.linearMin);
+            for (unsigned int stage = 0; stage < 4; ++stage) {
+                CHECK(cache.Min(stage) == c.expectedMin[stage], "ocean anisotropy (%s): sampler %u MINFILTER is %u, expected %u", c.name, stage,
+                      cache.Min(stage), c.expectedMin[stage]);
+                if (c.expectedMin[stage] == D3DTEXF_ANISOTROPIC)
+                    CHECK(cache.Sampler(stage, D3DSAMP_MAXANISOTROPY) == c.level, "ocean anisotropy (%s): sampler %u MAXANISOTROPY %u", c.name, stage,
+                          cache.Sampler(stage, D3DSAMP_MAXANISOTROPY));
+                CHECK(cache.Sampler(stage, D3DSAMP_MAGFILTER) == D3DTEXF_LINEAR, "ocean anisotropy (%s): sampler %u MAGFILTER", c.name, stage);
+            }
+            CHECK(upgraded == ((c.level >= 2) ? 0xcu : 0u), "ocean anisotropy (%s): upgraded %#x", c.name, upgraded);
+            effect->EndPass();
+            effect->End();
+            // The scope ends: LINEAR back on what was changed.
+            NiD3DWorldAnisotropy::RestoreStages(cache, upgraded);
+            for (unsigned int stage = 0; stage < 4; ++stage)
+                CHECK(cache.Min(stage) == D3DTEXF_LINEAR, "ocean anisotropy (%s): sampler %u MINFILTER %u after the scope", c.name, stage, cache.Min(stage));
+            effect->SetStateManager(nullptr);
+        }
+
+        // The rules alone: what is a mipmapped source texture, and what feeds a bump read.
+        CHECK(NiD3DWorldAnisotropy::IsMippedSourceTexture(bump) && NiD3DWorldAnisotropy::IsMippedSourceTexture(water), "ocean anisotropy: mipmapped textures");
+        CHECK(!NiD3DWorldAnisotropy::IsMippedSourceTexture(reflection) && !NiD3DWorldAnisotropy::IsMippedSourceTexture(flat) &&
+                  !NiD3DWorldAnisotropy::IsMippedSourceTexture(nullptr),
+              "ocean anisotropy: render targets, one-level textures and nothing are not");
+        DeviceSamplerCache cache(device);
+        device->SetTextureStageState(5, D3DTSS_COLOROP, D3DTOP_BUMPENVMAP);
+        CHECK(NiD3DWorldAnisotropy::FeedsDependentRead(cache, 4) && !NiD3DWorldAnisotropy::FeedsDependentRead(cache, 5),
+              "ocean anisotropy: the stage before BUMPENVMAP feeds a read, the stage itself does not");
+        device->SetTextureStageState(5, D3DTSS_COLOROP, D3DTOP_DISABLE);
+        CHECK(!NiD3DWorldAnisotropy::FeedsDependentRead(cache, 4), "ocean anisotropy: no bump");
+    }
+    for (int i = 0; i < 4; ++i) device->SetTexture(i, nullptr);
+    device->SetVertexShader(nullptr);
+    device->SetPixelShader(nullptr);
+    if (bump) bump->Release();
+    if (reflection) reflection->Release();
+    if (water) water->Release();
+    if (flat) flat->Release();
+    effect->Release();
+    printf("  ocean effect: the bump map and the reflection stay LINEAR, the colour map's samplers follow the level, LINEAR after the scope\n");
+}
+
 static void TestTexturesOnDevice(IDirect3DDevice9* device) {
     // A DDS of the game's: the texture has the file's format and its first level holds the file's bytes.
     std::vector<fs::path> files = FindFiles(g_gameRoot + "/custom", {".dds"});
@@ -1233,8 +1375,10 @@ static bool TestWithDevice() {
     CHECK(SUCCEEDED(D3DXCreateTexture(device, 16, 16, 1, 0, D3DFMT_A8R8G8B8, D3DPOOL_MANAGED, &texture)) && texture,
           "D3DXCreateTexture");
 
-    for (const fs::path& file : FindFiles(fs::path(PiratesUnixPath("Assets\\Shaders\\FX")), {".fx"}))
+    for (const fs::path& file : FindFiles(fs::path(PiratesUnixPath("Assets\\Shaders\\FX")), {".fx"})) {
         TestEffectOnDevice(device, file, texture);
+        if (file.filename() == "OceanWaterEMBM_ps11.fx") TestOceanAnisotropy(device, file);
+    }
 
     TestSyntheticEffectOnDevice(device, texture);
     TestTexturesOnDevice(device);
