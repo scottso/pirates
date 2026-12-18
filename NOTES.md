@@ -4943,6 +4943,7 @@ multisampling, which the AA work, pirates64 #3, will meet first); the `/seed=` h
 - Anisotropic filtering on the ocean D3DX effect's samplers (`NiD3DXEffectStateManager::SetSamplerState`) makes a dark
   speckle at low camera angles on Metal. The cause is the `WavesDUDV` bump sampler (sampler 0); leaving it out gives
   no visible gain from the rest, so the experiment was dropped.
+  Corrected 2026-12-17: the "no visible gain" held for the reflection target only; on the colour map (samplers 2 and 3) it does gain (see the 2026-12-17 entry below).
 
 ## 2026-12-13: Profiler constructor read an unset m_enabled
 
@@ -5044,7 +5045,12 @@ Report: the Linux build segfaults loading a mod that ships its own FPK; `NiStrea
   is not lockable, so `TakeScreenShot` (the screenshot key, "SHOT") and the headless shots resolve it first.
 - **Supersampling**: DXVK's `d3d9.forceSampleRateShading` through DXVK_CONFIG, set before Direct3D is made, so from the
   next start; `d3d9.samplerLodBias` -0.5 / -1 / -1.5 with it, since derivatives stay per pixel. Chosen over a bigger
-  render target: staggered samples, the HUD needs nothing. Not on the Mac (no DXVK) nor Win32.
+  render target: staggered samples, the HUD needs nothing. Not on Win32. The Mac has no DXVK: it has its own, next.
+- **Mac supersampling (Mac port)**: libd3d9metal's `PIRATES_D3D9METAL_SSAA=1` (per-sample fragment shading in the
+  multisampled pass, LOD bias -0.5 / -1 / -1.5 at 2x / 4x / 8x, alpha to coverage off). `ApplySupersampling` sets it
+  before the renderer is made unless the player already set it. The row offers Supersampling 2x and 4x (the GPU has no 8x,
+  `IsAntialiasingSupported`; `CreateRenderer` lowers a Config.ini's 8 to what the device has, on the Mac only). 2x to 4x applies live (the
+  selector is worked out on each Reset), only supersampling on or off needs a start. Costs about 1.9 ms a frame at 1440p, 4x, on an M4 Max (MSAA 4x 1.1 ms).
 - **Tried and dropped**: alpha to coverage (ATOC) for alpha-tested unblended draws: no difference seen on foliage or
   rigging.
 - The Mac's `PIRATES_D3D9METAL_MSAA=4` at start-up is gone (linux/winshim/main.cpp), so the setting rules there too.
@@ -5071,3 +5077,40 @@ Report: the Linux build segfaults loading a mod that ships its own FPK; `NiStrea
   reached over open water, on the first land towards the town. Within 1000 med of the town it walks straight in
   (MapCells), which brings up the approach menu with the attack. Run headless: landing at all three, the walk back
   aboard and an attack at Santa Catalina up to the troop placement.
+
+## 2026-12-17: anisotropic filtering on the ocean's colour map (engine change 18, effect path)
+
+Corrects the 2026-12-12 note ("no visible gain from the rest", engine_changes.md 18 and macos_port.md "Tried and dropped"):
+that was measured with the bump map included and the speckle in the way. With stage 0 (the wave bump map) left out and
+the reflection target left out, ANISOTROPIC on the water colour map (stages 2 and 3 of `OceanWaterEMBM_ps11.fx`, 256 x 256,
+9 levels) finishes the ripple detail on the mid and far sea. The user chose this variant ("xc") out of five (bump only, bump
++ colour, colour only, colour + reflection, all).
+- Rule (NiD3DWorldAnisotropy.h, called from `NiD3DXEffectShader` after BeginPass + CommitChanges with the samplers the effect
+  set MINFILTER LINEAR on, `NiD3DXEffectStateManager::m_uiLinearMinStages`): MIPFILTER not NONE, a bound 2D texture with
+  more than one level that is not a render target / depth stencil / dynamic, and the next stage has no BUMPENVMAT00..11 and
+  no BUMPENVMAP(LUMINANCE) COLOROP. The last test is what leaves the bump map out; it reads the effect's own stage states,
+  so it needs no file, stage number or texture name. The reflection target is a one-level render target. Limits: it assumes the bump source is the
+  stage right before (true of all three shipped effects), and it reads the cache, which can hold the ocean's BUMPENVMAT after a sea draw, so the dance
+  effect's stage 0 may be left out depending on history (only ever excludes more; the dance scene was byte-identical before/after).
+- Check (Mac, `PIRATES_AFX_LOG`-style temporary log of the sampler state per draw, not kept): ocean pixel shader d4ad6e24...:
+  stage 0 min 2 (LINEAR), stage 1 min 2, stages 2 and 3 min 3 (ANISOTROPIC) with MAXANISOTROPY 16; the same pixel shader never
+  has ANISOTROPIC on 0 or 1. The pass sets LINEAR again every time, so nothing leaks into the next draw.
+- Headless, seed 1, same scene before (origin/main) and after, TextureFiltering 16, MSAA 4x. Most runs repeat byte-identically, but shots with islands or other ships in view (seamap a0/a1, sea v0) vary by a few hundred pixels (up to 99 levels, at the shipwreck rocks) between runs of the same build, origin/main included: the few pixels over 24 levels below are that noise, not the filtering.
+  Sea at 1280x720 (four views, the low ship camera among them, "Change View"): 62 to 82 % of pixels change, almost all by 1 to 8
+  levels; pixels changing by more than 24 levels: 0.000 % (v1..v3), 0.010 % in the first view (islands in it); darker by more than 24: 0.004 %
+  at most. 2560x1440: 40 to 55 % change, more than 24 levels 0.000 %. Ship battle (seed 1) 720p / 1440p: 38 to 83 % change, more than 24 levels 0.000 %.
+  Detail (mean absolute Laplacian of the upper 330 px band of a sea view): 1.6 / 1.9 before, 3.3 / 4.0 after at 720p (x2.1); 1.8 / 2.0 -> 3.7 / 4.1
+  at 1440p (x2.05); the ship battle's band (ship and far sea) 4.3 / 4.5 -> 4.5 / 4.6 (x1.03) at 720p and x1.1 at 1440p. No dark speckle in any crop.
+  Eight shots 100 ms apart: mean frame-to-frame change of the lower sea 2.51 -> 3.13 (720p sea, x1.25, detail x2.1), 3.19 -> 3.38 (1440p, x1.06),
+  ship battle 2.69 -> 2.94 (x1.09) and 3.10 -> 3.31 (x1.07); with supersampling 1440p sea 3.28 -> 3.27 and ship 3.07 -> 3.12: the extra change per frame is
+  the finer ripples moving, less than the detail gained.
+  With TextureFiltering 1 (trilinear): byte-identical to before in every sea and ship shot (one first shot differs in 0.03 % of the pixels, a sea creature's frame).
+  Supersampling (PIRATES_D3D9METAL_SSAA=1, Antialiasing 4) at 1440p: more than 24 levels 0.000 %, 21 to 30 % of pixels change by a little.
+  HUD and text: the front-end menus (21 shots), the town and shipwright cards (4) and the pause menu's pages F1 to F8 are byte-identical before and after.
+  The sea behind the translucent sea HUD changes with the sea, as it should.
+- Cost (PIRATES_D3D9METAL_FRAMETIME, 1440p, M4 Max, the sea / ship windows): GPU median 1.22 -> 1.19 ms and p95 2.90 -> 2.64 (sea), 1.26 -> 1.29 and 1.71 -> 2.01 (ship);
+  with supersampling 2.63 -> 2.77 (sea) and 1.97 -> 2.03 (ship). Present-to-present 8.4 ms both: no measurable cost.
+- Test: linux/d3dx/test/d3dx_test.cpp `--device` runs NiD3DWorldAnisotropy.h on a DXVK device with the real ocean effect (the header is the one the engine
+  compiles). It covers the header rules only; the scope gating, `UpgradeEffectStages`' early return and mask merge, `SetWorldAnisotropy(0)`'s restore and the
+  state manager's call order are covered by the headless checks (TextureFiltering 1, HUD, menus byte-identical). port.py `diff` now writes files the patch adds (it skipped them) and orders the patch by path, so it is the same on every file system.
+- The sea scenes' scripts are for 1280x720: at 2560x1440 `quickstart` ran the governor's mansion before the sea (extra Enters, +20 s needed).

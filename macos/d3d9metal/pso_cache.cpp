@@ -31,7 +31,25 @@ bool A2CEnvEnabled() {
     return on;
 }
 
+bool SsaaEnvEnabled() {
+    static const bool on = [] {
+        const char* value = getenv("PIRATES_D3D9METAL_SSAA");
+        return value != nullptr && value[0] == '1';
+    }();
+    return on;
+}
+
+uint32_t SsaaSelector(uint32_t sampleCount) {
+    if (sampleCount < 2 || !SsaaEnvEnabled()) {
+        return 0;
+    }
+    return sampleCount >= 8 ? 3 : sampleCount >= 4 ? 2 : 1;
+}
+
 bool UsesAlphaToCoverage(const DrawCall& draw, uint32_t sampleCount) {
+    if (SsaaSelector(sampleCount) != 0) {
+        return false;   // per-sample shading: the alpha test discards per sample, exactly
+    }
     if (sampleCount < 2 || draw.blend.enable || !A2CEnvEnabled()) {
         return false;
     }
@@ -50,6 +68,7 @@ PsoKey MakePsoKey(const DrawCall& draw, bool targetHasAlpha, uint8_t colorFormat
     // A translated stage is its shader's id (high bit set); the fixed-function stage the hash of its key words.
     key.vsId = draw.vsId != 0 ? (draw.vsId | (1ull << 63)) : HashBytes(draw.key.vs, sizeof(draw.key.vs));
     key.a2c = UsesAlphaToCoverage(draw, sampleCount) ? 1 : 0;
+    key.ssaa = (uint8_t)SsaaSelector(sampleCount);
     if (draw.psId != 0) {
         key.psId = draw.psId | (1ull << 63);
     } else if (key.a2c) {

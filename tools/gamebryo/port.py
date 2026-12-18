@@ -144,22 +144,27 @@ def cmd_prepare(args):
 
 def cmd_diff(args):
     out, n = [], 0
+    found = []
     for dirpath, _, names in os.walk(WORK):
-        for name in sorted(names):
-            w = os.path.join(dirpath, name)
-            rel = os.path.relpath(w, WORK)
-            p = os.path.join(PRISTINE, rel)
-            if not name.lower().endswith(('.cpp', '.h', '.inl')) or not os.path.exists(p):
-                continue
-            a, b = open(p, 'rb').read(), open(w, 'rb').read()
-            if a == b:
-                continue
-            al, bl = a.decode('latin1').splitlines(True), b.decode('latin1').splitlines(True)
-            r = rel.replace('\\', '/')
-            out.extend(difflib.unified_diff(al, bl, 'a/' + r, 'b/' + r, n=3))
-            if not out[-1].endswith('\n'):
-                out[-1] += '\n\\ No newline at end of file\n'
-            n += 1
+        for name in names:
+            found.append(os.path.relpath(os.path.join(dirpath, name), WORK))
+    # by path component, the same order on every file system
+    for rel in sorted(found, key=lambda r: r.replace('\\', '/').split('/')):
+        name = os.path.basename(rel)
+        w = os.path.join(WORK, rel)
+        p = os.path.join(PRISTINE, rel)
+        if not name.lower().endswith(('.cpp', '.h', '.inl')):
+            continue
+        # a file the project adds (no original) goes in as a new file
+        a, b = (open(p, 'rb').read() if os.path.exists(p) else b''), open(w, 'rb').read()
+        if a == b:
+            continue
+        al, bl = a.decode('latin1').splitlines(True), b.decode('latin1').splitlines(True)
+        r = rel.replace('\\', '/')
+        out.extend(difflib.unified_diff(al, bl, 'a/' + r if a else '/dev/null', 'b/' + r, n=3))
+        if not out[-1].endswith('\n'):
+            out[-1] += '\n\\ No newline at end of file\n'
+        n += 1
     os.makedirs(os.path.dirname(PATCH), exist_ok=True)
     with open(PATCH, 'w', encoding='latin1', newline='') as f:
         f.write(''.join(out))

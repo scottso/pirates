@@ -442,7 +442,7 @@ Not a Firaxis change: the modern build's Texture Filtering setting (render/Rende
   dynamic textures (not `NiSourceTexture`), cube and volume maps, textures without mipmaps (palettes, LUTs, the
   particle sprites, UI icons, the town backdrops; the ship colour maps are 4 x 4 flat colours and the damage and
   scorch maps have full mip chains, measured 2026-12-12), POINT or NONE stages, and every draw that does not go
-  through `NiD3DPass` (screen textures, the D3DX effect path). The level is clamped to the device's
+  through `NiD3DPass` (screen textures; the D3DX effect path is covered below). The level is clamped to the device's
   `MaxAnisotropy`; without `D3DPTFILTERCAPS_MINFANISOTROPIC` it is 0. Both writes go through the render-state cache
   (`NiD3DRenderState::SetSamplerState`, bSave false, so a stage group's saved value is restored as before). The
   stages changed are kept in a bit mask; a later draw on such a stage that is not upgraded and did not set its own
@@ -452,6 +452,28 @@ Not a Firaxis change: the modern build's Texture Filtering setting (render/Rende
   ANISOTROPIC in the cache is always ours. The game calls it around the world part of DrawScene
   (render/FrameRender.cpp: from the sky to the trails), so the render-target passes outside it (reflections, glow,
   spyglass, sky reflection) keep LINEAR.
+- **The D3DX effect path (the ocean; 2026-12-17).** The sea is drawn by `OceanWaterEMBM_ps11.fx` (stage 0 the wave
+  bump map, 256 x 256 with 9 levels, read by `texbem`; 1 the reflection render target, 512 x 512 with one level; 2 and 3
+  the water colour map, 9 levels), whose samplers all say LINEAR / LINEAR / LINEAR. `NiD3DXEffectStateManager` notes the
+  samplers an effect sets `MINFILTER = LINEAR` on, and `NiD3DXEffectShader` calls
+  `NiD3DTextureStage::UpgradeEffectStages` with them right after `BeginPass` and `CommitChanges`. While the world level is
+  on (the same level, the same clamp to the device's caps, the same off switch: bilinear and trilinear change nothing),
+  the rules in `NiD3DWorldAnisotropy.h` turn a stage to ANISOTROPIC (MAXANISOTROPY = level) when its MIPFILTER is not
+  NONE and its bound texture is a 2D texture with more than one level that is not a render target, depth buffer or
+  dynamic texture, and **the next stage has no bump mapping**: no `BUMPENVMAT00..11` set and `COLOROP` not `BUMPENVMAP` /
+  `BUMPENVMAPLUMINANCE`. That last rule is the exclusion of the bump map: a stage whose texture is read by the
+  following stage's dependent lookup (texbem takes its source from the stage before) is never filtered
+  anisotropically, because the per-pixel offset it feeds into the reflection lookup speckles dark at low camera angles
+  (inherent to the technique, DXVK would do the same) and the ripples gain nothing. It is read from the cached stage
+  states, so it holds for the game's effects with bump mapping (the GF3 variant too) and does not name a texture, a
+  stage number or a file. Two limits: it assumes the bump source is the immediately preceding stage (as in all three
+  shipped effects; a `texbem t2, t0` would not be seen), and the cache can still hold bump state from an earlier effect
+  (the ocean's `BUMPENVMAT` stays until a device reset), so an effect that sets none (the dance's) can have its stage 0
+  left out after a sea draw; that only excludes more, never filters a bump map. The reflection target is excluded by being a render target with one level.
+  Result on the ocean: stages 2 and 3 become ANISOTROPIC, 0 and 1 stay LINEAR. The stages changed share the mask of
+  `ApplyTexture`'s upgrades, so `SetWorldAnisotropy(0)` at the end of the world part puts LINEAR back on them through
+  the render-state cache, and the effect's next pass sets LINEAR itself anyway. `NiD3DWorldAnisotropy.h` has no engine
+  types, so `linux/d3dx/test/d3dx_test.cpp` (`--device`) runs the same code on a device with the ocean effect.
 - `NiTexturingProperty::FILTER_TRILERP_ALWAYS`, a seventh filter mode before `FILTER_MAX_MODES`, mapped to
   LINEAR / LINEAR / LINEAR in `InitializeDeviceCaps` and never remapped by the game (its switch remaps
   `FILTER_TRILERP` only). The sharp font atlases (ui/FFont.cpp) use it. Never in a NIF.

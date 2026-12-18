@@ -149,6 +149,28 @@ const char* kInterfaceMsl =
     "#define SM1_FOGZ ex.misc.w\n"
     "#define SM1_A2C 0u\n"
     "#endif\n"
+    "#ifdef SM1_SSAA\n"
+    // Supersampling: per-sample inputs for the _ss entry point and the sample helper with the LOD bias, selected by
+    // kSm1Spec bits 18-19 (-0.5, -1, -1.5: upstream's DXVK samplerLodBias at 2x, 4x, 8x).
+    "struct Sm1SsOff {};\n"
+    "struct Sm1SsOn {};\n"
+    "struct Sm1PsInSS {\n"
+    "    float4 pos [[position]];\n"
+    "    float4 d0 [[user(d0), sample_perspective]]; float4 d1 [[user(d1), sample_perspective]];\n"
+    "    float4 t0 [[user(t0), sample_perspective]]; float4 t1 [[user(t1), sample_perspective]];\n"
+    "    float4 t2 [[user(t2), sample_perspective]]; float4 t3 [[user(t3), sample_perspective]];\n"
+    "    float4 t4 [[user(t4), sample_perspective]]; float4 t5 [[user(t5), sample_perspective]];\n"
+    "    float4 t6 [[user(t6), sample_perspective]]; float4 t7 [[user(t7), sample_perspective]];\n"
+    "    float fog [[user(fog), sample_perspective]];\n"
+    "};\n"
+    "#ifdef SM1_SPECIALISED\n"
+    "inline float sm1_ssbias() { uint s = (kSm1Spec >> 18) & 3u; return s == 1u ? -0.5f : s == 2u ? -1.0f : -1.5f; }\n"
+    "#else\n"
+    "inline float sm1_ssbias() { return -1.0f; }\n"
+    "#endif\n"
+    "template <typename T, typename C> inline float4 sm1_smp(Sm1SsOff, T t, sampler s, C c) { return t.sample(s, c); }\n"
+    "template <typename T, typename C> inline float4 sm1_smp(Sm1SsOn, T t, sampler s, C c) { return t.sample(s, c, bias(sm1_ssbias())); }\n"
+    "#endif\n"
     "inline float sm1_rcp(float x) { return min(1.0f / x, FLT_MAX); }\n"
     "inline float sm1_rsq(float x) { return min(rsqrt(fabs(x)), FLT_MAX); }\n"
     "inline float sm1_exp(float x) { return min(exp2(x), FLT_MAX); }\n"
@@ -376,6 +398,7 @@ std::string Translator::Sample(int stage, const std::string& coord) {
     res->coordMask |= 1u << stage;
     std::string c = "(((SM1_PROJECTED >> " + Num(stage) + "u) & 1u) != 0u ? " + coord + " / " + coord + ".w : " + coord + ")";
     std::string at = opt.samplerType[stage] == Sm1SamplerType::Tex2D ? c + ".xy" : c + ".xyz";
+    if (opt.ssaa) return "sm1_smp(ss, tex" + Num(stage) + ", smp" + Num(stage) + ", " + at + ")";
     return "tex" + Num(stage) + ".sample(smp" + Num(stage) + ", " + at + ")";
 }
 
@@ -452,7 +475,8 @@ bool Translator::Compute(const Inst& in, const std::vector<std::string>& s, std:
         *pre += "float4 bc = " + proj + ";\n";
         *pre += "bc.xy = sm1_bump(bc.xy, ex.bumpMat[" + Num(n) + "], " + s[0] + ".xy);\n";
         std::string at = opt.samplerType[n] == Sm1SamplerType::Tex2D ? "bc.xy" : "bc.xyz";
-        std::string sample = "tex" + Num(n) + ".sample(smp" + Num(n) + ", " + at + ")";
+        std::string sample = opt.ssaa ? "sm1_smp(ss, tex" + Num(n) + ", smp" + Num(n) + ", " + at + ")"
+                                      : "tex" + Num(n) + ".sample(smp" + Num(n) + ", " + at + ")";
         if (in.op == OP_TEXBEM) {
             *v = sample;
         } else {
@@ -594,17 +618,35 @@ std::string Translator::Finish() {
         res->writesD1 = wD1;
         res->texcoordOutMask = outTexMask;
     } else {
-        o << "fragment float4 " << entry << "(Sm1PsIn in [[stage_in]], constant float4* c [[buffer("
-          << kSm1PsConstBuffer << ")]], constant Sm1PsExtra& ex [[buffer(" << kSm1PsExtraBuffer << ")]]";
+        // opt.ssaa (supersampling): the body is a template over a tag (Sm1SsOn: the samples' LOD bias) and the
+        // input struct, with two entry points: entry (Sm1PsIn, as without it) and entry_ss (sample_perspective inputs, which make it
+        // per-sample, for a multisampled pass). Without opt.ssaa the text is the single plain function as before.
+        std::string params, args;
         for (int n = 0; n < int(kSm1MaxStages); ++n) {
             if (!(res->samplerMask & (1u << n))) continue;
             const char* type = opt.samplerType[n] == Sm1SamplerType::Tex2D     ? "texture2d<float>"
                                : opt.samplerType[n] == Sm1SamplerType::TexCube ? "texturecube<float>"
                                                                                : "texture3d<float>";
-            o << ", " << type << " tex" << n << " [[texture(" << n << ")]], sampler smp" << n << " [[sampler(" << n
-              << ")]]";
+            params += std::string(", ") + type + " tex" + Num(n) + " [[texture(" + Num(n) + ")]], sampler smp" + Num(n) +
+                      " [[sampler(" + Num(n) + ")]]";
+            args += ", tex" + Num(n) + ", smp" + Num(n);
         }
-        o << ") {\n";
+        std::string plain;   // the parameter list without attributes (the template body's)
+        for (int n = 0; n < int(kSm1MaxStages); ++n) {
+            if (!(res->samplerMask & (1u << n))) continue;
+            const char* type = opt.samplerType[n] == Sm1SamplerType::Tex2D     ? "texture2d<float>"
+                               : opt.samplerType[n] == Sm1SamplerType::TexCube ? "texturecube<float>"
+                                                                               : "texture3d<float>";
+            plain += std::string(", ") + type + " tex" + Num(n) + ", sampler smp" + Num(n);
+        }
+        const std::string common = "constant float4* c [[buffer(" + Num(kSm1PsConstBuffer) + ")]], constant Sm1PsExtra& ex [[buffer(" +
+                                   Num(kSm1PsExtraBuffer) + ")]]" + params + ")";
+        if (opt.ssaa) {
+            o << "template <typename Ss, typename In> inline float4 " << entry << "_body(Ss ss, In in, constant float4* c, constant Sm1PsExtra& ex"
+              << plain << ") {\n";
+        } else {
+            o << "fragment float4 " << entry << "(Sm1PsIn in [[stage_in]], " << common << " {\n";
+        }
         for (int i = 0; i <= std::max(maxTemp, 1); ++i) o << "float4 r" << i << " = float4(0.0f);\n";
         for (int i = 0; i <= maxTex; ++i) o << "float4 t" << i << " = in.t" << i << ";\n";
         o << body;
@@ -629,6 +671,12 @@ std::string Translator::Finish() {
              "    outc.rgb = mix(ex.fogColor.rgb, outc.rgb, saturate(f));\n"
              "}\n"
              "return outc;\n}\n";
+        if (opt.ssaa) {
+            o << "fragment float4 " << entry << "(Sm1PsIn in [[stage_in]], " << common << " { return " << entry
+              << "_body(Sm1SsOff(), in, c, ex" << args << "); }\n"
+              << "fragment float4 " << entry << "_ss(Sm1PsInSS in [[stage_in]], " << common
+              << " { return " << entry << "_body(Sm1SsOn(), in, c, ex" << args << "); }\n";
+        }
     }
     return o.str();
 }

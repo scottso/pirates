@@ -48,7 +48,7 @@ constexpr uint32_t kSm1PsExtraBuffer = 17;
 constexpr uint32_t kSm1VsConstCount = 256;
 constexpr uint32_t kSm1PsConstCount = 8;
 constexpr uint32_t kSm1MaxStages = 8;
-constexpr uint32_t kSm1TranslatorVersion = 4;   // part of the device's cache key, with the layout version below
+constexpr uint32_t kSm1TranslatorVersion = 5;   // part of the device's cache key, with the layout version below
 constexpr uint32_t kSm1LayoutVersion = 1;
 
 // Per draw block for the vertex stage (16 bytes). MSL twin: Sm1VsExtra.
@@ -74,7 +74,7 @@ static_assert(sizeof(Sm1VsExtra) == 16, "Sm1VsExtra layout");
 static_assert(sizeof(Sm1PsExtra) == 128 + 64 + 16 + 16 + 16, "Sm1PsExtra layout");
 
 // The pixel shader's draw state as its function constant (index 0, built with SM1_SPECIALISED): bits 0-7 projected
-// stages, 8-11 alpha test function (0 none), 12-14 fog mode (Sm1PsExtra::fogParams[3]), 15 table fog by z, 16 alpha-to-coverage (added by
+// stages, 8-11 alpha test function (0 none), 12-14 fog mode (Sm1PsExtra::fogParams[3]), 15 table fog by z, 17 per-sample variant and 18-19 its LOD bias (added by the pipeline code, SsaaSpecBits), 16 alpha-to-coverage (added by
 // the pipeline code, UsesAlphaToCoverage: no alpha-test discard, the sharpened alpha instead). Normalised
 // so states that cannot change the code are equal: stages the shader does not read coordinates of (coordMask), the
 // always function, the fog depth unless the mode is exp, exp2 or linear. Reference, colour and range stay uniforms.
@@ -86,6 +86,7 @@ enum class Sm1SamplerType : uint8_t { Tex2D = 0, TexCube = 1, Tex3D = 2 };
 struct Sm1Options {
     Sm1SamplerType samplerType[kSm1MaxStages] = {};   // per stage, default 2D
     bool clampPsConstants = true;                     // ps_1_x constants are read clamped to [-1, 1], like Direct3D 9
+    bool ssaa = false;                                // PS: also emit entryName + "_ss", the per-sample variant (supersampling)
     const char* entryName = nullptr;                  // default "vs_main" / "ps_main"
 };
 

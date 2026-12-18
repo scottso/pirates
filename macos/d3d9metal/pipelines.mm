@@ -301,10 +301,17 @@ void Prewarm(Device* d, unsigned samples) {
                     bool backBuffer = known && read() != 0;
                     while (*cursor == '\n' || *cursor == ' ') cursor++;
                     id<MTLFunction> vertex = specialised("ffVertex", key.vs, 0, FF_VS_WORDS);
-                    id<MTLFunction> fragment = specialised("ffFragment", key.ps, FF_VS_WORDS, FF_PS_WORDS);
-                    if (vertex == nil || fragment == nil) {
+                    if (vertex == nil) {
                         continue;
                     }
+                    // The fragment function of a pass at this supersampling selector (0: the plain one); with
+                    // supersampling the back buffer's states are the per-sample variant (the same word 0 as GetPipeline).
+                    auto fragmentFor = [&](uint32_t selector) {
+                        uint32_t words[FF_PS_WORDS];
+                        memcpy(words, key.ps, sizeof(words));
+                        words[0] |= FfSsaaBits(selector);
+                        return specialised(selector != 0 ? "ffFragmentSS" : "ffFragment", words, FF_VS_WORDS, FF_PS_WORDS);
+                    };
                     Texture color;
                     Texture depth;
                     color.format = (PixFmt)pso.colorFormat;
@@ -322,11 +329,16 @@ void Prewarm(Device* d, unsigned samples) {
                         unsigned count = counts[i];
                         pso.sampleCount = (uint8_t)count;
                         pso.a2c = 0;
+                        pso.ssaa = (uint8_t)SsaaSelector(count);
+                        id<MTLFunction> countFragment = fragmentFor(pso.ssaa);
+                        if (countFragment == nil) {
+                            continue;
+                        }
                         MTLRenderPipelineDescriptor* descriptor = FixedPipelineDescriptor(
-                            vertex, fragment, layout, &color, pso.depthFormat != 0 ? &depth : nullptr, pso);
+                            vertex, countFragment, layout, &color, pso.depthFormat != 0 ? &depth : nullptr, pso);
                         [device newRenderPipelineStateWithDescriptor:descriptor error:nil];
                         // The alpha-to-coverage variant of an alpha-tested state (UsesAlphaToCoverage).
-                        if (count > 1 && !pso.blendEnable && FfAlphaTestIsA2CFunc(key.ps[0]) && A2CEnvEnabled()) {
+                        if (count > 1 && pso.ssaa == 0 && !pso.blendEnable && FfAlphaTestIsA2CFunc(key.ps[0]) && A2CEnvEnabled()) {
                             uint32_t words[FF_PS_WORDS];
                             memcpy(words, key.ps, sizeof(words));
                             words[0] |= kFfA2CBit;
@@ -357,8 +369,10 @@ id<MTLRenderPipelineState> GetPipeline(Device* d, const DrawCall& draw, Texture*
     uint32_t ffPs[FF_PS_WORDS];
     memcpy(ffPs, draw.key.ps, sizeof(ffPs));
     ffPs[0] |= key.a2c ? kFfA2CBit : 0;   // the alpha-to-coverage variant (the key's psId hashes these words)
-    id<MTLFunction> fragment = draw.ps != nullptr ? PixelFunction(d, draw.ps, key.pixelSpec | (uint32_t)key.a2c << 16)
-        : SpecialisedFunction(d, "ffFragment", ffPs, FF_VS_WORDS, FF_PS_WORDS, d->fragmentFunctions);
+    ffPs[0] |= FfSsaaBits(key.ssaa);   // the per-sample variant (bit 13) and its LOD bias selector (bits 14-15)
+    id<MTLFunction> fragment = draw.ps != nullptr
+        ? PixelFunction(d, draw.ps, key.pixelSpec | (uint32_t)key.a2c << 16 | SsaaSpecBits(key.ssaa))
+        : SpecialisedFunction(d, key.ssaa ? "ffFragmentSS" : "ffFragment", ffPs, FF_VS_WORDS, FF_PS_WORDS, d->fragmentFunctions);
     if (draw.vs == nullptr && draw.ps == nullptr) {
         RecordKey(draw.key, draw.layout, key, color == d->backBuffer);
     }

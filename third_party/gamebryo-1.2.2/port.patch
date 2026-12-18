@@ -757,15 +757,16 @@
      static void _SDMInit();
 --- a/CoreLibs/NiDX9Renderer/NiD3DTextureStage.cpp
 +++ b/CoreLibs/NiDX9Renderer/NiD3DTextureStage.cpp
-@@ -18,6 +18,7 @@
+@@ -18,6 +18,8 @@
  #include "NiD3DDefines.h"
  #include "NiD3DRendererHeaders.h"
  #include "NiD3DShaderFactory.h"
++#include "NiD3DWorldAnisotropy.h"
 +#include <NiSourceTexture.h>
  #if defined(_XBOX)
      #include "NiXBoxPaletteData.h"
  #endif  //#if defined(_XBOX)
-@@ -249,10 +250,10 @@
+@@ -249,10 +251,10 @@
          ms_pkD3DRenderState->SetTexture(uiStage, 0);
          ms_pkD3DRenderState->SetTextureStageState(uiStage, D3DTSS_COLOROP, 
              D3DTOP_DISABLE);
@@ -779,7 +780,7 @@
          uiStage++;
      }
  
-@@ -290,8 +291,10 @@
+@@ -290,8 +292,10 @@
      // transforms are enabled
      if (!m_bTextureTransform)
      {
@@ -792,7 +793,7 @@
          return;
      }
  
-@@ -487,7 +490,96 @@
+@@ -487,7 +491,142 @@
          } 
  #endif //#if defined(_XBOX)
          ModifyFilterMode(bS0Mipmap, true);
@@ -806,6 +807,47 @@
 +// world draws (see the header).
 +unsigned int NiD3DTextureStage::ms_uiWorldAnisotropy = 0;
 +unsigned int NiD3DTextureStage::ms_uiAnisotropicStages = 0;
++//---------------------------------------------------------------------------
++// The render-state cache as NiD3DWorldAnisotropy sees it (DX9: 16 stages).
++class WorldAnisotropyCache
++{
++public:
++    WorldAnisotropyCache(NiD3DRenderState* pkRS) : m_pkRS(pkRS) {}
++    unsigned int StageCount() { return 16; }
++    unsigned int Min(unsigned int uiStage)
++    {
++        return m_pkRS->GetSamplerState(uiStage,
++            NiD3DRenderState::NISAMP_MINFILTER);
++    }
++    unsigned int Mip(unsigned int uiStage)
++    {
++        return m_pkRS->GetSamplerState(uiStage,
++            NiD3DRenderState::NISAMP_MIPFILTER);
++    }
++    DWORD StageState(unsigned int uiStage, D3DTEXTURESTAGESTATETYPE eState)
++    {
++        return m_pkRS->GetTextureStageState(
++            uiStage, eState);
++    }
++    IDirect3DBaseTexture9* Texture(unsigned int uiStage)
++    {
++        return m_pkRS->GetTexture(uiStage);
++    }
++    void SetAnisotropic(unsigned int uiStage, unsigned int uiLevel)
++    {
++        m_pkRS->SetSamplerState(uiStage,
++            NiD3DRenderState::NISAMP_MAXANISOTROPY, uiLevel);
++        m_pkRS->SetSamplerState(uiStage, NiD3DRenderState::NISAMP_MINFILTER,
++            D3DTEXF_ANISOTROPIC);
++    }
++    void SetLinear(unsigned int uiStage)
++    {
++        m_pkRS->SetSamplerState(uiStage,
++            NiD3DRenderState::NISAMP_MINFILTER, D3DTEXF_LINEAR);
++    }
++private:
++    NiD3DRenderState* m_pkRS;
++};
 +//---------------------------------------------------------------------------
 +void NiD3DTextureStage::SetWorldAnisotropy(unsigned int uiMaxAnisotropy)
 +{
@@ -829,20 +871,25 @@
 +
 +    if (uiMaxAnisotropy == 0 && ms_uiAnisotropicStages != 0)
 +    {
-+        // Only UpgradeMinFilter asks for ANISOTROPIC (no shader of the game
-+        // does), and only where LINEAR was asked for.
-+        for (unsigned int uiStage = 0; uiStage < 32; uiStage++)
-+        {
-+            if ((ms_uiAnisotropicStages & (1u << uiStage)) != 0 &&
-+                ms_pkD3DRenderState->GetSamplerState(uiStage,
-+                NiD3DRenderState::NISAMP_MINFILTER) == D3DTEXF_ANISOTROPIC)
-+            {
-+                ms_pkD3DRenderState->SetSamplerState(uiStage,
-+                    NiD3DRenderState::NISAMP_MINFILTER, D3DTEXF_LINEAR);
-+            }
-+        }
++        // Only UpgradeMinFilter and UpgradeEffectStages ask for ANISOTROPIC
++        // (no shader of the game does), and only where LINEAR was asked for.
++        WorldAnisotropyCache kCache(ms_pkD3DRenderState);
++        NiD3DWorldAnisotropy::RestoreStages(kCache, ms_uiAnisotropicStages);
 +        ms_uiAnisotropicStages = 0;
 +    }
++}
++//---------------------------------------------------------------------------
++void NiD3DTextureStage::UpgradeEffectStages(unsigned int uiCandidates)
++{
++    if (ms_uiWorldAnisotropy == 0 && ms_uiAnisotropicStages == 0)
++        return;
++    // The effect has set LINEAR on these stages' MINFILTER just now, so a
++    // stage left out here holds LINEAR and loses its mark.
++    WorldAnisotropyCache kCache(ms_pkD3DRenderState);
++    unsigned int uiUpgraded = NiD3DWorldAnisotropy::UpgradeEffectStages(
++        kCache, ms_uiWorldAnisotropy, uiCandidates);
++    ms_uiAnisotropicStages = (ms_uiAnisotropicStages & ~uiCandidates) |
++        uiUpgraded;
 +}
 +//---------------------------------------------------------------------------
 +unsigned int NiD3DTextureStage::GetWorldAnisotropy()
@@ -891,7 +938,7 @@
  //---------------------------------------------------------------------------
 --- a/CoreLibs/NiDX9Renderer/NiD3DTextureStage.h
 +++ b/CoreLibs/NiDX9Renderer/NiD3DTextureStage.h
-@@ -136,6 +136,19 @@
+@@ -136,6 +136,26 @@
      void ApplyTexture(const NiTexturingProperty* pkTexProp);
      void ApplyTextureTransform();
  
@@ -907,11 +954,18 @@
 +    // The game sets it around the world part of its frame.
 +    static void SetWorldAnisotropy(unsigned int uiMaxAnisotropy);
 +    static unsigned int GetWorldAnisotropy();
++    // The D3DX effect path (Pirates port): after an effect's pass is begun,
++    // the stages in the mask are the ones whose MINFILTER it set to LINEAR.
++    // While the level is on, those that minify a mipmapped source texture and
++    // feed no bump-mapped read (see NiD3DWorldAnisotropy.h) become
++    // ANISOTROPIC like the stages of ApplyTexture, and are put back by
++    // SetWorldAnisotropy(0).
++    static void UpgradeEffectStages(unsigned int uiStages);
 +
      // *** begin NDL internal use only ***
      void SetTextureFlags(unsigned int uiFlags);
  
-@@ -182,6 +195,13 @@
+@@ -182,6 +202,13 @@
      unsigned int m_uiRefCount;
  
      static NiTPool<NiD3DTextureStage>* ms_pkTextureStagePool;
@@ -952,6 +1006,112 @@
  }
  //---------------------------------------------------------------------------
  static inline DWORD F2DW(float fValue) 
+--- /dev/null
++++ b/CoreLibs/NiDX9Renderer/NiD3DWorldAnisotropy.h
+@@ -0,0 +1,103 @@
++// Pirates port (not in the image): the rules of the world anisotropy (NiD3DTextureStage::SetWorldAnisotropy) for
++// the D3DX effect path, kept free of engine types so that a test can run them on a device
++// (linux/d3dx/test/d3dx_test.cpp). The caches they work on are given as a policy class P:
++//     unsigned int StageCount();                        stages the cache holds
++//     unsigned int Min(s), Mip(s);                      the cached MINFILTER / MIPFILTER of sampler s
++//     DWORD StageState(s, D3DTEXTURESTAGESTATETYPE);    the cached texture stage state
++//     IDirect3DBaseTexture9* Texture(s);                the bound texture
++//     void SetAnisotropic(s, level);                    MAXANISOTROPY = level, MINFILTER = ANISOTROPIC
++//     void SetLinear(s);                                MINFILTER = LINEAR
++#ifndef NID3DWORLDANISOTROPY_H
++#define NID3DWORLDANISOTROPY_H
++
++#include <d3d9.h>
++
++namespace NiD3DWorldAnisotropy
++{
++    // A 2D texture of the game's own source images: more than one level, not a render target, depth buffer or
++    // dynamic texture. The ocean's reflection target (one level, render target) and every texture a draw makes
++    // each frame are not.
++    inline bool IsMippedSourceTexture(IDirect3DBaseTexture9* pkTexture)
++    {
++        if (pkTexture == NULL || pkTexture->GetType() != D3DRTYPE_TEXTURE ||
++            pkTexture->GetLevelCount() < 2)
++        {
++            return false;
++        }
++        D3DSURFACE_DESC kDesc;
++        if (FAILED(static_cast<IDirect3DTexture9*>(pkTexture)->GetLevelDesc(0,
++            &kDesc)))
++        {
++            return false;
++        }
++        return (kDesc.Usage & (D3DUSAGE_RENDERTARGET | D3DUSAGE_DEPTHSTENCIL |
++            D3DUSAGE_DYNAMIC)) == 0;
++    }
++
++    // The sampler's texture is read by the next stage's bump mapping (texbem of a 1.x pixel shader, or the fixed
++    // function's BUMPENVMAP): the next stage has a bump matrix or one of the two bump operations. Filtering a bump
++    // map anisotropically shifts the lookup it makes per pixel: at low camera angles the water's reflection
++    // speckles. Only the stage before is excluded; the stage that bends (the reflection) is not a source. This assumes
++    // the bump source is the immediately preceding stage, as in the game's three effects (a `texbem t2, t0` would not
++    // be seen). The test reads the cached stage states, which can be left over from an earlier effect that set bump
++    // state (the ocean's BUMPENVMAT stays until a device reset), so an effect that sets none can have its stage 0
++    // excluded after a sea draw. That only excludes more, never filters a bump map.
++    template <class P>
++    inline bool FeedsDependentRead(P& kCache, unsigned int uiStage)
++    {
++        unsigned int uiNext = uiStage + 1;
++        if (uiNext >= kCache.StageCount())
++            return false;
++        DWORD uiOp = kCache.StageState(uiNext, D3DTSS_COLOROP);
++        if (uiOp == D3DTOP_BUMPENVMAP || uiOp == D3DTOP_BUMPENVMAPLUMINANCE)
++            return true;
++        return kCache.StageState(uiNext, D3DTSS_BUMPENVMAT00) != 0 ||
++            kCache.StageState(uiNext, D3DTSS_BUMPENVMAT01) != 0 ||
++            kCache.StageState(uiNext, D3DTSS_BUMPENVMAT10) != 0 ||
++            kCache.StageState(uiNext, D3DTSS_BUMPENVMAT11) != 0;
++    }
++
++    // Of the stages in uiCandidates (the ones whose MINFILTER the effect has just set to LINEAR), turns the ones
++    // that minify a mipmapped source texture (and have a mip filter) and feed no dependent read into ANISOTROPIC
++    // at uiLevel. Returns the stages it turned.
++    template <class P>
++    inline unsigned int UpgradeEffectStages(P& kCache, unsigned int uiLevel,
++        unsigned int uiCandidates)
++    {
++        unsigned int uiUpgraded = 0;
++        if (uiLevel < 2)
++            return 0;
++        for (unsigned int uiStage = 0; uiStage < 32 &&
++            uiStage < kCache.StageCount(); uiStage++)
++        {
++            if ((uiCandidates & (1u << uiStage)) == 0)
++                continue;
++            if (kCache.Min(uiStage) == D3DTEXF_LINEAR &&
++                kCache.Mip(uiStage) != D3DTEXF_NONE &&
++                IsMippedSourceTexture(kCache.Texture(uiStage)) &&
++                !FeedsDependentRead(kCache, uiStage))
++            {
++                kCache.SetAnisotropic(uiStage, uiLevel);
++                uiUpgraded |= 1u << uiStage;
++            }
++        }
++        return uiUpgraded;
++    }
++
++    // Puts LINEAR back on the stages of uiStages that still hold ANISOTROPIC.
++    template <class P>
++    inline void RestoreStages(P& kCache, unsigned int uiStages)
++    {
++        for (unsigned int uiStage = 0; uiStage < 32 &&
++            uiStage < kCache.StageCount(); uiStage++)
++        {
++            if ((uiStages & (1u << uiStage)) != 0 &&
++                kCache.Min(uiStage) == D3DTEXF_ANISOTROPIC)
++            {
++                kCache.SetLinear(uiStage);
++            }
++        }
++    }
++}
++
++#endif  //#ifndef NID3DWORLDANISOTROPY_H
 --- a/CoreLibs/NiDX9Renderer/NiDX9LightManager.cpp
 +++ b/CoreLibs/NiDX9Renderer/NiDX9LightManager.cpp
 @@ -30,7 +30,6 @@
@@ -3070,7 +3230,7 @@
      static void SetD3DRenderer(NiD3DRenderer* pkD3DRenderer);
 --- a/ToolLibs/D3DShaderLibs/NiD3DXEffectShaderLib/NiD3DXEffectShader.cpp
 +++ b/ToolLibs/D3DShaderLibs/NiD3DXEffectShaderLib/NiD3DXEffectShader.cpp
-@@ -182,26 +182,10 @@
+@@ -182,26 +182,17 @@
      const NiDynamicEffectState* pkEffects, const NiTransform& kWorld, 
      const NiBound& kWorldBound)
  {
@@ -3086,40 +3246,70 @@
 -                D3DTSS_TEXTURETRANSFORMFLAGS, D3DTTFF_DISABLE);
 -        }
 -    }
--
--#if defined(_DX9)
--    NiD3DXEffectStateManager* pkStateManager = 
--        NiD3DXEffectStateManager::GetInstance(m_pkD3DRenderer);
--    
--    pkStateManager->ResetLastTextureStage();
--#endif  //#if defined(_DX9)
--            
 +    // Pirates: as the image (0x1E73B0, 1.1.2's logic with BeginPass): no reset of the stages' TEXCOORDINDEX /
 +    // TEXTURETRANSFORMFLAGS before the pass, and (below) no clearing of the samplers the pass does not use. Effects
 +    // see the stage and sampler state the previous draws left, as in the original.
+ 
+ #if defined(_DX9)
++    // Pirates port: the world anisotropy's effect path (engine change 18).
+     NiD3DXEffectStateManager* pkStateManager = 
+         NiD3DXEffectStateManager::GetInstance(m_pkD3DRenderer);
+-    
+-    pkStateManager->ResetLastTextureStage();
++    pkStateManager->ClearLinearMinStages();
+ #endif  //#if defined(_DX9)
+-            
 +
      // Handle SDK difference between Summer 2003 and Summer 2004 updates
  #if (D3DX_VERSION >= 0x0902 && D3DX_SDK_VERSION >= 22)
  
-@@ -226,15 +210,6 @@
-             " - %s - ID3DXEffect::Pass failed\n", m_pszName);
-     }
+@@ -228,12 +219,7 @@
  #endif // #if (D3DX_VERSION >= 0x0902 && D3DX_SDK_VERSION >= 22)
--
--#if defined(_DX9)
+ 
+ #if defined(_DX9)
 -    // Clear out textures from unused samplers
 -    for (int i = pkStateManager->GetLastTextureStage() + 1; 
 -        i < (int)NiD3DPass::ms_uiMaxSamplers; i++)
 -    {
 -        m_pkD3DRenderState->SetTexture(i, NULL);
 -    }
--#endif  //#if defined(_DX9)
++    pkStateManager->UpgradeWorldAnisotropy();
+ #endif  //#if defined(_DX9)
  
      if (m_uiCurrentPass == 0)
-     {
 --- a/ToolLibs/D3DShaderLibs/NiD3DXEffectShaderLib/NiD3DXEffectStateManager.cpp
 +++ b/ToolLibs/D3DShaderLibs/NiD3DXEffectShaderLib/NiD3DXEffectStateManager.cpp
-@@ -176,20 +176,10 @@
+@@ -153,6 +153,15 @@
+ HRESULT NiD3DXEffectStateManager::SetSamplerState(DWORD uiSampler, 
+     D3DSAMPLERSTATETYPE eType, DWORD uiValue)
+ {
++    // Pirates port: remembered for UpgradeWorldAnisotropy.
++    if (eType == D3DSAMP_MINFILTER && uiSampler < 32)
++    {
++        if (uiValue == D3DTEXF_LINEAR)
++            m_uiLinearMinStages |= 1u << uiSampler;
++        else
++            m_uiLinearMinStages &= ~(1u << uiSampler);
++    }
++
+ #if defined (_DX9)
+     ((NiDX9RenderState*)m_pkRenderStateManager)->SetSamplerState(
+ #endif
+@@ -161,6 +170,13 @@
+     return S_OK;
+ }
+ //---------------------------------------------------------------------------
++void NiD3DXEffectStateManager::UpgradeWorldAnisotropy()
++{
++    unsigned int uiStages = m_uiLinearMinStages;
++    m_uiLinearMinStages = 0;
++    NiD3DTextureStage::UpgradeEffectStages(uiStages);
++}
++//---------------------------------------------------------------------------
+ HRESULT NiD3DXEffectStateManager::SetNPatchMode(FLOAT fNumSegments)
+ {
+     return m_pkDevice->SetNPatchMode(fNumSegments);
+@@ -176,20 +192,10 @@
  HRESULT NiD3DXEffectStateManager::SetVertexShader(
      LPDIRECT3DVERTEXSHADER9 pkShader)
  {
@@ -3143,6 +3333,34 @@
  
      return S_OK;
  }
+--- a/ToolLibs/D3DShaderLibs/NiD3DXEffectShaderLib/NiD3DXEffectStateManager.h
++++ b/ToolLibs/D3DShaderLibs/NiD3DXEffectShaderLib/NiD3DXEffectStateManager.h
+@@ -58,6 +58,14 @@
+         D3DTEXTURESTAGESTATETYPE Type, DWORD uiValue);
+     virtual HRESULT STDMETHODCALLTYPE SetSamplerState(DWORD uiSampler, 
+         D3DSAMPLERSTATETYPE Type, DWORD uiValue);
++    // Pirates port (not in the image): the effect path of the world
++    // anisotropy (NiD3DTextureStage::SetWorldAnisotropy, engine change 18).
++    // The shader calls ClearLinearMinStages before the pass is begun and
++    // UpgradeWorldAnisotropy after it (and its CommitChanges): the samplers
++    // the effect set LINEAR on are offered to the texture stage class.
++    void ClearLinearMinStages() { m_uiLinearMinStages = 0; }
++    void UpgradeWorldAnisotropy();
++
+     virtual HRESULT STDMETHODCALLTYPE SetNPatchMode(FLOAT fNumSegments);
+     virtual HRESULT STDMETHODCALLTYPE SetFVF(DWORD uiFVF);
+     virtual HRESULT STDMETHODCALLTYPE SetVertexShader(
+@@ -100,6 +108,10 @@
+     NiD3DRenderState* m_pkRenderStateManager;
+     LPDIRECT3DDEVICE9 m_pkDevice;
+ 
++    // Pirates port: the samplers whose MINFILTER the effect set to LINEAR
++    // since ClearLinearMinStages (one bit each); see UpgradeWorldAnisotropy.
++    unsigned int m_uiLinearMinStages = 0;
++
+     static NiD3DXEffectStateManager* ms_pkManager;
+ };
+ 
 --- a/ToolLibs/D3DShaderLibs/NiD3DXEffectShaderLib/NiD3DXEffectTechnique.cpp
 +++ b/ToolLibs/D3DShaderLibs/NiD3DXEffectShaderLib/NiD3DXEffectTechnique.cpp
 @@ -176,6 +176,22 @@

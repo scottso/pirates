@@ -1,5 +1,14 @@
 Sid Meier's Pirates! rebuild: everything that differs from the original game (newest first).
 
+== 2026-12-17 ==
+
+Features
+- macOS: added supersampling 2x and 4x to the Antialiasing list, sharper and smoother than MSAA but heavy on the graphics card. 2x and 4x switch at once, turning it on or off applies at the next start. Also `Supersampling = 1` in `Config.ini`'s `[Modern]` group. (game, feature)
+- The Texture Filtering option now also sharpens the ripples on the sea at mid and far distance. (game, feature)
+
+Fixes (always on)
+- macOS: fixed `Antialiasing = 8` in `Config.ini` (say, copied from a Windows PC) leaving the game unsmoothed while the list said 8x. It now takes the highest the Mac has, 4x. (game)
+
 == 1.3.1 (2026-12-17) ==
 
 Fixes (always on)
