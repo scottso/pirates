@@ -51,7 +51,12 @@ TextFormatter::TextFormatter() {
     m_outputSize = 0;
     m_output = NULL;
     m_tokenPrefix = '@';
+#if !defined(PIRATES_LINUX)
     setlocale(LC_CTYPE, "");
+#endif
+    // Linux keeps the "C" locale: under glibc's Turkish or Azeri LC_CTYPE, strcasecmp("I", "i") is not 0 and every
+    // case-insensitive compare of the game's and the effect compiler's identifiers breaks. Nothing here needs more
+    // than "C" (no multibyte conversion; bytes above 127 are not letters in the UTF-8 locales either).
 }
 
 // Reads the tokens from text.ini: a [group] per token, its Type = __NUM ... __PLUR (anything else is a __STR), and

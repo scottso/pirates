@@ -51,8 +51,14 @@ bool FInterface::OnMouse(UINT msg, WPARAM wParam, LPARAM lParam) {
     unsigned int y = HIWORD(lParam);
     if (flags & (FXM_Wheel | FXM_XDown)) {
         POINT point;
+#ifdef PIRATES_BUGFIX
+        // Screen coordinates are signed: a window left of or above the primary display gives negative values.
+        point.x = (short)LOWORD(lParam);
+        point.y = (short)HIWORD(lParam);
+#else
         point.x = x;
         point.y = y;
+#endif
 #if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
         SdlScreenToClient(&point);
 #else

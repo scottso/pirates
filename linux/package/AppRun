@@ -127,6 +127,12 @@ Readme and licences: --readme prints where they are.
 USAGE
 }
 
+# The game is compiled for AVX2 and FMA; without them it dies with an illegal instruction before it can say anything.
+if [ "$(uname -m)" = x86_64 ] && [ -r /proc/cpuinfo ] && { ! grep -qw avx2 /proc/cpuinfo || ! grep -qw fma /proc/cpuinfo; }; then
+    say "This build of Sid Meier's Pirates! needs a CPU with AVX2 and FMA (Intel Haswell, 2013, or AMD Excavator, 2015, and later)." error
+    exit 1
+fi
+
 mkdir -p "$DATA" || exit 1
 case "${1:-}" in
     --help|-h)
