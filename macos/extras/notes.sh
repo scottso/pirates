@@ -67,6 +67,22 @@ if [ -n "$skipped" ]; then
   done <<<"$skipped"
   echo
 fi
+# What upstream changed since the release (new.tsv from plan.sh: one line per upstream PR merged or direct commit between the release and the built main)
+echo "New since $VER (upstream changes in this build):"
+echo
+if [ -s "$REPORT/new.tsv" ] && [ "$(head -1 "$REPORT/new.tsv" | cut -d' ' -f1)" = range ]; then
+  nn=0
+  while IFS=$'\t' read -r kind a b title; do
+    case "$kind" in
+      pr)     echo "- $title ([#$a](https://github.com/$UPSTREAM/pull/$a))"; nn=$((nn + 1));;
+      commit) echo "- $title ([\`${a:0:7}\`](https://github.com/$UPSTREAM/commit/$a))"; nn=$((nn + 1));;
+    esac
+  done < "$REPORT/new.tsv"
+  if [ "$nn" = 0 ]; then echo "Nothing new upstream since $VER."; fi
+else
+  echo "Not listed: the $VER release's commit could not be found, so the upstream changes since it could not be worked out."
+fi
+echo
 if [ "$others" = true ]; then
   # Which file is for which system, and what is signed
   echo "## Which file is for which system"

@@ -26,6 +26,9 @@
 # branch, sha, pr, pr state, comment). Statuses: internal (an internal: line: build plumbing, kept out of the user-facing lists);
 # included; in-upstream (already in BASE, so not an extra any more). A merged PR whose commits are not in BASE yet stays
 # `included` (state merged). A branch listed without a PR number counts as in upstream only when BASE contains its commit.
+# new.tsv (the notes' "New since" list): "unknown" when there is no release commit to count from, else "range <release commit>" and then
+# "pr<TAB><number><TAB><sha><TAB><title>" per upstream PR merged and "commit<TAB><sha><TAB>-<TAB><subject>" per direct commit on upstream
+# main's first-parent history in <release>..BASE (oldest first). From git only, never an error.
 # Every failure, including network errors, is an error (exit 1). With GITHUB_OUTPUT set, "label=" and "base=" go there.
 set -euo pipefail
 
@@ -99,6 +102,25 @@ if [ -n "$RELC" ]; then
   fi
   git merge-base --is-ancestor "$RELC" "$BASE" || die "extras (on upstream ${BASE:0:7}) is older than the $VER release (${RELC:0:7}): merge upstream's main into extras and push"
   COUNT=$(git rev-list --count "$RELC..$BASE")
+fi
+
+# What upstream changed since the release: the first-parent history of upstream main in RELC..BASE. A merge commit "Merge pull request #N
+# from ..." has the PR title as the first line of its body; any other commit is listed by its subject. Failures here never fail the plan.
+if [ -z "$RELC" ]; then
+  echo unknown > "$REPORT/new.tsv"
+else
+  {
+    echo "range $RELC"
+    git rev-list --first-parent --reverse "$RELC..$BASE" | while IFS= read -r c; do
+      subj=$(git show -s --format=%s "$c" | tr '\t' ' ')
+      if [[ "$subj" =~ ^Merge\ pull\ request\ \#([0-9]+)\  ]]; then
+        title=$(git show -s --format=%b "$c" | tr '\t' ' ' | sed -e '/^[[:space:]]*$/d' -e 's/^ *//' -e 's/ *$//' | head -1)
+        printf 'pr\t%s\t%s\t%s\n' "${BASH_REMATCH[1]}" "$c" "${title:-$subj}"
+      else
+        printf 'commit\t%s\t-\t%s\n' "$c" "$subj"
+      fi
+    done
+  } > "$REPORT/new.tsv.tmp" 2>/dev/null && mv "$REPORT/new.tsv.tmp" "$REPORT/new.tsv" || echo unknown > "$REPORT/new.tsv"
 fi
 
 # The branches extras.txt lists.
