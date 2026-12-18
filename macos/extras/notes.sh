@@ -67,17 +67,12 @@ if [ -n "$skipped" ]; then
   done <<<"$skipped"
   echo
 fi
-# player_text <key> <fallback title> <body note>: the words of a "New since" bullet. In order: the maintainer's line in player-notes.txt
-# ("#<PR> <text>" or "<sha7> <text>"; lines starting with "#" and a non-digit are comments), the PR body's "Player note:" (already one
-# clean line, from plan.sh), the raw title. The raw title gets a ::warning:: on stderr (notes go to stdout), so the maintainer can add a line.
-PLAYER_NOTES=${PLAYER_NOTES:-$(dirname "$0")/player-notes.txt}
+# player_text <key> <fallback title> <body note>: the words of a "New since" bullet: player_lookup (player-lib.sh), else the raw
+# title, which gets a ::warning:: on stderr (notes go to stdout), so the maintainer can add a line.
+. "$(dirname "$0")/player-lib.sh"
 player_text() {
-  local t=""
-  if [ -f "$PLAYER_NOTES" ]; then
-    t=$(awk -v k="$1" '{ sub(/\r$/, ""); if ($0 ~ /^[ \t]*#[^0-9]/ || $0 ~ /^[ \t]*#?$/) next
-      if ($1 == k) { sub(/^[ \t]*[^ \t]+[ \t]*/, ""); print; exit } }' "$PLAYER_NOTES" | tr '\t' ' ' | tr -d '[:cntrl:]')
-  fi
-  if [ -z "$t" ]; then t=$(printf '%s' "$3" | tr '\t' ' ' | tr -d '[:cntrl:]'); fi
+  local t
+  t=$(player_lookup "$1" "$3")
   if [ -z "$t" ]; then
     t=$2
     echo "::warning::New since $VER: $1 has no player-friendly text (no line in macos/extras/player-notes.txt, no \"Player note:\" in the PR); the release notes use its raw title: $2" >&2
