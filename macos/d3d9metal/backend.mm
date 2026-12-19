@@ -69,7 +69,7 @@ unsigned EffectiveSamples(unsigned requested) {
     static const unsigned s_forced = [] {
         const char* value = getenv("PIRATES_D3D9METAL_MSAA");
         unsigned n = value != nullptr ? (unsigned)atoi(value) : 0;
-        return n == 2 || n == 4 || n == 8 ? n : 0u;
+        return n == 1 || n == 2 || n == 4 || n == 8 ? n : 0u;
     }();
     unsigned samples = s_forced != 0 ? s_forced : requested;
     if (samples > 8) {

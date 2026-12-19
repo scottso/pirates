@@ -44,7 +44,7 @@ prints with `--steamdeck`.
 
 ## What differs from the Windows build
 
-- Source changes are under `#ifdef PIRATES_LINUX`: the window, the message loops and the monitors in
+- Source changes are under `#if defined(PIRATES_LINUX)`, in most places together with `|| defined(PIRATES_MACOS)` because the macOS build shares them: the window, the message loops and the monitors in
   `platform/Application.cpp` and `WinMain.cpp` are written on SDL there, and each user32 call elsewhere (key
   state, cursor, window geometry) has its `platform/SdlHost.h` counterpart beside it (`linux/tools/sdlcalls.py`
   did the single-call sites). The game's input vocabulary stays Windows' (WM_ message numbers, VK_ key codes:
@@ -53,7 +53,7 @@ prints with `--steamdeck`.
   interlocked counter, two missing includes, an `i64` suffix).
 - A few things SDL has no call for stay on POSIX inside `winshim/`, each marked there: truncating a file, creating one
   exclusively, mapping the archives (`mmap`), the single-instance lock file, `chdir`, and `/proc/self/exe`.
-- `cpu_gate.cpp` and `CrashHandler.cpp` are not built: a crash prints a stack to stderr, there is no hang watchdog
+- `cpu_gate.cpp` and `CrashHandler.cpp` are not built (`winshim/cpucheck.cpp` is the Linux AVX2 and FMA check, a constructor that shows a message box and exits): a crash prints a stack to stderr, there is no hang watchdog
   and no minidump.
 - No Steam presence, no file type registration, no shortcuts (the Windows shell's).
 - 3D sound is this project's stereo panner, not Miles's; movies' sound is a voice of the same mixer. With `HeadphoneAudio`

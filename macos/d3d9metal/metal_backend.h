@@ -34,9 +34,9 @@ bool Resize(Device* device, int width, int height, unsigned samples, unsigned pr
 
 // Whether the Metal device can render with this many samples per pixel (2, 4 or 8; 1 is always true).
 bool SupportsSampleCount(unsigned samples);
-// The sample count the back buffer gets for a requested count (D3DMULTISAMPLE_TYPE's value): PIRATES_D3D9METAL_MSAA=2|4|8
-// replaces the request (the option that is not in the game yet), then the count is lowered to the nearest the device
-// supports. 1: no multisampling.
+// The sample count the back buffer gets for a requested count (D3DMULTISAMPLE_TYPE's value): PIRATES_D3D9METAL_MSAA=1|2|4|8
+// replaces the request (1 forces no multisampling), then the count is lowered to the nearest the device supports.
+// 1: no multisampling.
 unsigned EffectiveSamples(unsigned requested);
 Texture* BackBuffer(Device* device);
 
