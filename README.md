@@ -36,6 +36,9 @@ You need:
 
 The `README.txt` in the archive covers settings, controls, saves and what to send when it crashes.
 
+There are also Linux (x86-64) and macOS (Apple silicon, arm64) builds, which use SDL3 instead of the Windows APIs; how to build
+and run them is in [`linux/README.md`](linux/README.md) and [`macos/README.md`](macos/README.md).
+
 ## High-resolution textures (optional)
 
 The game can load denser world textures (terrain, ocean, ships, props, crew; not the menus, fonts or the HUD) from a

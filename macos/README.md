@@ -61,13 +61,15 @@ keeps its type; delete it (or use another `BUILD_DIR`) to change it.
 Unit checks (not built by default; build with the target name, then run the program from the build folder):
 
 ```sh
-cmake --build build/macos --target keycheck ffkeycheck sm1check stencilcheck statecheck cp1252check bmpdiff
+cmake --build build/macos --target keycheck ffkeycheck sm1check stencilcheck statecheck cp1252check msaacheck randcheck bmpdiff
 build/macos/keycheck                   # the SDL key table (number pad = arrow block)
 build/macos/ffkeycheck                 # fixed-function pipeline keys
 build/macos/sm1check [game folder]     # the Shader Model 1 translator; with a folder, also the game's own shaders
 build/macos/stencilcheck               # stencil and cull rules through the device (run from the build folder)
 build/macos/statecheck                 # state blocks
 build/macos/cp1252check                # Windows-1252 text narrowing
+build/macos/msaacheck                  # multisampling and supersampling through the device (needs a GPU; run with PIRATES_D3D9METAL_MSAA unset)
+build/macos/randcheck                  # the game's MSVC rand and srand (15 bits, a state per thread)
 build/macos/bmpdiff a.bmp b.bmp [--threshold N] [--mask x,y,w,h] [--diff out.bmp]   # compare two screenshots
 ```
 
@@ -187,7 +189,7 @@ For debugging:
 | `PIRATES_D3D9METAL_SERIAL` | `1`: wait for the GPU after every frame |
 | `PIRATES_D3D9METAL_NOPREWARM` | `1`: no background build of the pipelines in `prewarm.inc` at device creation |
 | `PIRATES_D3D9METAL_KEYS` | file: the row of each new fixed-function pipeline is appended (input of `macos/prewarm_cover.py`) |
-| `PIRATES_D3D9METAL_MSAA` | `2`, `4` or `8`: multisample the back buffer and its depth buffer whatever the game asks for (lowered to what the GPU supports; memory and frame time grow with the count). Unset, the game's Antialiasing setting (Video Settings, 4x by default) decides; `8` is accepted but lowered to the GPU's maximum (4 on Apple GPUs); `1` turns it off. At 4x about 0.7 GB of extra colour and depth at 5K, 0.18 GB at 1440p |
+| `PIRATES_D3D9METAL_MSAA` | `1`, `2`, `4` or `8`: multisample the back buffer and its depth buffer with this count whatever the game asks for (lowered to what the GPU supports; memory and frame time grow with the count). `1` turns multisampling off; `8` is accepted but lowered to the GPU's maximum (4 on Apple GPUs). Unset, the game's Antialiasing setting (Video Settings, 4x by default) decides. At 4x about 0.7 GB of extra colour and depth at 5K, 0.18 GB at 1440p |
 | `PIRATES_D3D9METAL_SSAA` | `1`: supersampling in a multisampled pass: every sample is shaded (not only the edges), with the texture detail biased by -0.5 / -1 at 2x / 4x so it follows the pixel; alpha-to-coverage is off then. Off unless set. The game sets it from Config.ini's `[Modern] Supersampling=1` (Video Settings, Antialiasing: "Supersampling 2x" / "4x", from the next start) unless it is already set, in which case the variable wins. Costs per-sample fragment shading, roughly 2-3x the GPU fragment time (about 1.9 ms a frame at 1440p, 4x, on an M4 Max, against 1.1 ms for MSAA 4x) |
 | `PIRATES_D3D9METAL_A2C` | `0`: no alpha-to-coverage on alpha-tested draws when MSAA is on (on by default for GREATER / GREATEREQUAL tests without blending; see `docs/features/macos_port.md`, "MSAA") |
 | `PIRATES_D3D9METAL_FRAMETIME` | set: frame and GPU times are logged; a value other than `1` is also the path of a CSV file for them |
