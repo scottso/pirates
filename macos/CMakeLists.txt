@@ -169,7 +169,7 @@ target_link_libraries(pirates64 PRIVATE win_compat ${ENGINE_LIBS} winshim d3dx m
 set_target_properties(pirates64 PROPERTIES BUILD_RPATH "${PIRATES_RPATHS}")
 
 # ---- The .app bundle: cmake --build build/macos --target app  ->  build/macos/app/Pirates64.app
-#                      cmake --build build/macos --target app-zip  ->  build/macos/Pirates64-macOS-arm64.zip
+#                      cmake --build build/macos --target app-dmg  ->  build/macos/Pirates64-macOS-arm64.dmg
 # Contents/MacOS/pirates64, Contents/Frameworks (SDL3, the five FFmpeg libraries and libd3d9metal, each under the
 # install name the rest of the build knows it by), Contents/Resources (d3d9metal.metallib, KeyMap_WASD.ini,
 # Pirates64.icns, pirates64_assets, readme, licences). The game's own data is never in it: the player's install is found as in the dev
@@ -178,7 +178,7 @@ set_target_properties(pirates64 PROPERTIES BUILD_RPATH "${PIRATES_RPATHS}")
 set(PIRATES_BUNDLE_ID "org.pirates64.Pirates64" CACHE STRING "CFBundleIdentifier (decided 2026-12-12)")
 set(PIRATES_SIGN_IDENTITY "-" CACHE STRING "codesign identity for the bundle ('-' is ad hoc)")
 set(APP ${CMAKE_BINARY_DIR}/app/Pirates64.app)
-set(APP_ZIP ${CMAKE_BINARY_DIR}/Pirates64-macOS-arm64.zip)
+set(APP_DMG ${CMAKE_BINARY_DIR}/Pirates64-macOS-arm64.dmg)
 string(TIMESTAMP BUILD_DATE "%Y%m%d")
 # CFBundleShortVersionString: our release's, from its v<x.y.z> tag. The release workflow passes it (its checkout has
 # no tags); otherwise the newest tag reachable from HEAD, and 0.0.0 before the first. Read at configure time.
@@ -194,7 +194,7 @@ configure_file(${CMAKE_CURRENT_SOURCE_DIR}/Info.plist.in ${CMAKE_BINARY_DIR}/Inf
 
 # The player's readme (package/README.txt, the one source): the build's date and commit, and the keyboard controls, which are
 # the same on every platform and are taken from dist/README.txt, from its "Keyboard controls" heading up to "If the game
-# crashes". It goes into the bundle and, beside the app, into the zip. Nothing else of the Windows readme applies here.
+# crashes". It goes into the bundle and, beside the app, into the disk image. Nothing else of the Windows readme applies here.
 set(PIRATES_README ${CMAKE_BINARY_DIR}/README.txt)
 file(READ ${ROOT}/dist/README.txt WINDOWS_README)
 string(FIND "${WINDOWS_README}" "Keyboard controls\n-----" KEYS_BEGIN)
@@ -259,16 +259,9 @@ add_custom_target(app
   COMMAND ${CMAKE_COMMAND} --install ${CMAKE_BINARY_DIR} --component app --prefix ${CMAKE_BINARY_DIR}/app
   DEPENDS pirates64 d3d9metal
   COMMENT "Pirates64.app" VERBATIM)
-# ditto keeps the code signature and the bundle's structure (zip(1) would store symlinks and attributes differently).
-# The zip holds Pirates64.app and README.txt (the player's readme, the same file as in the bundle) side by side; the bundle is copied into a staging
-# folder with ditto (a byte-for-byte copy, the signature stays valid) and the folder's contents are zipped.
-add_custom_target(app-zip
-  COMMAND ${CMAKE_COMMAND} -E rm -f ${APP_ZIP}
-  COMMAND ${CMAKE_COMMAND} -E rm -rf ${CMAKE_BINARY_DIR}/zipstage
-  COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_BINARY_DIR}/zipstage
-  COMMAND ditto --norsrc --noextattr ${APP} ${CMAKE_BINARY_DIR}/zipstage/Pirates64.app
-  COMMAND ${CMAKE_COMMAND} -E copy ${PIRATES_README} ${CMAKE_BINARY_DIR}/zipstage/README.txt
-  COMMAND ditto -c -k --norsrc --noextattr ${CMAKE_BINARY_DIR}/zipstage ${APP_ZIP}
-  COMMAND ${CMAKE_COMMAND} -E rm -rf ${CMAKE_BINARY_DIR}/zipstage
+# The disk image holds Pirates64.app, an Applications shortcut and README.txt (the player's readme, the same file as in the
+# bundle), in a window laid out by macos/package/dmg. The script also mounts the image and checks it.
+add_custom_target(app-dmg
+  COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/package/make-dmg.sh ${APP} ${PIRATES_README} ${APP_DMG}
   DEPENDS app
-  COMMENT "Pirates64-macOS-arm64.zip" VERBATIM)
+  COMMENT "Pirates64-macOS-arm64.dmg" VERBATIM)

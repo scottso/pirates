@@ -225,12 +225,13 @@ Requirements: `timeout` (not in stock macOS; `brew install coreutils`), and the 
 ## The .app bundle
 
 `python3 build.py --mac --app` (after the dependencies and tools above) builds the game and then makes
-`build/macos/app/Pirates64.app` and `build/macos/Pirates64-macOS-arm64.zip` (made with `ditto -c -k`, which keeps
-the signature). The zip holds `Pirates64.app` and, next to it, `README.txt`, the same file as the bundle's: `macos/package/README.txt`,
+`build/macos/app/Pirates64.app` and `build/macos/Pirates64-macOS-arm64.dmg` (`macos/package/make-dmg.sh`,
+which also mounts and checks it). The disk image holds `Pirates64.app`, an Applications shortcut and `README.txt`, the same file as the bundle's: `macos/package/README.txt`,
 with the build's date and commit filled in and the keyboard controls taken from `dist/README.txt` (the section between
 "Keyboard controls" and "If the game crashes"; configuring fails if either heading is gone, or if a `{PLACEHOLDER}` or
 `@NAME@` is left in the result). The same from an existing build: `cmake --build build/macos --target app` (the bundle) or
-`--target app-zip` (bundle and zip). It is an arm64 bundle for macOS 12 or later (`LSMinimumSystemVersion`).
+`--target app-dmg` (bundle and disk image). The image's window (background, icon positions) is `macos/package/dmg`,
+made by hand with `make_layout.py` there. It is an arm64 bundle for macOS 12 or later (`LSMinimumSystemVersion`).
 
 Contents (`Info.plist.in`, `bundle.cmake`, `package/`):
 
