@@ -41,6 +41,7 @@ env:
   UPSTREAM: Pannoniae/pirates
   PIRATES64: Pannoniae/pirates64
   IN_ASSET: Pirates64-macOS-arm64.zip           # the Mac zip of upstream's release.yml (its macos artifact), and of our own build
+  IN_DMG: Pirates64-macOS-arm64.dmg             # the same as a disk image, once upstream's build makes one (either is accepted)
   OUT_ASSET: Pirates64-macOS-arm64-signed.zip   # resign.sh's output (intermediate)
   # What the sign job attaches to the pirates64 release: a disk image with the signed, notarized, stapled app (macos/sign/dmg.sh; the
   # image is signed, notarized and stapled too), and a checksum asset. The checksum's presence (and agreement with the image) is the
@@ -200,6 +201,8 @@ jobs:
           # the tag in before signing).
           check_bundle() {
             local info ver bid
+            # this runner is Linux and cannot mount a disk image: the sign job's Pre-checks apply the same rule before anything is signed
+            case "$2" in *.dmg) echo "$1: the input is a disk image; its bundle is checked by the sign job"; return 0;; esac
             info=$(python3 -I -c '
           import plistlib, re, sys, zipfile
           z = zipfile.ZipFile(sys.argv[1])
@@ -390,10 +393,11 @@ jobs:
               if ! gh run download "$MATCH_RUN" --repo "$UPSTREAM" -n macos -D "$d" >/dev/null 2>&1; then
                 echo "could not download the macos artifact of run $MATCH_RUN"; rm -rf "$d"; return 5
               fi
-              if [ ! -f "$d/$IN_ASSET" ]; then echo "skip $t: the macos artifact of run $MATCH_RUN holds no $IN_ASSET"; rm -rf "$d"; return 1; fi
-              SHA=$(sha_of "$d/$IN_ASSET") SOURCE=run KEY=$SHA
-              echo "$t: input: upstream's Mac artifact from run $MATCH_RUN, zip sha256 $SHA"
-              check_bundle "$t" "$d/$IN_ASSET" || { rm -rf "$d"; return 4; }
+              in="$d/$IN_DMG"; [ -f "$in" ] || in="$d/$IN_ASSET"
+              if [ ! -f "$in" ]; then echo "skip $t: the macos artifact of run $MATCH_RUN holds no $IN_DMG or $IN_ASSET"; rm -rf "$d"; return 1; fi
+              SHA=$(sha_of "$in") SOURCE=run KEY=$SHA
+              echo "$t: input: upstream's Mac artifact from run $MATCH_RUN, ${in##*/} sha256 $SHA"
+              check_bundle "$t" "$in" || { rm -rf "$d"; return 4; }
               rm -rf "$d"
             else
               SHA="" SOURCE=build KEY="@${MATCH_HEAD:0:7}"
@@ -561,16 +565,24 @@ jobs:
         id: pkg
         run: |
           set -euo pipefail
-          zip="$GITHUB_WORKSPACE/src/build/macos/$IN_ASSET"
-          [ -f "$zip" ] || { echo "::error::the build made no $IN_ASSET"; exit 1; }
+          b="$GITHUB_WORKSPACE/src/build/macos"
           mkdir -p "$RUNNER_TEMP/chk" "$RUNNER_TEMP/pkg"
+          zip="$RUNNER_TEMP/pkg/$IN_ASSET"      # what the sign job gets: a zip, whichever of the two the commit's build makes
+          if [ -f "$b/$IN_DMG" ]; then
+            mkdir "$RUNNER_TEMP/mnt" "$RUNNER_TEMP/st"
+            hdiutil attach -readonly -nobrowse -noautoopen -mountpoint "$RUNNER_TEMP/mnt" "$b/$IN_DMG"
+            ditto "$RUNNER_TEMP/mnt/Pirates64.app" "$RUNNER_TEMP/st/Pirates64.app"
+            if [ -f "$RUNNER_TEMP/mnt/README.txt" ]; then cp "$RUNNER_TEMP/mnt/README.txt" "$RUNNER_TEMP/st/"; fi
+            hdiutil detach "$RUNNER_TEMP/mnt" || hdiutil detach -force "$RUNNER_TEMP/mnt"
+            ditto -c -k --norsrc --noextattr "$RUNNER_TEMP/st" "$zip"
+          elif [ -f "$b/$IN_ASSET" ]; then cp "$b/$IN_ASSET" "$zip"
+          else echo "::error::the build made no $IN_DMG or $IN_ASSET"; exit 1; fi
           ditto -x -k "$zip" "$RUNNER_TEMP/chk"
           app="$RUNNER_TEMP/chk/Pirates64.app"
-          [ -d "$app" ] || { echo "::error::the zip holds no Pirates64.app"; exit 1; }
+          [ -d "$app" ] || { echo "::error::the build's package holds no Pirates64.app"; exit 1; }
           [ "$(plutil -extract CFBundleShortVersionString raw -o - "$app/Contents/Info.plist")" = "$TAG" ] || { echo "::error::the bundle's version is not $TAG"; exit 1; }
           [ "$(plutil -extract CFBundleIdentifier raw -o - "$app/Contents/Info.plist")" = org.pirates64.Pirates64 ] || { echo "::error::bad bundle id"; exit 1; }
           codesign --verify --deep --strict "$app"
-          cp "$zip" "$RUNNER_TEMP/pkg/$IN_ASSET"
           sha=$(shasum -a 256 "$zip" | cut -d' ' -f1)
           echo "built zip sha256: $sha"
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
@@ -662,7 +674,8 @@ jobs:
             [[ "$WANT_SHA" =~ ^[0-9a-f]{64}$ ]] || { echo "::error::detect gave no valid SHA-256"; exit 1; }
             [[ "$TAG" =~ ^[0-9]+(\.[0-9]+)*$ ]] || { echo "::error::the tag is not a plain version"; exit 1; }
             gh run download "$RUN_ID" --repo "$UPSTREAM" -n macos -D "$RUNNER_TEMP/in" || { echo "::error::the macos artifact of run $RUN_ID cannot be downloaded (expired while waiting for approval? approve within 14 days of the run, or start it again)"; exit 1; }
-            have=$(shasum -a 256 "$RUNNER_TEMP/in/$IN_ASSET" | cut -d' ' -f1)
+            in="$RUNNER_TEMP/in/$IN_DMG"; [ -f "$in" ] || in="$RUNNER_TEMP/in/$IN_ASSET"
+            have=$(shasum -a 256 "$in" | cut -d' ' -f1)
             [ "$have" = "$WANT_SHA" ] || { echo "::error::the artifact changed since detect: $have, not $WANT_SHA"; exit 1; }
             echo "INPUT PATH: upstream's Mac artifact from run $RUN_ID (https://github.com/$UPSTREAM/actions/runs/$RUN_ID)"
           elif [ "$SOURCE" = build ]; then
@@ -678,11 +691,13 @@ jobs:
             gh run download "$RUN_ID" --repo "$UPSTREAM" -n macos -D "$RUNNER_TEMP/in"
             # END TEST MODE
           fi
-          n=$(find "$RUNNER_TEMP/in" -type f -name '*.zip' | wc -l | tr -d ' ')
-          [ "$n" = 1 ] || { echo "::error::expected exactly one zip in the input, found $n"; exit 1; }
-          zip=$(find "$RUNNER_TEMP/in" -type f -name '*.zip')
+          n=$(find "$RUNNER_TEMP/in" -type f \( -name '*.zip' -o -name '*.dmg' \) | wc -l | tr -d ' ')
+          [ "$n" = 1 ] || { echo "::error::expected exactly one zip or disk image in the input, found $n"; exit 1; }
+          zip=$(find "$RUNNER_TEMP/in" -type f \( -name '*.zip' -o -name '*.dmg' \))
           sha=$(shasum -a 256 "$zip" | cut -d' ' -f1)
           echo "input sha256: $sha"
+          # a disk image: its app and readme as a zip, which the steps below work on (the hashes above and in the notes are the image's)
+          case "$zip" in *.dmg) macos/sign/dmg.sh unpack "$zip" "$RUNNER_TEMP/unpacked/$IN_ASSET"; zip="$RUNNER_TEMP/unpacked/$IN_ASSET";; esac
           echo "zip=$zip" >> "$GITHUB_OUTPUT"
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
           {
@@ -690,7 +705,7 @@ jobs:
             if [ "$SOURCE" = run ]; then echo "Input: upstream's Mac artifact from run [$RUN_ID](https://github.com/$UPSTREAM/actions/runs/$RUN_ID)"
             elif [ "$SOURCE" = build ]; then echo "Input: built by this workflow from \`$UPSTREAM@$HEAD_SHA\` (run $RUN_ID has no usable macos artifact), version $TAG"
             else echo "Input: test mode, artifact of run $RUN_ID"; fi
-            echo "Input zip sha256: \`$sha\`"
+            echo "Input sha256: \`$sha\`"
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Pre-checks
@@ -1046,7 +1061,8 @@ jobs:
           elif [ "$SOURCE" = run ]; then
             [[ "$WANT_SHA" =~ ^[0-9a-f]{64}$ ]] || { echo "::error::detect gave no valid SHA-256"; exit 1; }
             gh run download "$RUN_ID" --repo "$UPSTREAM" -n macos -D "$RUNNER_TEMP/in"
-            have=$(shasum -a 256 "$RUNNER_TEMP/in/$IN_ASSET" | cut -d' ' -f1)
+            in="$RUNNER_TEMP/in/$IN_DMG"; [ -f "$in" ] || in="$RUNNER_TEMP/in/$IN_ASSET"
+            have=$(shasum -a 256 "$in" | cut -d' ' -f1)
             [ "$have" = "$WANT_SHA" ] || { echo "::error::the artifact changed since detect: $have, not $WANT_SHA"; exit 1; }
             echo "INPUT PATH: upstream's Mac artifact from run $RUN_ID"
           else
@@ -1055,10 +1071,12 @@ jobs:
             [ "$have" = "$WANT_SHA" ] || { echo "::error::the built zip is not the build job's: $have, not $WANT_SHA"; exit 1; }
             echo "INPUT PATH: built by this workflow from $UPSTREAM@$HEAD_SHA"
           fi
-          n=$(find "$RUNNER_TEMP/in" -type f -name '*.zip' | wc -l | tr -d ' ')
-          [ "$n" = 1 ] || { echo "::error::expected exactly one zip in the input, found $n"; exit 1; }
-          zip=$(find "$RUNNER_TEMP/in" -type f -name '*.zip')
+          n=$(find "$RUNNER_TEMP/in" -type f \( -name '*.zip' -o -name '*.dmg' \) | wc -l | tr -d ' ')
+          [ "$n" = 1 ] || { echo "::error::expected exactly one zip or disk image in the input, found $n"; exit 1; }
+          zip=$(find "$RUNNER_TEMP/in" -type f \( -name '*.zip' -o -name '*.dmg' \))
           echo "input sha256: $(shasum -a 256 "$zip" | cut -d' ' -f1)"
+          # a disk image: its app and readme as a zip, which the steps below work on (the hashes above and in the notes are the image's)
+          case "$zip" in *.dmg) macos/sign/dmg.sh unpack "$zip" "$RUNNER_TEMP/unpacked/$IN_ASSET"; zip="$RUNNER_TEMP/unpacked/$IN_ASSET";; esac
           echo "zip=$zip" >> "$GITHUB_OUTPUT"
 
       - name: Pre-checks

@@ -7,7 +7,8 @@
 # WANT_SHA (the SHA-256 of the input signed; only meaningful, and only used, for SOURCE=run: upstream's own artifact), RESIGN (true for
 # a manual run), REL_ID (optional: the release id detect saw), FILE (replace), GITHUB_REPOSITORY (for the repair command in messages),
 # RETRY_SLEEP (seconds, default 5).
-# A disk image already there is replaced only when it is our own earlier one (the checksum asset records its digest) and RESIGN is true.
+# A disk image already there is replaced only when its SHA-256 equals WANT_SHA (upstream's unsigned one, the very file we signed), or when it
+# is our own earlier one (the checksum asset records its digest) and RESIGN is true.
 # The zip is removed, after the disk image is in place, only when its SHA-256 equals WANT_SHA (upstream's unsigned zip, the very file we
 # signed) or it is our own earlier signed one ($OLD_ZIP_SUM records its digest). Any other file is left alone, with a warning.
 set -uo pipefail
@@ -52,7 +53,7 @@ pick() {
 lookup() { A_N="" A_ID="" A_STATE="" A_DIG="-" A_UP=""; read_rel || return 1; pick "$1"; }
 
 # classify: reads the release and decides. Sets Z_ID Z_SHA S_ID (empty when there is no such asset). Returns 0 when replacing is allowed
-# (nothing there, or our own disk image in a manual re-sign), 1 otherwise (after saying why).
+# (nothing there, upstream's unsigned image that we signed, or our own in a manual re-sign), 1 otherwise (after saying why).
 classify() {
   Z_ID="" Z_SHA="" S_ID=""
   read_rel || { err "cannot read the release $TAG of $PIRATES64"; return 1; }
@@ -75,11 +76,14 @@ classify() {
   Z_SHA=$(asset_sha "$zid" "$zdig") || { err "cannot read the SHA-256 of the $PUB_ASSET of $PIRATES64 release $TAG"; return 1; }
   local rec=""
   if [ "$sn" = 1 ] && [ "$sstate" = uploaded ]; then rec=$(recorded "$sid"); fi
+  if [ "$SOURCE" = run ] && [[ "$WANT_SHA" =~ ^[0-9a-f]{64}$ ]] && [ "$Z_SHA" = "$WANT_SHA" ]; then
+    echo "$TAG: the $PUB_ASSET on $PIRATES64 (sha256 $Z_SHA) is upstream's unsigned one, the very input signed here: it is replaced"; return 0
+  fi
   if [ -n "$rec" ] && [ "$rec" = "$Z_SHA" ]; then
     if [ "$RESIGN" = true ]; then echo "$TAG: replacing our earlier signed $PUB_ASSET (sha256 $Z_SHA)"; return 0; fi
     err "already done: the release $TAG already holds our signed $PUB_ASSET (sha256 $Z_SHA); not replacing it (a manual run with release=$TAG signs again)"; return 1
   fi
-  err "the release $TAG of $PIRATES64 has a $PUB_ASSET (sha256 $Z_SHA) that is not recognised: no checksum asset agrees with it, so it is not ours. Nothing is replaced. If it is a half-uploaded file of our own from an interrupted run, delete it by hand: gh release delete-asset $TAG $PUB_ASSET -y -R $PIRATES64   then run: $REPAIR"
+  err "the release $TAG of $PIRATES64 has a $PUB_ASSET (sha256 $Z_SHA) that is not recognised: it is not the input signed here, and no checksum asset agrees with it, so it is not ours. Nothing is replaced. If it is a half-uploaded file of our own from an interrupted run, delete it by hand: gh release delete-asset $TAG $PUB_ASSET -y -R $PIRATES64   then run: $REPAIR"
   return 1
 }
 

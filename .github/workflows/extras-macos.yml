@@ -353,9 +353,10 @@ jobs:
           st="$RUNNER_TEMP/stage"
           rm -rf "$st" "$RUNNER_TEMP/pkg"
           mkdir -p "$st" "$RUNNER_TEMP/pkg"
-          ditto -x -k "$GITHUB_WORKSPACE/extras-src/build/macos/$PKG_ASSET" "$st"
+          b="$GITHUB_WORKSPACE/extras-src/build/macos"      # the build makes a disk image, or a zip before upstream's switch to one
+          if [ -f "$b/${PKG_ASSET%.zip}.dmg" ]; then macos/sign/dmg.sh extract "$b/${PKG_ASSET%.zip}.dmg" "$st"; else ditto -x -k "$b/$PKG_ASSET" "$st"; fi
           app="$st/Pirates64.app"
-          [ -d "$app" ] || { echo "::error::the build's zip holds no Pirates64.app"; exit 1; }
+          [ -d "$app" ] || { echo "::error::the build's package holds no Pirates64.app"; exit 1; }
           ver=$(plutil -extract CFBundleShortVersionString raw -o - "$app/Contents/Info.plist")
           [ "$ver" = "$VER" ] || { echo "::error::the bundle's version is $ver, not $VER"; exit 1; }
           # The README.txt beside the app (not part of the signed bundle) is the extras one; resign.sh carries it over.

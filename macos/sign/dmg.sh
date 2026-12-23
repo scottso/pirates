@@ -10,13 +10,15 @@
 #       ID) and the stapled tickets of the image and the app.
 #   dmg.sh extract <file.dmg> <folder>
 #       copies the app and README.txt out of the image, for checks of their contents.
+#   dmg.sh unpack <file.dmg> <out.zip>
+#       the same as a zip, the form resign.sh takes: for an unsigned image made by upstream's build.
 set -euo pipefail
 
 VOLUME=Pirates64      # the window layout finds its background through this name
 APP_NAME=Pirates64.app
 layout="$(cd "$(dirname "$0")/../dmg" && pwd)"
 die() { echo "error: $*" >&2; exit 1; }
-usage() { sed -n '4,13s/^# \{0,1\}//p' "$0" >&2; exit 2; }
+usage() { sed -n '4,15s/^# \{0,1\}//p' "$0" >&2; exit 2; }
 
 TMP=$(mktemp -d "${TMPDIR:-/tmp}/dmg.XXXXXX")
 mounted=""
@@ -152,6 +154,14 @@ cmd_extract() {
   unmount || die "cannot unmount $1"
 }
 
+cmd_unpack() {
+  [ $# = 2 ] || usage
+  cmd_extract "$1" "$TMP/unpacked"
+  mkdir -p "$(dirname "$2")"
+  rm -f "$2"
+  ditto -c -k --norsrc --noextattr "$TMP/unpacked" "$2"
+}
+
 cmd=${1:-}
 [ $# = 0 ] || shift
-case "$cmd" in make) cmd_make "$@";; check) cmd_check "$@";; extract) cmd_extract "$@";; *) usage;; esac
+case "$cmd" in make) cmd_make "$@";; check) cmd_check "$@";; extract) cmd_extract "$@";; unpack) cmd_unpack "$@";; *) usage;; esac

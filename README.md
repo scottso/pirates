@@ -4,7 +4,7 @@ This branch signs the macOS build and builds the fork's extras release for macOS
 
 - `.github/workflows/sign-macos.yml`: the workflow.
 - `.github/workflows/extras-macos.yml` (display name "extras"; the file keeps its name), `extras.txt`, `macos/extras/plan.sh`, `macos/extras/notes.sh`, `macos/extras/player-notes.txt`: the extras release (see "Extras release").
-- `macos/sign/dmg.sh`: the published disk image. `make` builds it from `resign.sh`'s zip (`Pirates64.app`, an Applications shortcut, `README.txt` if the input had one, the window layout), signs, notarizes and staples it; `check` verifies and mounts it and checks what players get (only the expected files, the execute permission, `codesign`, and with `--full` also `spctl`, Notarized Developer ID, and `stapler validate` for both the image and the app); `extract` copies the app and readme out.
+- `macos/sign/dmg.sh`: the published disk image. `make` builds it from `resign.sh`'s zip (`Pirates64.app`, an Applications shortcut, `README.txt` if the input had one, the window layout), signs, notarizes and staples it; `check` verifies and mounts it and checks what players get (only the expected files, the execute permission, `codesign`, and with `--full` also `spctl`, Notarized Developer ID, and `stapler validate` for both the image and the app); `extract` copies the app and readme out; `unpack` does that into a zip, the form `resign.sh` takes.
 - `macos/dmg/`: the image's window layout (`background.tiff` and `DS_Store`), made by hand with `make_layout.py` (how is in the script) and committed; the workflows never run that script. The volume must stay named `Pirates64`, or the Finder does not find the background.
 - `macos/sign/p64dmg.sh`: our disk image on the pirates64 release: `check` (read only: may it go there?) and `replace` (the upload, below).
 - `macos/sign/p64notes.sh`: after the disk image is on the pirates64 release, corrects the Mac line of its notes (below, "The Mac line of the notes").
@@ -37,7 +37,7 @@ same Windows/Linux assets (the failure memo, below), and everything while anothe
    first, at most 10 runs, at most 8 artifact downloads per tick (the Linux artifact is only fetched when the Windows one matched). Needs at
    least a `.7z`; the assets must have been uploaded within 14 days (artifact retention) for a tick to try. No match: left alone, with a warning.
 2. **Pick the Mac input.** If that run's macOS job succeeded and its `macos` artifact is unexpired, the input is **upstream's Mac artifact from
-   that run** (its bundle id must be `org.pirates64.Pirates64` and its version the tag or `0.0.0`). Otherwise (the run's macOS job failed or has no
+   that run** (a zip or a disk image, whichever upstream's build makes; its bundle id must be `org.pirates64.Pirates64` and its version the tag or `0.0.0`, which for a disk image only the sign job checks). Otherwise (the run's macOS job failed or has no
    unexpired artifact) the input is **built by this workflow**: the `build` job (macOS runner, **no secrets**,
    read-only token; same host tools as upstream's `release.yml` macOS job and `extras-macos.yml`) checks out `Pannoniae/pirates` at the matched
    run's exact `head_sha`, builds it with `python build.py --mac --app` and `-DPIRATES_VERSION=<the pirates64 tag>`, checks the bundle (version equals
@@ -73,11 +73,11 @@ The log and the job summary say which input path was used: "upstream's Mac artif
 
 Only then does anything go out, **pirates64 first**, in the step that alone holds the token: it re-checks that the release exists, is published, that its
 tag still points at the same commit, and that its Windows/Linux assets (id, update time, digest) are unchanged since detect (so the run match still
-holds); then `macos/sign/p64dmg.sh replace`. **What may be replaced:** a `Pirates64-macOS-arm64.dmg` already on the release is replaced only when it is our own earlier one (the checksum asset
+holds); then `macos/sign/p64dmg.sh replace`. **What may be replaced:** a `Pirates64-macOS-arm64.dmg` already on the release is replaced only when its SHA-256 equals the input signed here (`source=run`: upstream's unsigned image), or when it is our own earlier one (the checksum asset
 records its digest) in a manual `-f release=<tag>` run (a scheduled run that finds it says "already done"); any other file of that name stops the run with a clear message, before signing and again right before the upload.
 **In this order, by asset id / name:** our old checksum and image deleted (a re-sign); the image uploaded (retried a few times) and its digest read back; the checksum uploaded **last** (retried) and read back; then the
 **Mac zip removed**, only when its SHA-256 equals the input signed here (`source=run`: upstream's unsigned zip) or it is our own earlier signed zip (its `.zip.sha256`, removed with it, records its digest). Any other zip (also upstream's for `source=build` or `copy`,
-where there is no hash to compare) is left there with a warning that gives the command to delete it by hand. So upstream's zip stays available until ours is up. The fork is replaced the same way (image, checksum, then our old zip pair).
+where there is no hash to compare) is left there with a warning that gives the command to delete it by hand. So upstream's zip stays available until ours is up (an upstream image has the same name as ours, so there is a short gap instead). The fork is replaced the same way (image, checksum, then our old zip pair).
 **If the upload is interrupted** the release never reads as done (no checksum, or one that disagrees). If the image did not go up, a manual `-f release=<tag>` run repairs it. If it did but its checksum
 failed, it matches nothing we know, so the next run stops and prints the exact `gh release delete-asset` command to run first, then `-f release=<tag>` again. The job fails loudly in both cases, and the failure memo stops
 ticks from retrying it: run the manual command. The release's title, tag, draft and latest flags and its other assets are never touched, and its notes only as described next. **Then the fork**
