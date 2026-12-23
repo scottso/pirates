@@ -1,0 +1,118 @@
+# Keeps this fork's branches up to date with Pannoniae/pirates. It builds and publishes nothing and has no secrets: the releases are made
+# in scottso/pirates-releases, which reads the `extras` branch. Schedules run only from the default branch, so this branch must stay the
+# fork's default branch.
+name: update-branches
+
+run-name: update-branches${{ inputs.dry_run && ' (dry run)' || '' }}
+
+on:
+  schedule:
+    - cron: '23 * * * *'      # off the hour, when GitHub delays or drops fewer scheduled runs
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: 'Only log what would be merged'
+        required: false
+        type: boolean
+        default: false
+
+permissions: {}
+
+concurrency:
+  group: update-branches
+  cancel-in-progress: false
+
+env:
+  UPSTREAM: Pannoniae/pirates
+
+jobs:
+  # The fork's `main` is fast-forwarded to upstream's, `main` merged into `high-res-assets`, and `high-res-assets` (and `main`, if still
+  # missing) merged into `extras`. GitHub makes the merges through the API, so they are signed by GitHub (web-flow); the maintainer
+  # accepted that for these automatic merges. A conflict is never resolved here: the job fails. It runs nothing from the repository.
+  update:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - name: Merge upstream into the fork
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DRY: ${{ inputs.dry_run }}
+        run: |
+          set -euo pipefail
+          if [ "$DRY" != true ]; then DRY=false; fi
+          owner=${UPSTREAM%/*}
+          errfile=$RUNNER_TEMP/api.err
+
+          fail() { echo "::error::$1"; echo "### Update failed" >> "$GITHUB_STEP_SUMMARY"; echo "$1" >> "$GITHUB_STEP_SUMMARY"; exit 1; }
+          # An API error, told apart: a conflict (409), a change to .github/workflows (GITHUB_TOKEN may not make those), anything else.
+          # $1 = what was being done, $2 = the branches (for the message), $3 = the error text.
+          api_error() {
+            case "$3" in
+              *workflow*|*"HTTP 403"*|*"not accessible by integration"*) fail "$1: GitHub refused (403 or a workflow message), most likely because upstream changed .github/workflows/* (the workflow token cannot create such commits). Needs a manual merge of $2: merge by hand, signed, and push. API said: $3" ;;
+              *"HTTP 409"*|*onflict*) fail "$1: merge conflict between $2. Merge by hand, signed, and push. Nothing else was attempted. API said: $3" ;;
+              *) fail "$1: unexpected API error between $2: $3" ;;
+            esac
+          }
+          # The commits $2 has that $1 lacks (refs, or owner:branch).
+          ahead() { gh api "repos/$GITHUB_REPOSITORY/compare/$1...$2?per_page=1" --jq .ahead_by; }
+
+          # merge <base> <head> <message>: merges head into base on the fork, through the API. 201 merged, 204 nothing to merge.
+          merge() {
+            local out
+            if out=$(gh api -X POST "repos/$GITHUB_REPOSITORY/merges" -f "base=$1" -f "head=$2" -f "commit_message=$3" 2>"$errfile"); then
+              if [ -z "$out" ]; then echo "$2 is already in $1 (204): nothing to merge"
+              else echo "merged $2 into $1: $(jq -r '.sha' <<<"$out")"; fi
+            else
+              api_error "merging $2 into $1" "$1 and $2" "$(cat "$errfile")"
+            fi
+          }
+
+          # a. The fork's main to upstream's main (fast-forward only).
+          up_ahead=$(ahead main "$owner:main")
+          fork_ahead=$(ahead "$owner:main" main)
+          [ "$fork_ahead" = 0 ] || fail "the fork's main is $fork_ahead commits ahead of $UPSTREAM main (not fast-forwardable): fix by hand (merge upstream main into it, signed, and push)"
+          if [ "$up_ahead" = 0 ]; then
+            echo "main is up to date with $UPSTREAM"
+          elif [ "$DRY" = true ]; then
+            echo "DRY RUN: would fast-forward main by $up_ahead commits from $UPSTREAM"
+          else
+            echo "fast-forwarding main by $up_ahead commits from $UPSTREAM"
+            if ! gh api -X POST "repos/$GITHUB_REPOSITORY/merge-upstream" -f branch=main >"$RUNNER_TEMP/mu.json" 2>"$errfile"; then
+              err=$(cat "$errfile")
+              case "$err" in
+                *workflow*|*"HTTP 409"*|*onflict*) ;;
+                *"HTTP 422"*) err="$err (422: the branch is not a branch of a fork, or the sync was refused)" ;;
+              esac
+              api_error "syncing main with $UPSTREAM" "main and $UPSTREAM main" "$err"
+            fi
+            echo "merge-upstream: $(jq -c '[.merge_type,.message]' "$RUNNER_TEMP/mu.json")"
+            [ "$(jq -r .merge_type "$RUNNER_TEMP/mu.json")" != merge ] || fail "merge-upstream made a merge commit on main, not a fast-forward: check main"
+          fi
+          # Compare against what main will be: in a dry run main is not moved, so upstream's main stands in for it.
+          main_ref=main; [ "$DRY" != true ] || main_ref="$owner:main"
+
+          # b. main into high-res-assets.
+          hra_needs=$(ahead high-res-assets "$main_ref")
+          if [ "$hra_needs" = 0 ]; then echo "high-res-assets already contains main"
+          elif [ "$DRY" = true ]; then echo "DRY RUN: would merge main ($hra_needs commits) into high-res-assets"
+          else merge high-res-assets main "Merge upstream main into high-res-assets"; fi
+
+          # c. high-res-assets into extras (it carries main with it); then main, if extras still lacks it.
+          # In a dry run high-res-assets has not been merged, so what it would hold is its own commits plus main's.
+          x_hra=$(ahead extras high-res-assets)
+          if [ "$x_hra" = 0 ] && [ "$hra_needs" != 0 ] && [ "$DRY" = true ]; then x_hra="$hra_needs"; fi
+          if [ "$x_hra" = 0 ]; then echo "extras already contains high-res-assets"
+          elif [ "$DRY" = true ]; then echo "DRY RUN: would merge high-res-assets into extras ($x_hra commits at least; carries main)"
+          else merge extras high-res-assets "Merge high-res-assets into extras"; fi
+          if [ "$DRY" = true ] && [ "$x_hra" != 0 ]; then
+            echo "DRY RUN: main would then be in extras through high-res-assets"
+          else
+            x_main=$(ahead extras "$main_ref")
+            if [ "$x_main" = 0 ]; then echo "extras already contains main"
+            elif [ "$DRY" = true ]; then echo "DRY RUN: would merge main ($x_main commits) into extras"
+            else merge extras main "Merge upstream main into extras"; fi
+          fi
+          x_sha=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/extras" --jq .object.sha)
+          echo "extras is at $x_sha"
