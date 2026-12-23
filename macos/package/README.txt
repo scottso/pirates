@@ -11,7 +11,8 @@ changelog (changelog.txt in its repository) lists every difference from the orig
 
 Install
 -------
-1. Copy Pirates64.app anywhere you like (Applications, your desktop, ...). It does not need to be near the game.
+1. Drag Pirates64.app to Applications, or anywhere else you like, and eject the disk image. It does not need to be near
+   the game.
 2. Have the game's folder on your Mac: the one that holds Pirates!.exe and the Assets folder (with Assets/Pak0.FPK).
    Nothing is installed into it or changed in it.
 3. Open Pirates64.app. The first time, it asks for the game folder (picking the Assets folder itself works too) and

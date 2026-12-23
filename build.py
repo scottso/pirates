@@ -18,7 +18,7 @@
       --mac           the native macOS (arm64) build: macos/CMakeLists.txt into build/macos (Ninja when installed),
                       after the engine working copy is made (docs/features/macos_port.md); extra arguments go to the build
       --app           with --mac: also make build/macos/app/Pirates64.app (ad hoc signed, self-contained, Metal) and
-                      build/macos/Pirates64-macOS-arm64.zip (macos/README.md)
+                      build/macos/Pirates64-macOS-arm64.dmg (macos/README.md)
       -v              MSBuild's normal verbosity instead of minimal
 
 The package (release/Pirates64.7z) is self-contained and unpacks straight into a Sid Meier's Pirates! install:
@@ -122,7 +122,7 @@ def mac(args, verbose=False, app=False):
     cmd = ['cmake', '--build', str(out)] + (['-v'] if verbose else []) + (['--'] + args if args else [])
     code = subprocess.run(cmd, cwd=ROOT).returncode
     if code == 0 and app:
-        code = subprocess.run(['cmake', '--build', str(out), '--target', 'app-zip'], cwd=ROOT).returncode
+        code = subprocess.run(['cmake', '--build', str(out), '--target', 'app-dmg'], cwd=ROOT).returncode
     return code
 
 

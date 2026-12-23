@@ -1,7 +1,7 @@
 # Builds the macOS (arm64) game on GitHub's runner, so a change to shared code that breaks the Mac build is seen
 # here: neither maintainer of the Windows build has a Mac. It builds the game and Pirates64.app (whose install step
 # checks that the bundle is self-contained and its ad hoc signature verifies) and runs the one unit check that needs
-# no GPU; it publishes nothing (release.yml's macos job builds the released zip).
+# no GPU; it publishes nothing (release.yml's macos job builds the released disk image).
 #
 # When it runs: a push to main, or by hand (Actions tab, "macOS build", "Run workflow"). Nothing runs for pull
 # requests. The token is read-only. The actions used are pinned to commits, as in release.yml.
