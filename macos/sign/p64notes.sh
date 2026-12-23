@@ -1,8 +1,8 @@
 #!/bin/bash
-# The Mac line of the notes of a Pannoniae/pirates64 release, after our signed zip replaced upstream's un-notarized one. Used by sign-macos.yml
+# The Mac line of the notes of a Pannoniae/pirates64 release, after our signed disk image replaced upstream's un-notarized zip. Used by sign-macos.yml
 # (the sign job, right after "Attach to the pirates64 release"). Upstream's notes say the Mac app is not notarized and how to get past that;
 # this replaces that one line:
-#   **Mac:** download `Pirates64-macOS-arm64.zip`. It is signed and notarized, so macOS opens it normally.
+#   **Mac:** download `Pirates64-macOS-arm64.dmg`. It is signed and notarized, so macOS opens it normally.
 # A line is replaced only when it starts with "**Mac" (any case; "**macOS" too) AND says it is not notarized / not signed (isn't, is not, not,
 # un-, un; ' or ’), and ONLY when exactly one line matches. The rest of the body is kept byte for byte (CRLF, trailing newline). Zero or several
 # matches, a body that changed between the two reads, an unreadable release: a ::warning:: and nothing is written. Only the `body` field is
@@ -32,7 +32,7 @@ read_rel "$dir/rel1.json" || warn "cannot read the release (or it has no body, o
 id=$(jq -r '.id' "$dir/rel1.json") || warn "cannot read the release id"
 [[ "$id" =~ ^[0-9]+$ ]] || warn "the release id is not a number"
 if [ -n "$REL_ID" ] && [ "$id" != "$REL_ID" ]; then warn "the release was replaced since detect"; fi
-# our zip must be there with its checksum (the swap happened or was found done)
+# our disk image must be there with its checksum (the swap happened or was found done)
 jq -e --arg a "$PUB_ASSET" --arg s "$SUM_ASSET" '[.assets[] | select(.state == "uploaded") | .name] as $n | ($n | index($a)) != null and ($n | index($s)) != null' "$dir/rel1.json" >/dev/null 2>&1 \
   || warn "the release does not hold our $PUB_ASSET and $SUM_ASSET"
 jq -j '.body' "$dir/rel1.json" > "$dir/body1" || warn "cannot read the notes"

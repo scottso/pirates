@@ -1,13 +1,13 @@
 #!/bin/bash
 # Prints the release notes of an extras release (stdout). All inputs are environment variables:
 # UPSTREAM PIRATES64 FORK (owner/repo), VER (upstream version, 1.2.4), EXTRAS_TAG (1.2.4-extras), EXTRAS_SHA (the extras commit that was
-# built), REPORT (dir with report.tsv, meta.tsv and label, from plan.sh), PLAIN_URL (the official release of VER), ZIP_NAME, ZIP_SHA, SIGN_LINE (one line on signing and
+# built), REPORT (dir with report.tsv, meta.tsv and label, from plan.sh), PLAIN_URL (the official release of VER), MAC_NAME, MAC_SHA (the disk image), SIGN_LINE (one line on signing and
 # notarization), WORKFLOW_URL.
 # Optional, for the Linux and Windows .zip files when they were built and are attached: LINUX_NAME and LINUX_SHA, WINDOWS_NAME and
 # WINDOWS_SHA (each pair set or both unset). PLAYER_NOTES (default: player-notes.txt next to this script): see "player_text" below. With neither pair the notes are those of a macOS-only release (the same text, without
 # the sections that name several files).
 set -euo pipefail
-: "${UPSTREAM:?}" "${PIRATES64:?}" "${FORK:?}" "${VER:?}" "${EXTRAS_TAG:?}" "${EXTRAS_SHA:?}" "${REPORT:?}" "${PLAIN_URL:?}" "${ZIP_NAME:?}" "${ZIP_SHA:?}" "${SIGN_LINE:?}"
+: "${UPSTREAM:?}" "${PIRATES64:?}" "${FORK:?}" "${VER:?}" "${EXTRAS_TAG:?}" "${EXTRAS_SHA:?}" "${REPORT:?}" "${PLAIN_URL:?}" "${MAC_NAME:?}" "${MAC_SHA:?}" "${SIGN_LINE:?}"
 label=$(cat "$REPORT/label")
 LINUX_NAME=${LINUX_NAME:-} LINUX_SHA=${LINUX_SHA:-} WINDOWS_NAME=${WINDOWS_NAME:-} WINDOWS_SHA=${WINDOWS_SHA:-}
 [ -z "$LINUX_NAME" ] || [ -n "$LINUX_SHA" ] || { echo "LINUX_NAME without LINUX_SHA" >&2; exit 1; }
@@ -99,7 +99,7 @@ if [ "$others" = true ]; then
   # Which file is for which system, and what is signed
   echo "## Which file is for which system"
   echo
-  echo "- \`$ZIP_NAME\`: **macOS** (Apple silicon): \`Pirates64.app\` and a \`README.txt\`. Developer ID signed and notarized."
+  echo "- \`$MAC_NAME\`: **macOS** (Apple silicon): open it and drag \`Pirates64.app\` to Applications; a \`README.txt\` is next to it. Developer ID signed and notarized."
   if [ -n "$LINUX_NAME" ]; then
     echo "- \`$LINUX_NAME\`: **Linux** x86-64, the AppImage and a \`README.txt\`. The .zip stores the AppImage's executable permission; if your unpacker drops it, \`chmod +x\` it. It needs your own copy of the game (the folder with \`Assets\`): it looks for a Steam or GOG install and asks if it finds none."
   fi
@@ -131,7 +131,7 @@ echo
 echo "- Contents: $EXTRAS_TAG ($label)"
 echo "- Built from the fork's \`extras\` branch at [\`${EXTRAS_SHA:0:7}\`]($fork_url/commit/$EXTRAS_SHA): upstream \`main\` and the branches above, merged"
 if [ "$others" = true ]; then echo "- Signing (macOS file): $SIGN_LINE"; else echo "- Signing: $SIGN_LINE"; fi
-echo "- $ZIP_NAME, SHA-256 \`$ZIP_SHA\`"
+echo "- $MAC_NAME, SHA-256 \`$MAC_SHA\`"
 if [ -n "$LINUX_NAME" ]; then echo "- $LINUX_NAME, SHA-256 \`$LINUX_SHA\`"; fi
 if [ -n "$WINDOWS_NAME" ]; then echo "- $WINDOWS_NAME, SHA-256 \`$WINDOWS_SHA\`"; fi
 echo "- Source: tag \`$EXTRAS_TAG\` on this fork, the \`extras\` branch's commit \`$EXTRAS_SHA\` (a signed commit, which GitHub shows as Verified). Built in [this run](${WORKFLOW_URL:-https://github.com/$FORK/actions})."

@@ -19,9 +19,9 @@
 # Environment: UPSTREAM, PIRATES64, FORK (owner/repo; the first two read only), GH_TOKEN (read access to the fork, the upstream API),
 # EXTRAS_FILE.
 # Test hooks: FORK_GIT_URL (default https://github.com/$FORK.git), UPSTREAM_GIT_URL (default https://github.com/$UPSTREAM.git),
-# FETCH_FILTER (default --filter=blob:none, "none" for no filter), FORK_ASSET (default Pirates64-macOS-arm64.zip: the file that marks
+# FETCH_FILTER (default --filter=blob:none, "none" for no filter), FORK_ASSET (default Pirates64-macOS-arm64.dmg: the file that marks
 # the fork's plain signed release; not the workflow's PLAIN_ASSET, which is resign.sh's output name), FORK_ASSET_LEGACY (default
-# Pirates64-macOS-arm64.7z: the same mark on releases signed before the signed build became a .zip).
+# Pirates64-macOS-arm64.zip: the same mark on releases signed before the signed build became a disk image).
 # Output in <report dir>: label, meta.tsv (key, value: base, release_commit, release_count, extras, plain), report.tsv (status,
 # branch, sha, pr, pr state, comment). Statuses: internal (an internal: line: build plumbing, kept out of the user-facing lists);
 # included; in-upstream (already in BASE, so not an extra any more). A merged PR whose commits are not in BASE yet stays
@@ -41,8 +41,8 @@ WORK=$1 XSHA=$2 VER=$3 REPORT=$4
 : "${UPSTREAM:?}" "${PIRATES64:?}" "${FORK:?}" "${GH_TOKEN:?}" "${EXTRAS_FILE:?}"
 FORK_GIT_URL=${FORK_GIT_URL:-https://github.com/$FORK.git}
 UPSTREAM_GIT_URL=${UPSTREAM_GIT_URL:-https://github.com/$UPSTREAM.git}
-export FORK_ASSET=${FORK_ASSET:-Pirates64-macOS-arm64.zip}     # exported: the jq below reads both as env.*
-export FORK_ASSET_LEGACY=${FORK_ASSET_LEGACY:-Pirates64-macOS-arm64.7z}
+export FORK_ASSET=${FORK_ASSET:-Pirates64-macOS-arm64.dmg}     # exported: the jq below reads both as env.*
+export FORK_ASSET_LEGACY=${FORK_ASSET_LEGACY:-Pirates64-macOS-arm64.zip}
 filter=(--filter=blob:none)
 [ "${FETCH_FILTER:-}" != none ] || filter=()
 [[ "$XSHA" =~ ^[0-9a-f]{40}$ ]] || die "not a commit id: $XSHA"

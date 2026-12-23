@@ -1,9 +1,9 @@
 name: sign-macos
 
 # Signs the macOS build of a Pannoniae/pirates64 release with a Developer ID, notarizes and staples it, and attaches it to
-# that release as Pirates64-macOS-arm64.zip, the name of upstream's own unsigned Mac zip, which it replaces (only a zip that is the
-# very input signed here, or our own earlier signed one: macos/sign/p64zip.sh; token: the PIRATES64_TOKEN secret of the "signing"
-# environment). Releases signed with the earlier .7z scheme hold a .7z instead (LEGACY_PUB) and count as done. Upstream has no
+# that release as the disk image Pirates64-macOS-arm64.dmg, in place of upstream's own unsigned Mac zip, which is removed (only a zip
+# that is the very input signed here, or our own earlier signed one: macos/sign/p64dmg.sh; token: the PIRATES64_TOKEN secret of the
+# "signing" environment). Releases signed before the disk image hold our signed zip instead (OLD_ZIP) and count as done. Upstream has no
 # tags: the release.yml run that made the release is found by content (its windows/linux artifacts are byte-identical to every
 # Windows/Linux asset of the release). The input is that run's "macos" artifact or, when it has none, the run's commit built by
 # the build job here. See README.md on this branch. Schedules run only from the default branch, so this branch must be the fork's
@@ -42,17 +42,17 @@ env:
   PIRATES64: Pannoniae/pirates64
   IN_ASSET: Pirates64-macOS-arm64.zip           # the Mac zip of upstream's release.yml (its macos artifact), and of our own build
   OUT_ASSET: Pirates64-macOS-arm64-signed.zip   # resign.sh's output (intermediate)
-  # What the sign job attaches to the pirates64 release: the signed, notarized, stapled app as a .zip (resign.sh's output, the name of
-  # upstream's own unsigned Mac zip, which it replaces), and a checksum asset whose name nothing upstream produces. The checksum's
-  # presence (and agreement with the .zip) is the "already signed" mark: it is uploaded last.
-  PUB_ASSET: Pirates64-macOS-arm64.zip
+  # What the sign job attaches to the pirates64 release: a disk image with the signed, notarized, stapled app (macos/sign/dmg.sh; the
+  # image is signed, notarized and stapled too), and a checksum asset. The checksum's presence (and agreement with the image) is the
+  # "already signed" mark: it is uploaded last.
+  PUB_ASSET: Pirates64-macOS-arm64.dmg
   UPSTREAM_URL: https://github.com/Pannoniae/pirates
   PIRATES64_URL: https://github.com/Pannoniae/pirates64
-  SUM_ASSET: Pirates64-macOS-arm64.zip.sha256
-  # The same two assets as an earlier version of this workflow made them (a .7z): a release that has them agreeing is signed and done,
-  # and they are never counted among the Windows/Linux assets the upstream run is matched to.
-  LEGACY_PUB: Pirates64-macOS-arm64.7z
-  LEGACY_SUM: Pirates64-macOS-arm64.7z.sha256
+  SUM_ASSET: Pirates64-macOS-arm64.dmg.sha256
+  # The Mac zip that the disk image replaces: upstream's unsigned one (no checksum asset), or ours from before the disk image, with its
+  # checksum: a release that has those two agreeing is signed and done.
+  OLD_ZIP: Pirates64-macOS-arm64.zip
+  OLD_ZIP_SUM: Pirates64-macOS-arm64.zip.sha256
   # Only pirates64 releases published at or after this are ever handled (by decision, 2026-12-14: 1.2.4 and every release before it are
   # left alone, detection and manual runs alike).
   SIGN_SINCE: '2026-12-14T00:00:00Z'
@@ -119,9 +119,9 @@ jobs:
           dl_left=$max_dl
           : > "$work/shacache"      # "<run id> <artifact name> <sha256 of every file in it>" ("-" when unusable); one tick only
           : > "$work/failed"        # "<tag> <sha256>" of sign jobs that failed or were rejected before
-          # The pirates64 assets that must come from the run: Windows .7z and Linux AppImage (not our own legacy .7z). Name, id, update time and digest are pinned
+          # The pirates64 assets that must come from the run: Windows .7z and Linux AppImage (never a Mac file). Name, id, update time and digest are pinned
           # (detect's value is re-read by the sign job just before it uploads; a replaced asset has a new id).
-          assets_jq='[.assets[] | select((.name | test("\\.(7z|AppImage)$")) and .name != env.PUB_ASSET and .name != env.LEGACY_PUB) | {name, id, updated_at, digest: (.digest // null)}] | sort_by(.name)'
+          assets_jq='[.assets[] | select(.name | test("\\.(7z|AppImage)$")) | {name, id, updated_at, digest: (.digest // null)}] | sort_by(.name)'
 
           # Upstream only requires its Windows job: a failed Linux job makes the run fail while the macOS job succeeded.
           # So the macOS job's own conclusion decides, not the run's (and a run qualifies by its artifacts, not by its conclusion).
@@ -273,13 +273,13 @@ jobs:
             [ "$dg" = "$rec" ] || return 1
             SIDE_DIG=$dg
           }
-          # zip_check <tag> <source> <input sha256>: may the release's $PUB_ASSET on pirates64 be replaced by ours? (macos/sign/p64zip.sh check:
-          # nothing there, upstream's unsigned zip that is the very input, or our own signed zip in a manual run). Says why not; returns 8.
-          zip_check() {
+          # dmg_check <tag> <source> <input sha256>: may our $PUB_ASSET go on the pirates64 release? (macos/sign/p64dmg.sh check: nothing
+          # of that name there, or our own disk image in a manual run). Says why not; returns 8.
+          dmg_check() {
             local resign=false out rc=0
             if [ "$CHECK_DONE" = false ]; then resign=true; fi
             if [ "$DO_P64" != true ] || [ "$DRY" = true ]; then return 0; fi
-            out=$(TAG=$1 SOURCE=$2 WANT_SHA=$3 RESIGN=$resign REL_ID=$REL_ID bash "$GITHUB_WORKSPACE/macos/sign/p64zip.sh" check 2>&1) || rc=$?
+            out=$(TAG=$1 SOURCE=$2 WANT_SHA=$3 RESIGN=$resign REL_ID=$REL_ID bash "$GITHUB_WORKSPACE/macos/sign/p64dmg.sh" check 2>&1) || rc=$?
             if [ "$CHECK_DONE" = true ]; then out=$(sed 's/^::error::/::warning::/' <<<"$out"); fi
             printf '%s\n' "$out"
             [ "$rc" = 0 ] || return 8
@@ -297,11 +297,11 @@ jobs:
           # there is no digest), known from the release alone. A tick looks it up BEFORE it searches for the run, so a release whose sign or
           # build job failed costs no API or download budget again; it is tried again when the assets change, or by hand.
           # There are two destinations, pirates64 first and then this fork (release <tag>, same files). A side is "done" when it holds our
-          # signed zip: the release has the checksum asset $SUM_ASSET (named so that nothing upstream produces can collide) and the SHA-256
-          # it records equals the digest of the release's $PUB_ASSET. The checksum is uploaded last, so a zip without it, or a zip that
-          # no longer agrees with it, is "not done". Releases of the earlier scheme (a .7z, $LEGACY_PUB, with $LEGACY_SUM) are done in the
-          # same way and left alone; ticks never repair them. The zip on pirates64 may be upstream's own unsigned one: it is replaced
-          # only when it is the very input signed here (source=run) or our own signed zip in a manual run (zip_check, p64zip.sh).
+          # signed disk image: the release has the checksum asset $SUM_ASSET (named so that nothing upstream produces can collide) and the SHA-256
+          # it records equals the digest of the release's $PUB_ASSET. The checksum is uploaded last, so an image without it, or one that
+          # no longer agrees with it, is "not done". Releases of the earlier scheme (a zip, $OLD_ZIP, with $OLD_ZIP_SUM) are done in the
+          # same way and left alone; ticks never repair them. A Mac zip on
+          # pirates64 never blocks: p64dmg.sh removes it once our disk image is up, when it is the input signed here or our own.
           # With CHECK_DONE=true (ticks): both sides done with the same file: skipped.
           # Only one side done (an interrupted run): that exact file is COPIED to the other side (source=copy, COPY_FROM, nothing is
           # signed again: two signatures of the same app would be different bytes). Copying needs no upstream run (its artifacts may have
@@ -310,7 +310,7 @@ jobs:
           # Returns 1: no input found; 2: already signed; 3: signing this input failed or was rejected before; 4: the bundle does not
           # pass the version and id rule; 5: a download failed; 6: the release is not usable (unreadable, draft, prerelease, published
           # before $SIGN_SINCE, tag unresolved, the fork has a draft release of that tag); 8: pirates64 has a $PUB_ASSET that may not be
-          # replaced (zip_check, macos/sign/p64zip.sh: only the very input signed here, or our own signed zip in a manual run).
+          # replaced (dmg_check, macos/sign/p64dmg.sh: only our own disk image, in a manual run).
           try_tag() {
             local t=$1 want_run=${2:-} rel d first frel drafts notes memo
             rel=$(gh api "repos/$PIRATES64/releases/tags/$t" 2>/dev/null) || { echo "$t: cannot read the $PIRATES64 release"; return 6; }
@@ -323,22 +323,22 @@ jobs:
             if [ -n "$drafts" ]; then echo "::error::this fork has a draft release for the tag $t; publish or delete it first (nothing is uploaded into a draft)"; return 6; fi
             REL_ID=$(jq -r .id <<<"$rel")
             REL_SHA=$(tag_commit "$PIRATES64" "$t") || { echo "skip $t: cannot resolve its tag in $PIRATES64 to a commit"; return 6; }
-            # p64: our signed zip (new scheme) or, failing that, our signed .7z of the earlier scheme (legacy); the same for the fork.
+            # p64: our signed disk image or, failing that, our signed zip of the earlier scheme (lsigned); the same for the fork.
             signed=false zdig="" lsigned=false ldig=""
             if signed_side "$t" "$PIRATES64" "$rel" "$PUB_ASSET" "$SUM_ASSET"; then signed=true zdig=$SIDE_DIG
-            elif signed_side "$t" "$PIRATES64" "$rel" "$LEGACY_PUB" "$LEGACY_SUM"; then lsigned=true ldig=$SIDE_DIG; fi
+            elif signed_side "$t" "$PIRATES64" "$rel" "$OLD_ZIP" "$OLD_ZIP_SUM"; then lsigned=true ldig=$SIDE_DIG; fi
             fk=false fs="" flk=false fls=""
             frel=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$t" 2>/dev/null) || frel=""
             if [ -n "$frel" ] && [ "$(jq -r '.draft == false' <<<"$frel")" = true ]; then
               if signed_side "$t" "$GITHUB_REPOSITORY" "$frel" "$PUB_ASSET" "$SUM_ASSET"; then fk=true fs=$SIDE_DIG
-              elif signed_side "$t" "$GITHUB_REPOSITORY" "$frel" "$LEGACY_PUB" "$LEGACY_SUM"; then flk=true fls=$SIDE_DIG; fi
+              elif signed_side "$t" "$GITHUB_REPOSITORY" "$frel" "$OLD_ZIP" "$OLD_ZIP_SUM"; then flk=true fls=$SIDE_DIG; fi
             fi
             COPY_FROM="" COPY_SHA="" DO_P64=true DO_FORK=true
             if [ "$CHECK_DONE" = true ]; then
               if [ "$signed" = true ] && [ "$fk" = true ] && [ "$zdig" = "$fs" ]; then
                 echo "skip $t: both $PIRATES64 and this fork hold our signed $PUB_ASSET (same sha256)"; return 2
               elif [ "$lsigned" = true ] && [ "$flk" = true ] && [ "$ldig" = "$fls" ]; then
-                echo "skip $t: both $PIRATES64 and this fork hold our signed $LEGACY_PUB (the earlier scheme, same sha256): done, left alone"; return 2
+                echo "skip $t: both $PIRATES64 and this fork hold our signed $OLD_ZIP (the earlier scheme, same sha256): done, left alone"; return 2
               elif [ "$signed" = true ]; then
                 COPY_FROM=p64 COPY_SHA=$zdig DO_P64=false
                 echo "$t: $PIRATES64 has our signed $PUB_ASSET; this fork's release is missing or differs: it will be copied there"
@@ -346,7 +346,7 @@ jobs:
                 COPY_FROM=fork COPY_SHA=$fs DO_FORK=false
                 echo "$t: this fork has our signed $PUB_ASSET; $PIRATES64 lacks it: it will be copied there"
               elif [ "$lsigned" = true ] || [ "$flk" = true ]; then
-                echo "skip $t: signed with the earlier $LEGACY_PUB scheme on one side only; it is not repaired by ticks (start it by hand with -f release=$t to sign it again as a $PUB_ASSET)"; return 1
+                echo "skip $t: signed with the earlier $OLD_ZIP scheme on one side only; it is not repaired by ticks (start it by hand with -f release=$t to sign it again as a $PUB_ASSET)"; return 1
               fi
             fi
             if [ "$DRY" = true ]; then COPY_FROM="" COPY_SHA="" DO_P64=true DO_FORK=true; fi     # a dry run signs ad hoc and publishes nothing
@@ -354,7 +354,7 @@ jobs:
             # The Windows/Linux assets the run must have built.
             ASSETS=$(jq -c "$assets_jq" <<<"$rel")
             [ "$(jq 'map(select(.name | endswith(".7z"))) | length' <<<"$ASSETS")" -gt 0 ] || { echo "skip $t: the release has no Windows .7z asset (yet)"; return 1; }
-            first=$(jq -r '[.assets[] | select((.name | test("\\.(7z|AppImage)$")) and .name != env.PUB_ASSET and .name != env.LEGACY_PUB) | .created_at] | min' <<<"$rel")
+            first=$(jq -r '[.assets[] | select(.name | test("\\.(7z|AppImage)$")) | .created_at] | min' <<<"$rel")
             # The failure memo, before any search for the run.
             memo=$(jq -r '.[] | "\(.name) \(.digest // "\(.id) \(.updated_at)")"' <<<"$ASSETS" | sort | shasum -a 256 | cut -c1-8)
             MEMO=$memo
@@ -375,7 +375,7 @@ jobs:
                 if need_run "$t" "$first" "$want_run"; then RUN=$MATCH_RUN HEAD=$MATCH_HEAD; else RUN="" HEAD=""; fi
               fi
               [ -n "$HEAD" ] && [ -n "$RUN" ] || { RUN="" HEAD=""; echo "::notice::$t: the upstream run and commit are not known for the fork release's notes (the earlier notes have none and the run is no longer found); the notes will say so"; }
-              zip_check "$t" copy "" || return $?
+              dmg_check "$t" copy "" || return $?
               TAG=$t
               return 0
             fi
@@ -399,7 +399,7 @@ jobs:
               SHA="" SOURCE=build KEY="@${MATCH_HEAD:0:7}"
               echo "::notice::release $t: run $MATCH_RUN has no usable macos artifact (it predates the Mac job, the job failed or the artifact expired); input: built by this workflow from $UPSTREAM@$MATCH_HEAD with PIRATES_VERSION=$t"
             fi
-            zip_check "$t" "$SOURCE" "$SHA" || return $?
+            dmg_check "$t" "$SOURCE" "$SHA" || return $?
             TAG=$t RUN=$MATCH_RUN HEAD=$MATCH_HEAD
           }
 
@@ -440,7 +440,7 @@ jobs:
             [[ "$IN_REL" =~ $tag_re ]] || fail "release must look like 1.2.4 (digits and dots only)"
             CHECK_DONE=false
             rc=0; try_tag "$IN_REL" "$IN_RUN" || rc=$?
-            [ "$rc" = 0 ] || fail "cannot sign release $IN_REL (code $rc; see the log above: no usable Pannoniae/pirates release.yml run for it, a failed bundle check, an unusable release (a draft, a prerelease, published before $SIGN_SINCE, a draft fork release of that tag), a Mac zip on the release that may not be replaced (code 8) or a failed download)"
+            [ "$rc" = 0 ] || fail "cannot sign release $IN_REL (code $rc; see the log above: no usable Pannoniae/pirates release.yml run for it, a failed bundle check, an unusable release (a draft, a prerelease, published before $SIGN_SINCE, a draft fork release of that tag), a $PUB_ASSET on the release that may not be replaced (code 8) or a failed download)"
             RESIGN=true
           else
             # Do not start while another run of this workflow is anywhere in its life (queued, running, or waiting in the sign job for
@@ -633,14 +633,13 @@ jobs:
           [ "$can" = true ] || { echo "::error::PIRATES64_TOKEN has no write access to $PIRATES64 (the account must be a collaborator, and the classic token needs public_repo)"; exit 1; }
           echo "PIRATES64_TOKEN is set and can write to $PIRATES64"
 
-      # Before anything is signed: may the release's Mac zip be replaced by ours? (p64zip.sh: nothing there, upstream's unsigned zip that is the
-      # very input signed here, or our own signed zip in a manual run; anything else is never replaced and stops the run here.) Checked
-      # again, right before the swap, by the attach step.
-      - name: Check the Mac zip on the pirates64 release
+      # Before anything is signed: may our disk image go on the release? (p64dmg.sh: nothing of that name there, or our own earlier one in
+      # a manual run; anything else is never replaced and stops the run here.) Checked again, right before the upload, by the attach step.
+      - name: Check that our disk image may go on the pirates64 release
         if: needs.detect.outputs.test != 'true' && needs.detect.outputs.do_p64 == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
-        run: macos/sign/p64zip.sh check
+        run: macos/sign/p64dmg.sh check
 
       # source=build: the app the build job made, from this run's own artifact.
       - name: Fetch the built app
@@ -789,7 +788,7 @@ jobs:
           echo "identity found, team matches the pin"
           echo "hash=$hash" >> "$GITHUB_OUTPUT"
 
-      - name: Re-sign, notarize and staple
+      - name: Re-sign, notarize and staple the app
         if: needs.detect.outputs.copy_from == ''
         env:
           ZIP: ${{ steps.pre.outputs.zip }}
@@ -824,22 +823,28 @@ jobs:
           echo "TeamIdentifier matches the pin"
           rm -rf "$chk"
 
-      # The published form is resign.sh's own zip (ditto: the app with its links, permissions, signature and stapled ticket, and README.txt
-      # if the input had one), under the published name. checkzip.sh unpacks it with ditto into a fresh folder and checks that: no
-      # __MACOSX or ._ entries, only the app and README.txt at the top, links and the execute permission intact, codesign, spctl
-      # (Notarized Developer ID), stapler.
-      - name: Check the zip we publish
+      # The published form: resign.sh's app and the input's README.txt in a disk image, which is signed, notarized and stapled as well.
+      # The check mounts it: only the expected files, codesign, spctl (Notarized Developer ID) and stapler for the image and the app.
+      - name: Make, notarize and check the disk image
         if: needs.detect.outputs.copy_from == ''
+        env:
+          HASH: ${{ steps.identity.outputs.hash }}
+          NOTARY_KEY_P8_BASE64: ${{ secrets.NOTARY_KEY_P8_BASE64 }}
+          NOTARY_KEY_ID: ${{ secrets.NOTARY_KEY_ID }}
+          NOTARY_ISSUER_ID: ${{ secrets.NOTARY_ISSUER_ID }}
         run: |
           set -euo pipefail
-          mkdir -p "$RUNNER_TEMP/pub"
-          cp "$RUNNER_TEMP/out/$OUT_ASSET" "$RUNNER_TEMP/pub/$PUB_ASSET"
-          macos/sign/checkzip.sh "$RUNNER_TEMP/pub/$PUB_ASSET" --full
+          umask 077
+          printf '%s' "$NOTARY_KEY_P8_BASE64" | base64 --decode > "$RUNNER_TEMP/AuthKey.p8"
+          macos/sign/dmg.sh make "$RUNNER_TEMP/out/$OUT_ASSET" "$RUNNER_TEMP/pub/$PUB_ASSET" --identity "$HASH" \
+            --notary-key "$RUNNER_TEMP/AuthKey.p8" --notary-key-id "$NOTARY_KEY_ID" --notary-issuer "$NOTARY_ISSUER_ID"
+          rm -f "$RUNNER_TEMP/AuthKey.p8"
+          macos/sign/dmg.sh check "$RUNNER_TEMP/pub/$PUB_ASSET" --full
 
-      # An interrupted earlier run left our signed zip on one side only: that exact file goes to the other side. Nothing is signed
+      # An interrupted earlier run left our signed disk image on one side only: that exact file goes to the other side. Nothing is signed
       # again (a second signature would be different bytes, so the two places would no longer hold the same file). It is checked first:
       # the recorded and the expected SHA-256, and the same checks as a fresh one.
-      - name: Take our signed zip from the side that has it
+      - name: Take our signed disk image from the side that has it
         if: needs.detect.outputs.copy_from != ''
         env:
           GH_TOKEN: ${{ github.token }}
@@ -851,11 +856,11 @@ jobs:
           gh release download "$TAG" --repo "$repo" -p "$PUB_ASSET" -p "$SUM_ASSET" -D "$RUNNER_TEMP/pub"
           [ "$(shasum -a 256 "$RUNNER_TEMP/pub/$PUB_ASSET" | cut -d' ' -f1)" = "$COPY_SHA" ] || { echo "::error::the $PUB_ASSET of $repo is not the one detect saw"; exit 1; }
           (cd "$RUNNER_TEMP/pub" && shasum -a 256 -c "$SUM_ASSET")
-          macos/sign/checkzip.sh "$RUNNER_TEMP/pub/$PUB_ASSET" --full
+          macos/sign/dmg.sh check "$RUNNER_TEMP/pub/$PUB_ASSET" --full
           echo "INPUT PATH: no new signing; copied our signed $PUB_ASSET (sha256 $COPY_SHA) from $repo"
           echo "Copied our earlier signed \`$PUB_ASSET\` (sha256 \`$COPY_SHA\`) from $repo; nothing signed again." >> "$GITHUB_STEP_SUMMARY"
 
-      # Test mode: a prerelease on this fork (the signed zip and a checksum file), nothing on pirates64.
+      # Test mode: a prerelease on this fork (the signed disk image and a checksum file), nothing on pirates64.
       - name: Publish the test prerelease
         if: needs.detect.outputs.test == 'true'
         env:
@@ -884,12 +889,12 @@ jobs:
               --title "TEST ONLY - delete me (signing test of upstream run $RUN_ID)" --notes-file notes.md
           fi
 
-      # The normal path: put the signed zip and its checksum on the pirates64 release (macos/sign/p64zip.sh replace). Only the Mac zip
-      # (upstream's unsigned one, when it is the very input signed here, or our own earlier signed one) and our checksum are replaced;
-      # nothing else of the release is touched (not its title, tag, draft or latest flags, nor any other asset, except our own
-      # legacy .7z and its checksum, removed after the zip is in place; its notes are changed only by the next step). Order, all by asset id and name: re-read and decide again; our old
-      # checksum deleted; the old zip deleted; our zip uploaded under its final name (retried) and its digest read back; the checksum
-      # uploaded LAST (retried) and read back. A failure after the old zip is gone fails the job with the command that repairs it.
+      # The normal path: put the disk image and its checksum on the pirates64 release (macos/sign/p64dmg.sh replace). Only our own earlier
+      # disk image and checksum are replaced, and only the Mac zip it replaces is removed (upstream's unsigned one, when it is the very
+      # input signed here, or our own earlier signed one), after the image is in place; nothing else of the release is touched (not its
+      # title, tag, draft or latest flags, nor any other asset; its notes are changed only by the next step). Order: re-read and decide
+      # again; our old checksum and image deleted; the image uploaded (retried) and its digest read back; the checksum uploaded LAST
+      # (retried) and read back; the zip removed. A failure before that last part fails the job with the command that repairs it.
       - name: Attach to the pirates64 release
         if: needs.detect.outputs.test != 'true' && needs.detect.outputs.do_p64 == 'true'
         env:
@@ -902,7 +907,7 @@ jobs:
           rel=$(gh api "repos/$PIRATES64/releases/tags/$TAG") || { echo "::error::the release $TAG of $PIRATES64 is gone or a draft now"; exit 1; }
           [ "$(jq -r '.id' <<<"$rel")" = "$REL_ID" ] || { echo "::error::the release $TAG was replaced since detect"; exit 1; }
           [ "$(jq -r '.draft == false and .prerelease == false' <<<"$rel")" = true ] || { echo "::error::the release $TAG is a draft or a prerelease now"; exit 1; }
-          now_assets=$(jq -c '[.assets[] | select((.name | test("\\.(7z|AppImage)$")) and .name != env.PUB_ASSET and .name != env.LEGACY_PUB) | {name, id, updated_at, digest: (.digest // null)}] | sort_by(.name)' <<<"$rel")
+          now_assets=$(jq -c '[.assets[] | select(.name | test("\\.(7z|AppImage)$")) | {name, id, updated_at, digest: (.digest // null)}] | sort_by(.name)' <<<"$rel")
           [ "$now_assets" = "$ASSETS" ] || { echo "::error::the Windows/Linux assets of the release changed since detect (the run match no longer holds): $now_assets, not $ASSETS"; exit 1; }
           tag_commit() {   # as detect's: an annotated tag is followed once
             local o t x
@@ -913,13 +918,13 @@ jobs:
           }
           now=$(tag_commit "$PIRATES64" "$TAG")
           [ "$now" = "$REL_SHA" ] || { echo "::error::the tag $TAG of $PIRATES64 moved since detect: ${now:-none}, not $REL_SHA"; exit 1; }
-          FILE="$RUNNER_TEMP/pub/$PUB_ASSET" macos/sign/p64zip.sh replace
+          FILE="$RUNNER_TEMP/pub/$PUB_ASSET" macos/sign/p64dmg.sh replace
           out_sha=$(shasum -a 256 "$RUNNER_TEMP/pub/$PUB_ASSET" | cut -d' ' -f1)
           echo "Attached \`$PUB_ASSET\` (sha256 \`$out_sha\`) to https://github.com/$PIRATES64/releases/tag/$TAG ($SOURCE input, run $RUN_ID)." >> "$GITHUB_STEP_SUMMARY"
 
       # The notes of the pirates64 release say the Mac app is not notarized; now it is. macos/sign/p64notes.sh replaces that one line (only when
-      # exactly one line says so; everything else of the notes is kept byte for byte; only the body is sent) after the zip is on the release,
-      # also when a manual run finds our signed zip already there (copy from pirates64, nothing attached). Best effort: a problem is a warning
+      # exactly one line says so; everything else of the notes is kept byte for byte; only the body is sent) after the image is on the release,
+      # also when a manual run finds our disk image already there (copy from pirates64, nothing attached). Best effort: a problem is a warning
       # and never fails the job or stops the fork release below. Never in test mode, and a dry run is another job.
       - name: Correct the Mac line of the pirates64 release notes
         if: needs.detect.outputs.test != 'true' && (needs.detect.outputs.do_p64 == 'true' || needs.detect.outputs.copy_from == 'p64')
@@ -963,19 +968,19 @@ jobs:
           $commit_line
           - Input: $how.
           - SHA-256 of $PUB_ASSET: \`$out_sha\`
-          - The same file is the macOS download of the official release, where it replaces upstream's un-notarized Mac zip of the same name.
+          - The same file is the macOS download of the official release, where it replaces upstream's un-notarized Mac zip.
           - Signed by: $WORKFLOW_URL
           NOTES
           title="Pirates64 $TAG (macOS, Developer ID signed)"
           if existing=$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '[.assets[].name]' 2>/dev/null); then
-            # Our old zip first, so an interrupted replacement reads as "not done" and is repaired.
+            # Our old disk image first, so an interrupted replacement reads as "not done" and is repaired.
             if [ "$(jq -r 'index(env.PUB_ASSET) != null' <<<"$existing")" = true ]; then
               gh release delete-asset "$TAG" "$PUB_ASSET" -y --repo "$GITHUB_REPOSITORY"
             fi
             gh release upload "$TAG" "$up/$PUB_ASSET" --clobber --repo "$GITHUB_REPOSITORY"
             gh release upload "$TAG" "$up/$SUM_ASSET" --clobber --repo "$GITHUB_REPOSITORY"
-            # Our own legacy .7z and checksum (a release signed with the earlier scheme), once the zip is in place.
-            for old in "$LEGACY_SUM" "$LEGACY_PUB"; do
+            # Our own zip and checksum (a release signed before the disk image), once the image is in place.
+            for old in "$OLD_ZIP_SUM" "$OLD_ZIP"; do
               if [ "$(O=$old jq -r 'index(env.O) != null' <<<"$existing")" = true ]; then gh release delete-asset "$TAG" "$old" -y --repo "$GITHUB_REPOSITORY"; fi
             done
             gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --title "$title" --notes-file "$RUNNER_TEMP/fork-notes.md"
@@ -1085,13 +1090,12 @@ jobs:
           ZIP: ${{ steps.fetch.outputs.zip }}
         run: macos/sign/resign.sh "$ZIP" --identity - --no-notarize --out "$RUNNER_TEMP/out"
 
-      # The published form, ad hoc: the zip must pass the same checks (no spctl or stapler without notarization).
-      - name: Check the zip we publish
+      # The published form, ad hoc: the disk image must pass the same checks (no spctl or stapler without notarization).
+      - name: Make and check the disk image
         run: |
           set -euo pipefail
-          mkdir -p "$RUNNER_TEMP/pub"
-          cp "$RUNNER_TEMP/out/$OUT_ASSET" "$RUNNER_TEMP/pub/$PUB_ASSET"
-          macos/sign/checkzip.sh "$RUNNER_TEMP/pub/$PUB_ASSET"
+          macos/sign/dmg.sh make "$RUNNER_TEMP/out/$OUT_ASSET" "$RUNNER_TEMP/pub/$PUB_ASSET" --identity - --no-notarize
+          macos/sign/dmg.sh check "$RUNNER_TEMP/pub/$PUB_ASSET"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

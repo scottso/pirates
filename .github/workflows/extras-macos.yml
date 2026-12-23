@@ -3,7 +3,7 @@ name: extras
 # Builds an "extras" release of this fork: the fork's `extras` branch, as it stands, built directly for macOS, Linux and Windows.
 # `extras` is upstream's `main` plus the extras' branches, merged (by the maintainer, signed, or by the update job, whose merges GitHub signs) and pushed. The macOS
 # build is Developer ID signed and notarized with the same secrets as sign-macos.yml; the Linux AppImage and the Windows package are
-# built the way upstream's release.yml builds them and are not code-signed. Every download is a .zip with the program and a
+# built the way upstream's release.yml builds them and are not code-signed. The macOS download is a disk image, the others are .zip files, each with the program and a
 # README.txt that says this is the extras build (macos/extras/readme.sh). All are published on this fork in one release,
 # <version>-extras, <version>-extras.2 ... where <version> is the latest release of Pannoniae/pirates64. Only the macOS build is
 # required: the Linux and Windows jobs are optional and independent (a failed one is a red job in the run and its file is left
@@ -43,8 +43,8 @@ env:
   PIRATES64: Pannoniae/pirates64
   PLAIN_ASSET: Pirates64-macOS-arm64-signed.zip
   PKG_ASSET: Pirates64-macOS-arm64.zip
-  OUT_ASSET: Pirates64-macOS-arm64-extras.zip
-  # What is published: one .zip a platform, each holding the program and a README.txt (the Windows one keeps the name the
+  OUT_ASSET: Pirates64-macOS-arm64-extras.dmg
+  # What is published: a disk image for macOS (macos/sign/dmg.sh) and a .zip for Linux and Windows, each holding the program and a README.txt (the Windows one keeps the name the
   # build gives it, pirates64_readme.txt).
   LINUX_ASSET: Pirates64-Linux-x86_64-extras.zip
   WINDOWS_ASSET: Pirates64-Windows-x64-extras.zip
@@ -745,10 +745,11 @@ jobs:
           printf '%s' "$NOTARY_KEY_P8_BASE64" | base64 --decode > "$RUNNER_TEMP/AuthKey.p8"
           macos/sign/resign.sh "$RUNNER_TEMP/in/$PKG_ASSET" --identity "$HASH" \
             --notary-key "$RUNNER_TEMP/AuthKey.p8" --notary-key-id "$NOTARY_KEY_ID" --notary-issuer "$NOTARY_ISSUER_ID" \
-            --out "$RUNNER_TEMP/out"
+            --out "$RUNNER_TEMP/resigned"
+          # the published form: a disk image, signed, notarized and stapled as well
+          macos/sign/dmg.sh make "$RUNNER_TEMP/resigned/$PLAIN_ASSET" "$RUNNER_TEMP/out/$OUT_ASSET" --identity "$HASH" \
+            --notary-key "$RUNNER_TEMP/AuthKey.p8" --notary-key-id "$NOTARY_KEY_ID" --notary-issuer "$NOTARY_ISSUER_ID"
           rm -f "$RUNNER_TEMP/AuthKey.p8"
-          # resign.sh's output name is fixed; the extras zip has its own
-          mv "$RUNNER_TEMP/out/$PLAIN_ASSET" "$RUNNER_TEMP/out/$OUT_ASSET"
 
       - name: Post-checks
         env:
@@ -756,11 +757,11 @@ jobs:
         run: |
           set -euo pipefail
           chk="$RUNNER_TEMP/post"
-          mkdir -p "$chk"
-          ditto -x -k "$RUNNER_TEMP/out/$OUT_ASSET" "$chk"
+          macos/sign/dmg.sh check "$RUNNER_TEMP/out/$OUT_ASSET" --full
+          macos/sign/dmg.sh extract "$RUNNER_TEMP/out/$OUT_ASSET" "$chk"
           app=$(find "$chk" -maxdepth 1 -name '*.app')
-          # the published zip: the app and README.txt at the top level, nothing else, and the extras readme
-          [ "$(ls -A "$chk" | sort | tr '\n' ' ')" = "Pirates64.app README.txt " ] || { echo "::error::the signed zip does not hold exactly Pirates64.app and README.txt"; ls -A "$chk"; exit 1; }
+          # the app and the extras readme are in the image
+          [ "$(ls -A "$chk" | sort | tr '\n' ' ')" = "Pirates64.app README.txt " ] || { echo "::error::the disk image does not hold Pirates64.app and README.txt"; ls -A "$chk"; exit 1; }
           grep -qF "Pirates64 $EXTRAS_TAG: the extras build" "$chk/README.txt" || { echo "::error::README.txt is not the extras readme"; exit 1; }
           spctl_out=$(spctl -a -vv -t exec "$app" 2>&1) || { echo "::error::spctl rejected the app"; exit 1; }
           case "$spctl_out" in *"source=Notarized Developer ID"*) echo "spctl: Notarized Developer ID";; *) echo "::error::spctl did not report Notarized Developer ID"; exit 1;; esac
@@ -791,7 +792,7 @@ jobs:
             exit 1
           fi
           cd "$RUNNER_TEMP/out"
-          # The files of the release: the macOS zip, then the optional ones that were built (SHA256SUMS.txt lists them all).
+          # The files of the release: the macOS disk image, then the optional ones that were built (SHA256SUMS.txt lists them all).
           files=("$OUT_ASSET")
           unset LINUX_NAME LINUX_SHA WINDOWS_NAME WINDOWS_SHA
           if [ "$HAVE_LINUX" = true ]; then
@@ -807,16 +808,16 @@ jobs:
             export WINDOWS_NAME=$WINDOWS_ASSET WINDOWS_SHA
           fi
           shasum -a 256 "${files[@]}" > SHA256SUMS.txt
-          zip_sha=$(shasum -a 256 "$OUT_ASSET" | cut -d' ' -f1)
+          mac_sha=$(shasum -a 256 "$OUT_ASSET" | cut -d' ' -f1)
           {
             echo "### Release files"
             printf -- '- %s\n' "${files[@]}"
             [ "$HAVE_LINUX" = true ] || echo "- no Linux file: $LINUX_WHY (see the run)"
             [ "$HAVE_WINDOWS" = true ] || echo "- no Windows file: $WINDOWS_WHY (see the run)"
           } >> "$GITHUB_STEP_SUMMARY"
-          # The plain release of the version: the official one (it carries the Developer ID signed .zip, or a .7z for releases signed before that, see sign-macos.yml).
+          # The plain release of the version: the official one (it carries the Developer ID signed Mac build, see sign-macos.yml).
           plain_url="https://github.com/$PIRATES64/releases/tag/$VER"
-          export PLAIN_URL=$plain_url ZIP_NAME=$OUT_ASSET ZIP_SHA=$zip_sha REPORT="$RUNNER_TEMP/report" PIRATES64 UPSTREAM FORK VER EXTRAS_TAG EXTRAS_SHA
+          export PLAIN_URL=$plain_url MAC_NAME=$OUT_ASSET MAC_SHA=$mac_sha REPORT="$RUNNER_TEMP/report" PIRATES64 UPSTREAM FORK VER EXTRAS_TAG EXTRAS_SHA
           export SIGN_LINE="Developer ID signed, notarized and stapled by this workflow (spctl reports Notarized Developer ID, the ticket validates, the team id equals the pinned one)."
           # player-notes.txt as it is on the branch now, not at the run's start: lines pushed after the build job listed the gaps, before
           # the approval, are used. If it cannot be read, the checkout's copy.
@@ -907,8 +908,9 @@ jobs:
       - name: Re-sign ad hoc (no notarization)
         run: |
           set -euo pipefail
-          macos/sign/resign.sh "$RUNNER_TEMP/in/$PKG_ASSET" --identity - --no-notarize --out "$RUNNER_TEMP/out"
-          mv "$RUNNER_TEMP/out/$PLAIN_ASSET" "$RUNNER_TEMP/out/$OUT_ASSET"
+          macos/sign/resign.sh "$RUNNER_TEMP/in/$PKG_ASSET" --identity - --no-notarize --out "$RUNNER_TEMP/resigned"
+          macos/sign/dmg.sh make "$RUNNER_TEMP/resigned/$PLAIN_ASSET" "$RUNNER_TEMP/out/$OUT_ASSET" --identity - --no-notarize
+          macos/sign/dmg.sh check "$RUNNER_TEMP/out/$OUT_ASSET"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

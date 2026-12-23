@@ -1,5 +1,5 @@
 #!/bin/bash
-# Writes the README.txt of one platform's extras download (all three are .zip archives with this readme inside).
+# Writes the README.txt of one platform's extras download (this readme is inside each: a disk image for macOS, a .zip for Linux and Windows).
 #
 #   readme.sh <mac|linux|windows> <out file> [<base readme>]
 #
@@ -150,8 +150,9 @@ retail install). This app contains none of the game's data.
 
 Start
 -----
-Copy Pirates64.app where you like and open it. On the first start it asks for the game folder and remembers it
-(~/Library/Application Support/pirates64/Config.ini). To use another folder, set PIRATES_GAME_DIR, or edit that file.
+Drag Pirates64.app to Applications (or anywhere you like) and open it from there. On the first start it asks for the
+game folder and remembers it (~/Library/Application Support/pirates64/Config.ini). To use another folder, set
+PIRATES_GAME_DIR, or edit that file.
 Nothing is written to the game folder. Saved games and other per-user files are in
 ~/Library/Application Support/pirates64/Documents/My Games/<game folder name>/.
 
