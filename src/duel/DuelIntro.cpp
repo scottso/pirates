@@ -695,13 +695,14 @@ again:
         if (g_duelLocation == DST_Tavern) {
             ShowSnapPicture();
             RenderFrame(0, 2.0f, NULL);
-            if (g_bDuelUberVillain) {
-                strcpy(g_strBuffer, options->text1.m_chars);
-                StopPreparedMusic(true, false, -1.0f);
-                ShowMessageBox(g_hudWidth / 4, g_hudHeight / 5 | 1, "empty.dds", 0, MESSAGE_BOX_NO_TIMEOUT,
-                               NULL, NULL, -1, false, false);
-            }
+        }
+        if (g_duelLocation == DST_Tavern && g_bDuelUberVillain) {
+            strcpy(g_strBuffer, options->text1.m_chars);
+            StopPreparedMusic(true, false, -1.0f);
+            ShowMessageBox(g_hudWidth / 4, g_hudHeight / 5 | 1, "empty.dds", 0, MESSAGE_BOX_NO_TIMEOUT,
+                           NULL, NULL, -1, false, false);
         } else {
+            // The tavern's criminals, Raymondo and Mendoza too: the criminal's bribe is chosen here (victoryChoice).
             int savedFlags = g_gameFlags;
             strcpy(g_strBuffer, options->text1.m_chars);
             g_gameFlags &= ~GF_InTownScene;

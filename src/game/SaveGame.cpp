@@ -390,6 +390,17 @@ bool LoadOrSaveGameCore(int mode) {
             g_player.promotions[nation] &= 0xff;
         }
     }
+#ifdef PIRATES_BUGFIX
+    if (g_bLoadingSave) {
+        // Releases up to 1.3.1 could raise an item past its last level (a tavern criminal's bribe never offered);
+        // LoadDuelStage has no model for such armour.
+        for (int item = 0; item < SPECIAL_ITEM_COUNT; ++item) {
+            if (g_player.specialItems[item] > IL_Advanced) {
+                g_player.specialItems[item] = IL_Advanced;
+            }
+        }
+    }
+#endif
 #ifdef PIRATES_MODERN
     ok &= LoadOrSaveExtension();
 #endif
