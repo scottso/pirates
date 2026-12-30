@@ -1,5 +1,13 @@
 Sid Meier's Pirates! rebuild: everything that differs from the original game (newest first).
 
+== 1.3.2 (2026-12-30) ==
+
+Fixes (always on)
+- Fixed the choice between the bribe and the reward not appearing after you beat a criminal in a tavern. (game)
+- Fixed Raymondo's and Mendoza's words not appearing after you beat them in a tavern. (game)
+- Fixed special items going past their best version, which crashed the next duel once it happened to your armor. Loading an affected save repairs it. (game)
+- An incomplete `Assets` folder now gets a message naming the missing `.FPK` files instead of a crash at startup. (game)
+
 == 2026-12-17 ==
 
 Features

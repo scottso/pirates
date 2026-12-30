@@ -3024,7 +3024,8 @@ Left alone (both sides leave it unset and every reader writes first, traced): In
 m_mode / m_length, AudioDriver::m_listener, SharedSoundData::m_stream, FEntity::m_pMesh, FAnimation m_time /
 m_freeRunning, SceneModelAnimation::m_cycleType (copy constructor ba190), AdvancedLighting's three amounts (only the
 ini sets them; the shipped ini has all three), SneakShadows' light levels, PauseMenu m_page / m_shownPage / m_open,
-DuelOptions bribeItem / victoryChoice, LandscapeManager::m_bForceStreaming (read unset, no effect).
+LandscapeManager::m_bForceStreaming (read unset, no effect). (DuelOptions bribeItem / victoryChoice were listed here
+until 2026-12-30: wrong, see that entry.)
 
 Met on the way, not changed:
 - The original constructs dead globals we do not have (an asset-file object at 326b14, a FileStream at 3267d4, Strings
@@ -5114,3 +5115,20 @@ the reflection target left out, ANISOTROPIC on the water colour map (stages 2 an
   compiles). It covers the header rules only; the scope gating, `UpgradeEffectStages`' early return and mask merge, `SetWorldAnisotropy(0)`'s restore and the
   state manager's call order are covered by the headless checks (TextureFiltering 1, HUD, menus byte-identical). port.py `diff` now writes files the patch adds (it skipped them) and orders the patch by path, so it is the same on every file system.
 - The sea scenes' scripts are for 1280x720: at 2560x1440 `quickstart` ran the governor's mansion before the sea (extra Enters, +20 s needed).
+
+## 2026-12-30: the tavern's win box, items past level 2, incomplete Assets (GitHub issue #9, two crash dumps)
+
+- **PlayDuelVictory (25ad0), transcription error**: the original's tavern branch draws the snapshot, shows Montalban's box
+  and leaves only for him; everybody else falls through to the common box, whose answer is `victoryChoice`. Ours had
+  the common box in the `else` of the tavern test, so a tavern criminal's bribe was never offered (nor Raymondo's and
+  Mendoza's texts shown) and VisitTavern read `victoryChoice` from the stack. The gate did not show it: PlayDuelVictory is
+  `open`, and the callees and constants are the same either way.
+- What it did: a 1 there took the "bribe" with no reward, log entry or favour, and raised `bribeItem` past level 2 when
+  the player had the best already. The dump has options {villain 30, bribeItem 1, victoryChoice 1} at the start of the
+  duel and items at levels 3 and 4, all logged 0 -> 1 -> 2 only (LE_PlayerGotItem; the bribe does not log).
+- Crash: LoadDuelStage's switch on the armour has cases 0..2, so at 3 it appended "tavern01.kfm" to whatever g_strBuffer
+  held ("Mr. R. Connery"). Saves are clamped to IL_Advanced when loaded (PIRATES_BUGFIX, LoadOrSaveGameCore);
+  DuelOptions starts victoryChoice at -1.
+- The other dump: an Assets with 3 archives and 11 files indexed (a patch's archive renamed Pak0.FPK, by the report).
+  Audio2DScripts.csv did not load and FreeNameLists walked the NULL list. CheckGameData (WinMain.cpp) looks for a file of
+  each of Pak0..8 in the mounted index and names the archives missing; FreeNameList takes a NULL list.

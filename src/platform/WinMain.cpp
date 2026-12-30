@@ -1151,6 +1151,49 @@ void LoadWaitCursor() {
 #endif
 }
 
+#ifdef PIRATES_MODERN
+// True when the mounted index has a file of each of the game's archives, wherever it is packed; else says what is
+// missing. An archive's name proves nothing: a patch's archive renamed Pak0.FPK gets past WinMain's test.
+static bool CheckGameData(HWND hWnd) {
+    static const char* const s_archiveFiles[] = {
+        "bartender.kfm",               // Pak0
+        "broken_glass_pieces.kfm",     // Pak1
+        "box_off.dds",                 // Pak2
+        "bart_roberts.kfm",            // Pak3
+        "button_up.dds",               // Pak4
+        "audiosoundscapescripts.csv",  // Pak5
+        "audio2dscripts.csv",          // Pak6
+        "audiodefines.csv",            // Pak7
+        "intro_bartender.kfm",         // Pak8
+    };
+    bool complete = true;
+    String archives;
+    for (int i = 0; i < (int)(sizeof(s_archiveFiles) / sizeof(s_archiveFiles[0])); i++) {
+        if (FindAsset(s_archiveFiles[i], NULL) == NULL) {
+            complete = false;
+            OutputMainRemarksF(RL_Info, "Game data missing: %s (Pak%d.FPK)", s_archiveFiles[i], i);
+            String archive;
+            archive.Format("%sPak%d.FPK", archives.Length() != 0 ? ", " : "", i);
+            archives += archive;
+        }
+    }
+    if (complete) {
+        return true;
+    }
+    String text;
+    text.Format("The game's data in the Assets folder is incomplete. Missing or damaged:\n%s\n\nA full install has "
+                "Pak0.FPK to Pak8.FPK and lang0.FPK in Assets. Copy the missing ones from your game disc or "
+                "reinstall the original game, and do not rename other .FPK files to these names.",
+                archives.m_chars);
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
+    SdlMessageBox(text.m_chars, "Sid Meier's Pirates!", MB_OK | MB_ICONERROR);
+#else
+    MessageBoxA(hWnd, text.m_chars, "Sid Meier's Pirates!", MB_OK | MB_ICONERROR);
+#endif
+    return false;
+}
+#endif
+
 bool InitEngine(HWND hWnd, int width, int height, bool fullscreen, bool lockableBackBuffer) {
     g_bDisableShadersActive = g_bDisableShaders;
     if (g_watchdogPriority != 0) {
@@ -1238,6 +1281,18 @@ bool InitEngine(HWND hWnd, int width, int height, bool fullscreen, bool lockable
 #endif
         return false;
     }
+#ifdef PIRATES_MODERN
+    if (!CheckGameData(hWnd)) {
+        ShutdownAssetIndexes();
+        DestroyRenderer();
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
+        SdlSetCursor(previousCursor);
+#else
+        SetCursor(previousCursor);
+#endif
+        return false;
+    }
+#endif
     SetGamma(g_gamma);
 #ifdef PIRATES_MODERN
     // The renderer's creation filled the filter table over what LoadConfigFile set (the original's Trilinear Filtering
