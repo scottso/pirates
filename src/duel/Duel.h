@@ -120,6 +120,9 @@ struct DuelOptions {
         // the career / retirement replays, and PlayDuelVictory reads it before writing it (anything outside 0..3
         // becomes -1, a random ending): -1 here
         pirateEnding = -1;
+        // the original leaves these too: a duel that ends without its box (the game quitting) has chosen nothing
+        bribeItem = 0;
+        victoryChoice = -1;
 #endif
     }
 

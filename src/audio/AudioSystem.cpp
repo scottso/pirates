@@ -1072,6 +1072,12 @@ void AudioListenerMarkers::Reset() {
 
 // A NULL-terminated list of names made by the definition loaders (new char[AUDIO_NAME_SIZE] each).
 static inline void FreeNameList(char** const& list) {
+#ifdef PIRATES_BUGFIX
+    // Its definition file did not load: the loader made no list.
+    if (list == NULL) {
+        return;
+    }
+#endif
     for (int i = 0; list[i] != NULL; i++) {
 #ifdef PIRATES_BUGFIX
         // The names are arrays: delete[], not delete.
